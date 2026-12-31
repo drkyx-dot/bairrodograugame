@@ -1,0 +1,36 @@
+#oficina { position: fixed; inset: 0; display: flex; color: var(--tinta); }
+.of-painel { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; width: min(500px, 100%); background: var(--cal); }
+.of-painel header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 20px 26px 12px; }
+.of-painel h2, .of-painel h3 { margin: 0; font: 400 32px/1.05 "Lilita One", Rubik, sans-serif; }
+.of-painel h3 { margin-top: 22px; font-size: 22px; }
+.of-painel p { margin: 4px 0 10px; }
+.of-painel .of-saldo { margin: 0; color: #0b6b4c; font: 400 26px "Lilita One", Rubik, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.of-corpo { overflow: auto; padding: 0 26px 20px; }
+.of-painel footer { padding: 14px 26px; border-top: 2px solid #0d2f3320; }
+.of-painel button { border: 0; border-radius: 10px; background: #0d2f3314; color: var(--tinta); font: 600 15px Rubik, sans-serif; cursor: pointer; }
+.of-painel button:hover:enabled { background: #0d2f3328; }
+.of-painel button:focus-visible { outline: 3px solid var(--sol); outline-offset: 2px; }
+.of-painel button:disabled { cursor: default; opacity: .5; }
+.of-painel button[aria-pressed=true], .of-painel button[aria-pressed=true]:hover:enabled { background: var(--tinta); color: #fff; opacity: 1; }
+.of-painel small { display: block; font-size: 13px; font-weight: 400; }
+.of-motos { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.of-motos button { padding: 8px 12px; text-align: left; }
+.of-painel .of-motor { font-weight: 600; }
+.of-barra { display: grid; grid-template-columns: 112px 1fr 70px; gap: 10px; align-items: center; margin-top: 6px; font-size: 14px; }
+.of-barra i { height: 10px; overflow: hidden; border-radius: 5px; background: #0d2f3322; }
+.of-barra b { display: block; height: 100%; border-radius: 5px; background: #17a7a0; }
+.of-barra em { font-style: normal; font-weight: 600; text-align: right; }
+.of-melhorias { display: grid; gap: 10px; margin-top: 8px; }
+.of-melhorias > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.of-melhorias button { flex: none; min-width: 106px; padding: 11px 12px; }
+.of-pecas { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; margin-top: 8px; }
+.of-pecas button { display: grid; justify-items: start; gap: 3px; padding: 9px 11px; text-align: left; }
+.of-pecas i { width: 100%; height: 14px; border: 1px solid #0d2f3340; border-radius: 4px; }
+.of-painel button.of-comprar, .of-painel footer button { width: 100%; padding: 13px; background: var(--tinta); color: #fff; font: 400 21px "Lilita One", Rubik, sans-serif; }
+.of-painel button.of-comprar { margin: 20px 0 6px; background: #0b6b4c; }
+.of-painel button.of-comprar:hover:enabled { background: #0e8560; }
+.of-painel footer button:hover:enabled { background: #17474d; }
+.of-conserto { gap: 6px; }
+.of-conserto button { padding: 8px 12px; }
+.of-conserto + button.of-comprar { margin: 12px 0 6px; }
+.of-painel button.of-basico { width: 100%; padding: 10px; }

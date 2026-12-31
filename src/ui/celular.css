@@ -1,0 +1,44 @@
+#celular { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: flex-end; padding: 20px 28px; background: #0d2f3359; color: var(--tinta); }
+.cel-aparelho {
+  display: flex; flex-direction: column; width: 372px; max-width: 100%; height: min(700px, 100%); padding: 12px 10px 10px;
+  border-radius: 34px; background: #14191c;
+}
+.cel-tela { flex: 1; min-height: 0; padding: 20px 16px; overflow: auto; border-radius: 24px 24px 6px 6px; background: var(--cal); display: flex; flex-direction: column; }
+#celular h2 { margin: 0; font: 400 32px/1.05 "Lilita One", Rubik, sans-serif; }
+#celular h3 { margin: 0; font: 400 24px/1.1 "Lilita One", Rubik, sans-serif; }
+#celular p { margin: 8px 0 0; }
+#celular .cel-conta { margin-top: 2px; }
+#celular button { border: 0; font: inherit; color: inherit; cursor: pointer; }
+#celular button:disabled { cursor: default; }
+#celular button:focus-visible { outline: 3px solid var(--sol); outline-offset: 2px; }
+.cel-tela ul { margin: 12px -8px 0; padding: 0; list-style: none; }
+.cel-tela li button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; border-radius: 12px; background: none; text-align: left; }
+.cel-tela li button:hover:not(:disabled) { background: #0d2f3314; }
+.cel-tela li button:disabled .cel-rosto { filter: grayscale(1); opacity: .5; }
+.cel-tela span { display: block; line-height: 1.3; }
+.cel-tela span b { display: block; }
+.cel-rosto { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: #fff; font: 400 22px "Lilita One", Rubik, sans-serif; }
+.cel-tela header { display: flex; align-items: center; gap: 10px; margin: -6px 0 14px; }
+#celular header button { width: 34px; height: 40px; border-radius: 10px; background: none; font-size: 32px; line-height: 1; }
+.cel-tela header button:hover { background: #0d2f3314; }
+.cel-conversa { flex: 1; }
+#celular .cel-conversa p { width: fit-content; max-width: 88%; padding: 10px 14px; border-radius: 4px 16px 16px 16px; background: #dcebe3; }
+.cel-pe { margin-top: 18px; }
+#celular .principal, #celular .cel-ativa button { width: 100%; margin-top: 14px; padding: 12px; border-radius: 12px; background: var(--tinta); color: #fff; font: 400 21px "Lilita One", Rubik, sans-serif; }
+#celular .principal:hover:not(:disabled), #celular .cel-ativa button:hover { background: #17474d; }
+#celular .principal:disabled { background: #0d2f3340; }
+#celular .cel-ativa { margin-top: 14px; padding: 14px; border-radius: 14px; background: #ffe08a; }
+#celular .cel-ativa button { padding: 8px; font-size: 18px; }
+#celular .cel-aviso { color: #a3270f; font-weight: 600; }
+.cel-aparelho nav { display: flex; gap: 6px; padding-top: 8px; }
+#celular nav button { flex: 1; padding: 11px 4px; border-radius: 8px; background: #2a3237; color: #fff; font-weight: 600; font-size: 15px; }
+#celular nav button:hover { background: #3a454b; }
+#celular nav button:disabled { visibility: hidden; }
+#celular nav button:first-child { border-bottom-left-radius: 24px; }
+#celular nav button:last-child { border-bottom-right-radius: 24px; }
+.cel-tela.cel-inicio { background: linear-gradient(#f59b6b, #ffd9a0 70%, #17a7a0 70.3%); }
+.cel-apps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+#celular .cel-apps button { padding: 8px 2px; border-radius: 14px; background: none; font-size: 14px; line-height: 1.3; }
+#celular .cel-apps button:hover svg { transform: translateY(-2px); }
+.cel-apps svg { display: block; width: 72px; height: 72px; margin: 0 auto 7px; border-radius: 18px; }
+.cel-apps b { display: block; font-size: 16px; }

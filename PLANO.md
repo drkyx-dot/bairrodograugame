@@ -1,0 +1,137 @@
+# Plano do Bairro do Grau
+
+Uma fase por vez. Cada fase só termina com `npm run build` e `npm test` sem erros.
+A próxima começa quando você escrever "próxima fase".
+
+**Situação atual:** fases 1 a 9 prontas; a 9 aguarda seu teste. Falta a fase 10 (entrega).
+
+## Fase 1: Base (pronta)
+- [x] Projeto com Vite, TypeScript strict, Three.js, Rapier e Vitest
+- [x] Física em passo fixo de 1/60 s, com interpolação no desenho
+- [x] Teclado, mouse travado (pointer lock) e gamepad, com tabela de teclas em `src/config/controles.ts`
+- [x] Câmera em terceira pessoa que não atravessa paredes, com 3 distâncias (C)
+- [x] Personagem provisório, feito por código, que anda, corre e pula
+- [x] Pista de testes: escada, rampas, blocos, beco e cobertura
+- [x] Telas de carregamento, menu, pausa e erro; contador de FPS (F3)
+- [x] Testes do loop, da entrada, do movimento, do personagem e da câmera
+
+## Fase 2: Moto (pronta)
+- [x] Física do grau separada do desenho, com os números do protótipo e testes
+- [x] Pilotar: acelerar, frear, curvar, inclinar; colisão com a pista
+- [x] F sobe e desce, R chama a moto, C troca a câmera
+- [x] Medidor de equilíbrio, velocímetro, tempo e pontos do grau
+- [x] Queda com ragdoll do piloto
+- [x] Som do motor com Web Audio
+- [x] Carregador de modelos .glb com progresso, e moto provisória por código se faltar modelo
+- [x] Depois do básico: RL, grau em pé no banco, sem uma das mãos e em curva
+
+## Fase 3: Cidade (pronta)
+- [x] Bairro de 6x6 quarteirões com o traçado do protótipo
+- [x] Casas, comércio, postes com fios, ipês, praça, campinho e morro
+- [x] Colisão, blocos carregados por distância, InstancedMesh e LOD
+- [x] Minimapa e mapa grande (M)
+- [x] Sombras em cascata, bloom leve e qualidade baixa, média e alta
+
+## Fase 4: Vida (pronta, com o escopo que você mudou)
+- [x] Carros e motos no trânsito, com mão de direção, vez no cruzamento, buzina e freada
+- [x] Carros dirigíveis: estacionados ou do trânsito
+- [x] Roubar moto ou carro e vender no desmanche
+- [x] QG com ligações de humor: escolher a resposta certa pelas palavras-chave
+- [x] Viaturas e grupos de 2 a 3 motos da polícia em patrulha
+- [x] A polícia persegue quem ela vê sem capacete, ou depois da ligação de quem foi roubado
+- [x] Bônus por tirar fina
+- [x] Queda: a moto cai de verdade, e o piloto levanta onde caiu, com animação
+- [ ] Pedestres (adiados a seu pedido; hoje só aparece quem teve o veículo roubado)
+
+## Fase 5: Economia (pronta)
+- [x] Dinheiro: grau pousado, entregas, desafios, desmanche e QG
+- [x] Entregas com prazo, gorjeta e pedido que amassa na queda
+- [x] 18 desafios, com a lista na pausa
+- [x] Save versionado no navegador, com conserto de dados e cópia se não der para ler
+- [x] Oficina com 5 motos, 8 cores, 5 rodas, 3 escapamentos e 3 melhorias
+
+## Fase 6: Polícia, delegacia e motos novas (pronta)
+- [x] 6 estrelas, cada uma com mais policiais, mais velocidade e reforço mais rápido
+- [x] Estrelas pela gravidade do crime; sobem ao fugir à vista e ao derrubar policial
+- [x] Motoqueiros caem, levantam e voltam para a moto; a moto caída pode ser roubada
+- [x] Bloqueios a partir de 3 estrelas, com viaturas, cones e cavaletes que voam
+- [x] Delegacia: boletim, multas por crime, R$ 800 sem CNH, e balcão para tirar a CNH
+- [x] Golpes de R$ 1 mil a R$ 20 mil pela maestria, com espera e invasão da PF
+- [x] 15 motos (10 novas) e som próprio por cilindrada, cilindros e marcha
+
+## Fase 7: Missões (pronta)
+- [x] Celular (T): apps de missões, entregas e passageiros; nada começa sem o jogador aceitar
+- [x] 10 missões com 10 personagens, conversas, marcadores e prêmios (dinheiro, CNH e motos)
+- [x] Prazos, corrida, carga que não pode cair, fuga da polícia e missão de carro
+- [x] Progresso das missões no save (versão 3)
+
+## Fase 8: Mundo maior (pronta)
+- [x] Bairro de 7x7 quarteirões; Avenida das Palmeiras com pista expressa, canteiro e prédios
+- [x] Morro do Varal: ladeira, 6 vielas, 24 lances de escadaria e mirante
+- [x] Avenida Beira-Mar, calçadão, praia e mar; Estrada da Serra em volta, com subidas e curvas
+- [x] Trânsito na avenida e na estrada; polícia persegue em todas as áreas; R e mapa funcionam nelas
+- [x] Dia e noite (um dia a cada 24 minutos), com postes, janelas, faróis, lua e estrelas
+- [x] Chuva com trovão, neblina e chão molhado, que freia e vira menos
+- [x] Hora e tempo podem ser escolhidos no menu de pausa
+
+## Fase 9: Acabamento (pronta)
+- [x] Direção refeita: guidão, garfo, farol, espelhos, para-lama e roda da frente viram juntos no eixo do garfo, e a curva
+  sai do ângulo da roda (`vehicles/direcao.ts` tem a conta, `vehicles/garfo.ts` o eixo); vale também para as motos do trânsito
+- [x] Modelos e animações melhores: moto, capacete e personagem; subir na moto, pé no chão ao parar, corpo e cabeça na curva
+- [x] Partículas e marcas de pneu (`world/particulas.ts`, `gameplay/efeitos.ts`) e efeitos sonoros por código (`core/efeitos-sonoros.ts`)
+- [x] Menus novos, opções de som e câmera, tela para trocar teclas e tutorial (`gameplay/tutorial.ts`)
+
+## Fase 10: Entrega
+- [ ] Otimização: 60 FPS em 1080p com vídeo integrado, na qualidade baixa
+- [ ] Versão web
+- [x] Motos com esqueleto próprio: medidas, rodas, garfo, motor e carroceria de cada uma em `src/config/motos.ts`
+- Adiado a pedido: aplicativo de PC com Tauri ou Electron. Por enquanto o jogo é só web.
+
+## Rodada extra: mundo vivo (em andamento)
+- [x] Mapa com mouse: arrastar, zoom, clicar para marcar, lista de lugares e filtros
+- [x] GPS: rota pelas ruas no minimapa e no mapa grande, com aviso da próxima curva
+- [ ] Pássaros
+- [ ] Física nas coisas da rua; árvore e poste caem com batida forte de carro
+- [ ] Voo do piloto conforme a velocidade da batida
+- [ ] Carro e moto amassam e perdem peças; conserto na oficina
+- [x] Casa do personagem: o jogo começa nela, com a moto do lado de fora
+- [x] Roupas para trocar em casa
+
+## Depois da fase 10: visual mais realista, em etapas
+Uma etapa por vez, com fotos de antes e depois e a mesma meta de FPS. A ordem pode mudar.
+- [x] Etapa 1, luz e céu: nuvens, reflexo do céu nos materiais, sombra de contato, cores e exposição por hora do dia
+- [ ] Etapa 2, chão: asfalto gasto com remendos e rachaduras, calçada, meio-fio, poças e sujeira
+- [ ] Etapa 3, casas: reboco, tijolo aparente, telhas, portões, janelas com fundo, fios e caixas-d'água
+- [ ] Etapa 4, motos: reflexo na pintura e no metal, desenho do pneu, painel e luzes com mais detalhe
+- [ ] Etapa 5, pessoas: corpo com proporção real, roupa com dobras, rosto e mãos
+- [ ] Etapa 6, carros e viaturas: carroceria, vidro, rodas e interior
+- [ ] Etapa 7, natureza: árvores, grama, serra, mar e areia
+- [ ] Etapa 8, clima e efeitos: chuva, neblina, fumaça, poeira e luzes da noite
+
+## Decisões
+- As pastas seguem a estrutura pedida; `src/vehicles` e `src/gameplay` aparecem quando tiverem código.
+- `src/config/ajustes.ts` guarda os números; `src/config/controles.ts` guarda as teclas.
+- Direções iguais às do protótipo: ângulo 0 aponta para +Z, e a frente é `(sin, cos)`.
+- Regras do jogo ficam em funções sem Three.js nem Rapier, para poder testar.
+- Um modelo próprio de moto pode ser colocado em `public/assets/modelos/moto.glb` (frente em +Z, medidas em metros,
+  chão em y = 0, rodas com os nomes `roda_dianteira` e `roda_traseira`, e a frente que vira em um grupo `direcao`, com o eixo Y no garfo). Sem ele, vale a moto feita por código.
+- `src/world/cidade-dados.ts` é a planta única do bairro: colisão, desenho e mapa leem dela.
+- O desenho das quadras é carregado por distância. A colisão das casas também: o Rapier percorre todas as caixas a cada
+  passo, então elas só existem perto do jogador e do que se move pela física (`ColisoresDePerto`). O chão e os lugares especiais ficam sempre.
+- As motos do trânsito usam as mesmas fichas da loja, com menos faces. A cor decide o modelo (`formaDaRua`), para a moto
+  continuar a mesma quando é roubada ou cai.
+- A pista de testes das fases 1 e 2 continua disponível abrindo o jogo com `?pista` no endereço.
+- Qualidade baixa, média e alta em `src/config/qualidade.ts`; a escolha fica salva no navegador.
+- Cada ponto de grau pousado vale R$ 1. Caiu, perdeu.
+- Nas escadarias a colisão é uma rampa lisa: moto e gente sobem. Um frade na entrada barra os carros.
+- `src/world/fora-dados.ts` tem os dados de tudo fora da grade de ruas; `relevo.ts`, a altura da serra; `malha.ts`, os
+  caminhos que a polícia e o R usam; `rota.ts`, a volta fechada do trânsito na avenida e na estrada.
+- `alturaFora(x, z)` precisa dar sempre a mesma altura da física; `tests/mundo.test.ts` confere.
+- A chuva não é salva. Da hora, o save guarda só a de quando o personagem acordou por último: o jogo continua dali.
+- O save guarda dinheiro, motos, peças, desafios e recordes. Não guarda a posição na rua nem o nível de procurado.
+- `src/world/trafego.ts`, `src/gameplay/perseguidor.ts` e `procurado.ts` não usam Three.js nem Rapier; `vida.ts` liga tudo.
+- O reflexo do céu (`src/world/ceu.ts`) é refeito conforme a hora muda, uma parte por quadro. Ele usa duas peças internas
+  do gerador do Three.js; `tests/ceu.test.ts` avisa se uma versão nova as mudar.
+- A sombra de contato (`src/world/oclusao.ts`) só existe na média e na alta. Na baixa, a mancha embaixo dos veículos assenta tudo no chão.
+- GPS com dois destinos: vale o marcado à mão; ao chegar ou tirar a marca, volta para o trabalho já aceito.
+- As ligações do QG são absurdas de propósito: nada nelas ensina um golpe real.

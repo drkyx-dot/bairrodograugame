@@ -1,0 +1,362 @@
+import {
+  ACESFilmicToneMapping, Color, DepthTexture, DirectionalLight, Fog, HalfFloatType, HemisphereLight, Mesh,
+  MathUtils, MeshDepthMaterial, MeshLambertMaterial, MeshPhongMaterial, MeshStandardMaterial, MeshToonMaterial, PCFShadowMap, PerspectiveCamera,
+  Scene, SpotLight, UnsignedIntType, Vector2, WebGLRenderer, WebGLRenderTarget,
+  type InstancedMesh, type Material, type Object3D,
+} from 'three';
+import { CSM } from 'three/addons/csm/CSM.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { CAMERA, CAMERA_MOTO, VISUAL as V } from '../config/ajustes';
+import { BRILHO, QUALIDADE, SOMBRA, type NivelQualidade } from '../config/qualidade';
+import { direcaoDaLuz, momento, quantoNoite } from '../gameplay/clima';
+import { CEU, CHUVA, LUZES, NUVENS } from '../config/clima';
+import type { Ponto } from '../player/personagem';
+import { Ceu, LUZ_DO_DIA } from './ceu';
+import { iluminarNoite, molharChao } from './luzes';
+import { SombraDeContato } from './oclusao';
+import { ResolucaoAdaptavel } from './resolucao';
+import { guardarVista } from './visao';
+
+/** Distância máxima desenhada (m). */
+const ALCANCE_VISAO = 900;
+/** Mudança mínima na direção da luz para refazer as sombras (rad). */
+const PASSO_DO_SOL = 0.008;
+
+export { LUZ_DO_DIA };
+
+const CINZA = new Color();
+
+/**
+ * Materiais do mapa de sombra das malhas instanciadas, um por tipo de shader. Sem eles, o Three.js usa um só
+ * para tudo e refaz as contas dele a cada troca entre malha comum e instanciada, dezenas de vezes por quadro.
+ */
+const materiaisDeSombra = new Map<string, MeshDepthMaterial>();
+function materialDeSombra(malha: InstancedMesh): MeshDepthMaterial {
+  const tipo = `${malha.instanceColor !== null} ${malha.morphTexture !== null}`;
+  let material = materiaisDeSombra.get(tipo);
+  if (!material) materiaisDeSombra.set(tipo, (material = new MeshDepthMaterial()));
+  return material;
+}
+
+/** Só estes materiais recebem a luz do sol. */
+const recebeSol = (m: Material): boolean =>
+  m instanceof MeshStandardMaterial || m instanceof MeshLambertMaterial ||
+  m instanceof MeshPhongMaterial || m instanceof MeshToonMaterial;
+
+/** Renderizador, câmera, céu, sol, neblina, sombras e brilho. */
+export class Cenario {
+  readonly cena = new Scene();
+  private visao: number = CAMERA.campoDeVisao;
+  readonly camera = new PerspectiveCamera(CAMERA.campoDeVisao, 1, 0.1, ALCANCE_VISAO);
+  readonly renderizador: WebGLRenderer;
+  private readonly sol = new DirectionalLight(V.corSol, V.intensidadeSol);
+  private readonly ceu: Ceu;
+  private readonly neblina = new Fog(V.corHorizonte);
+  private readonly rebatida = new HemisphereLight(V.corRebatida, V.corRebatidaChao, V.luzRebatida);
+  /** Farol de quem joga. Fica sempre na cena, para acender sem travar o jogo. */
+  private readonly farol = new SpotLight(LUZES.corFarol, 0, LUZES.farol.alcance, LUZES.farol.abertura, LUZES.farol.maciez, 1.4);
+  /** Direção da luz que as sombras estão usando. */
+  private readonly direcao = LUZ_DO_DIA.sol.clone();
+  private clarao = 0;
+  /** Sombras em cascata; null quando a qualidade usa a sombra simples. */
+  private cascatas: CSM | null = null;
+  /**
+   * As cascatas seguem esta cópia da câmera, com a visão sempre no máximo. A câmera do jogo abre
+   * com a velocidade, e refazer as cascatas a cada quadro faria as sombras tremerem.
+   */
+  private readonly cameraSombra = new PerspectiveCamera();
+  /** Muda a cada montagem das cascatas; ver `ligarNasCascatas`. */
+  private montagem = 0;
+  private compositor: EffectComposer | null = null;
+  /** Materiais vivos que recebem sol. */
+  private readonly materiais = new Set<Material>();
+  private nivel: NivelQualidade;
+  private resolucao = new ResolucaoAdaptavel();
+
+  constructor(tela: HTMLCanvasElement, qualidade: NivelQualidade = 'media') {
+    this.nivel = qualidade;
+    this.renderizador = new WebGLRenderer({ canvas: tela, antialias: true, powerPreference: 'high-performance' });
+    this.renderizador.toneMapping = ACESFilmicToneMapping;
+    this.renderizador.toneMappingExposure = V.exposicao;
+    this.renderizador.shadowMap.enabled = true;
+    this.renderizador.shadowMap.type = PCFShadowMap;
+    // Com o brilho, um quadro tem várias passadas: a contagem é zerada só no começo de cada quadro.
+    this.renderizador.info.autoReset = false;
+
+    // O próprio céu ilumina a cena, para as sombras não ficarem pretas.
+    this.ceu = new Ceu(this.renderizador);
+    this.cena.environment = this.ceu.reflexo;
+    this.cena.environmentIntensity = V.luzAmbiente;
+
+    this.cena.add(this.ceu.malha);
+    this.cena.fog = this.neblina;
+
+    const c = this.sol.shadow.camera;
+    c.near = 1;
+    c.far = 140;
+    this.sol.castShadow = true;
+    this.cena.add(this.rebatida, this.farol, this.farol.target);
+
+    // Tudo o que entra direto na cena já é preparado; peças postas depois dentro de um grupo, não.
+    this.cena.addEventListener('childadded', (e) => this.prepararMateriais(e.child));
+    addEventListener('resize', () => this.ajustarTamanho());
+    this.aplicarQualidade(qualidade);
+  }
+
+  get qualidade(): NivelQualidade {
+    return this.nivel;
+  }
+
+  /** Troca a qualidade na hora, sem recarregar o jogo. */
+  aplicarQualidade(nivel: NivelQualidade): void {
+    this.nivel = nivel;
+    this.resolucao = new ResolucaoAdaptavel();
+    const q = QUALIDADE[nivel];
+    this.neblina.near = q.neblinaInicio;
+    this.neblina.far = q.neblinaFim;
+    this.montarSombras();
+    this.montarBrilho();
+    this.ajustarTamanho();
+  }
+
+  /**
+   * Liga os materiais do objeto às sombras. Pode chamar quantas vezes quiser:
+   * cada material é preparado uma vez só, e esquecido quando for descartado.
+   */
+  prepararMateriais(objeto: Object3D): void {
+    objeto.traverse((o) => {
+      const material = (o as Partial<Mesh>).material;
+      if (!material) return;
+      if ((o as Partial<InstancedMesh>).isInstancedMesh) (o as InstancedMesh).customDepthMaterial ??= materialDeSombra(o as InstancedMesh);
+      for (const m of Array.isArray(material) ? material : [material]) {
+        if (this.materiais.has(m) || !recebeSol(m)) continue;
+        this.materiais.add(m);
+        this.ligarNasCascatas(m);
+        m.addEventListener('dispose', this.esquecer);
+      }
+    });
+  }
+
+  /** Aplica a hora (0 a 24), a chuva e o chão molhado (0 a 1) a tudo que depende da luz. */
+  ajustarLuz(hora: number, chuva: number, molhado: number, dt: number): void {
+    const { de, ate, t } = momento(hora);
+    const { lerp } = MathUtils;
+    const L = LUZ_DO_DIA;
+    const noite = quantoNoite(hora);
+    const fechado = chuva * 0.85;
+    // Nuvens de noite são quase pretas.
+    const nuvem = lerp(1, 0.13, noite);
+    const cor = (saida: Color, a: string, b: string, nublado: string): void => {
+      saida.set(a).lerp(CINZA.set(b), t);
+      saida.lerp(CINZA.set(nublado).multiplyScalar(nuvem), fechado);
+    };
+    cor(L.alto, de.alto, ate.alto, NUVENS.alto);
+    cor(L.meio, de.meio, ate.meio, NUVENS.meio);
+    cor(L.baixo, de.horizonte, ate.horizonte, NUVENS.horizonte);
+    L.chao.set(de.rebatidaChao).lerp(CINZA.set(ate.rebatidaChao), t);
+    this.clarao = Math.max(0, this.clarao - dt * 2.6);
+    const raio = this.clarao ** 2 * 0.35;
+    if (raio > 0) for (const c of [L.alto, L.meio, L.baixo]) c.addScalar(raio);
+    this.neblina.color.copy(L.baixo);
+    const q = QUALIDADE[this.nivel];
+    this.neblina.near = q.neblinaInicio * (1 - chuva * 0.6);
+    this.neblina.far = q.neblinaFim * (1 - chuva * CHUVA.neblina);
+    L.noite.value = noite;
+    L.nublado.value = fechado;
+
+    const d = direcaoDaLuz(hora);
+    const forca = lerp(de.forca, ate.forca, t) * d.forca * (1 - 0.78 * chuva);
+    L.sol.set(d.x, d.y, d.z);
+    L.corSol.set(de.luz).lerp(CINZA.set(ate.luz), t);
+    // Com a lua e o sol o ângulo muda aos poucos; as sombras só andam em passos bem pequenos.
+    if (this.direcao.angleTo(L.sol) > PASSO_DO_SOL) {
+      this.direcao.copy(L.sol);
+      this.cascatas?.lightDirection.copy(this.direcao).negate();
+    }
+    for (const luz of [this.sol, ...(this.cascatas?.lights ?? [])]) {
+      luz.color.copy(L.corSol);
+      luz.intensity = forca;
+    }
+    this.cena.environmentIntensity = lerp(de.ambiente, ate.ambiente, t) * (1 - 0.25 * chuva) + raio;
+    this.renderizador.toneMappingExposure = V.exposicao * lerp(de.exposicao, ate.exposicao, t);
+    this.rebatida.color.set(de.rebatida).lerp(CINZA.set(ate.rebatida), t);
+    this.rebatida.groundColor.set(de.rebatidaChao).lerp(CINZA.set(ate.rebatidaChao), t);
+    this.rebatida.intensity = lerp(de.forcaRebatida, ate.forcaRebatida, t) + raio * 3;
+    L.claro.value = Math.min(1, (forca * 0.6 + this.rebatida.intensity) / 2.6) * (1 - 0.5 * noite);
+    // O clarão do relâmpago passa rápido demais para entrar no reflexo.
+    if (raio === 0) this.ceu.atualizar(dt, CEU.intervalo[this.nivel]);
+    iluminarNoite(noite);
+    molharChao(molhado);
+  }
+
+  /** Clarão de relâmpago, que some em menos de meio segundo. */
+  relampago(): void {
+    this.clarao = 1;
+  }
+
+  /** Farol na frente do veículo; null apaga. */
+  apontarFarol(p: (Ponto & { angulo: number }) | null): void {
+    this.farol.intensity = p ? LUZES.farol.forca * LUZ_DO_DIA.noite.value : 0;
+    if (!p) return;
+    const [s, k] = [Math.sin(p.angulo), Math.cos(p.angulo)];
+    this.farol.position.set(p.x + s * 0.7, p.y + 1, p.z + k * 0.7);
+    this.farol.target.position.set(p.x + s * 12, p.y - 0.4, p.z + k * 12);
+  }
+
+  /** Ajusta a resolução à velocidade do computador. Chame só com o jogo andando; `dt` é a duração real do quadro. */
+  adaptarResolucao(dt: number): void {
+    if (this.resolucao.passo(dt)) this.ajustarTamanho();
+  }
+
+  desenhar(foco: Ponto): void {
+    this.camera.updateMatrixWorld();
+    guardarVista(this.camera);
+    this.ceu.malha.position.copy(this.camera.position);
+    if (this.cascatas) {
+      this.cameraSombra.matrixWorld.copy(this.camera.matrixWorld);
+      this.cascatas.update();
+    } else {
+      // O sol acompanha o personagem de metro em metro, para a sombra não tremer.
+      this.sol.target.position.set(Math.round(foco.x), Math.round(foco.y), Math.round(foco.z));
+      this.sol.position.copy(this.sol.target.position).addScaledVector(this.direcao, 70);
+    }
+    this.renderizador.info.reset();
+    if (this.compositor) this.compositor.render();
+    else this.renderizador.render(this.cena, this.camera);
+  }
+
+  private readonly esquecer = (e: { target: Material }): void => {
+    e.target.removeEventListener('dispose', this.esquecer);
+    this.materiais.delete(e.target);
+    this.cascatas?.shaders.delete(e.target);
+  };
+
+  private ligarNasCascatas(m: Material): void {
+    if (!this.cascatas) return;
+    this.cascatas.setupMaterial(m);
+    // O CSM troca `onBeforeCompile`; quem tem um próprio na classe (a paleta) precisa dos dois.
+    const daClasse = (Object.getPrototypeOf(m) as Material).onBeforeCompile;
+    const doCsm = m.onBeforeCompile;
+    m.onBeforeCompile = (shader, renderizador) => {
+      daClasse.call(m, shader, renderizador);
+      doCsm.call(m, shader, renderizador);
+    };
+    // Força um shader novo a cada montagem. Sem isto, trocar para um nível com o mesmo número de
+    // cascatas reaproveitaria o shader antigo, já sem os valores que o CSM apagou, e o desenho pararia.
+    m.defines = { ...m.defines, CSM_MONTAGEM: this.montagem };
+    m.needsUpdate = true;
+  }
+
+  private montarSombras(): void {
+    const q = QUALIDADE[this.nivel];
+    if (this.cascatas) {
+      this.cascatas.remove();
+      this.cascatas.dispose();
+      for (const m of this.materiais) delete m.defines?.['CSM_MONTAGEM'];
+      for (const luz of this.cascatas.lights) luz.dispose();
+      this.cascatas = null;
+    }
+    // Apaga o mapa antigo: o tamanho pode ter mudado.
+    this.sol.shadow.map?.dispose();
+    this.sol.shadow.map = null;
+
+    if (q.cascatas.length === 0) {
+      const s = this.sol.shadow;
+      s.mapSize.set(q.resolucaoSombra, q.resolucaoSombra);
+      s.camera.left = s.camera.bottom = -q.alcanceSombra;
+      s.camera.right = s.camera.top = q.alcanceSombra;
+      s.camera.updateProjectionMatrix();
+      s.bias = -SOMBRA.folga / (s.camera.far - s.camera.near);
+      s.normalBias = ((q.alcanceSombra * 2) / q.resolucaoSombra) * SOMBRA.folgaPixels;
+      this.cena.add(this.sol, this.sol.target);
+      return;
+    }
+
+    this.cena.remove(this.sol, this.sol.target);
+    const alcance = q.cascatas[q.cascatas.length - 1] ?? 1;
+    this.ajustarCameraSombra();
+    const csm = new CSM({
+      camera: this.cameraSombra,
+      parent: this.cena,
+      cascades: q.cascatas.length,
+      maxFar: alcance,
+      mode: 'custom',
+      customSplitsCallback: (_quantas, _perto, _longe, cortes) => {
+        for (const fim of q.cascatas) cortes.push(fim / alcance);
+      },
+      shadowMapSize: q.resolucaoSombra,
+      lightDirection: this.direcao.clone().negate(),
+      lightIntensity: V.intensidadeSol,
+      lightNear: 1,
+      lightFar: SOMBRA.profundidade,
+      lightMargin: SOMBRA.margem,
+    });
+    csm.fade = true; // emenda suave entre uma cascata e outra
+    for (const luz of csm.lights) luz.color.set(V.corSol);
+    this.cascatas = csm;
+    this.montagem++;
+    this.ajustarCascatas();
+    for (const m of this.materiais) this.ligarNasCascatas(m);
+  }
+
+  /** Campo de visão escolhido nas opções: as sombras precisam cobrir a tela toda. */
+  mudarVisao(graus: number): void {
+    if (graus === this.visao) return;
+    this.visao = graus;
+    this.camera.fov = graus;
+    this.camera.updateProjectionMatrix();
+    this.ajustarCascatas();
+  }
+
+  private ajustarCameraSombra(): void {
+    const c = this.cameraSombra;
+    c.fov = this.visao + CAMERA_MOTO.visaoMaxima;
+    c.aspect = this.camera.aspect;
+    c.near = 0.1;
+    c.far = ALCANCE_VISAO;
+    c.updateProjectionMatrix();
+  }
+
+  /** Recalcula o tamanho das cascatas, e a folga de cada uma conforme o tamanho do pixel dela. */
+  private ajustarCascatas(): void {
+    if (!this.cascatas) return;
+    this.ajustarCameraSombra();
+    this.cascatas.updateFrustums();
+    for (const luz of this.cascatas.lights) {
+      const c = luz.shadow.camera;
+      luz.shadow.bias = -SOMBRA.folga / (c.far - c.near);
+      luz.shadow.normalBias = ((c.right - c.left) / luz.shadow.mapSize.x) * SOMBRA.folgaPixels;
+    }
+  }
+
+  private montarBrilho(): void {
+    const q = QUALIDADE[this.nivel];
+    if (this.compositor) {
+      for (const p of this.compositor.passes) p.dispose();
+      this.compositor.dispose();
+      this.compositor = null;
+    }
+    if (!q.bloom) return;
+    const alvo = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: q.amostras });
+    if (q.contato) alvo.depthTexture = new DepthTexture(1, 1, UnsignedIntType);
+    this.compositor = new EffectComposer(this.renderizador, alvo);
+    this.compositor.addPass(new RenderPass(this.cena, this.camera));
+    if (q.contato) this.compositor.addPass(new SombraDeContato(this.camera));
+    this.compositor.addPass(new UnrealBloomPass(new Vector2(1, 1), BRILHO.forca, BRILHO.raio, BRILHO.limiar));
+    this.compositor.addPass(new OutputPass());
+  }
+
+  private ajustarTamanho(): void {
+    const densidade = Math.min(devicePixelRatio, QUALIDADE[this.nivel].densidadeMaxima) * this.resolucao.escala;
+    this.renderizador.setPixelRatio(densidade);
+    this.renderizador.setSize(innerWidth, innerHeight, false);
+    this.camera.aspect = innerWidth / Math.max(1, innerHeight);
+    this.camera.updateProjectionMatrix();
+    this.compositor?.setPixelRatio(densidade);
+    this.compositor?.setSize(innerWidth, innerHeight);
+    this.ajustarCascatas();
+  }
+}

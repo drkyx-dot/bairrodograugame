@@ -1,0 +1,116 @@
+:root { --tinta: #0d2f33; --sol: #ff5a3c; --cal: #fff8ec; }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; overflow: hidden; background: #8fc9d6; color: var(--tinta);
+  font: 16px/1.45 Rubik, system-ui, sans-serif; user-select: none;
+}
+[hidden] { display: none !important; }
+#tela { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+.painel {
+  position: fixed; inset: 0; display: flex; align-items: flex-start;
+  padding: 24px clamp(18px, 6vw, 80px); overflow: auto;
+}
+.cartao { width: 100%; max-width: 400px; margin: auto 0; padding: 26px; border-radius: 18px; background: var(--cal); }
+.cartao h1, .cartao h2 { margin: 0; font-family: "Lilita One", Rubik, sans-serif; font-weight: 400; line-height: 1.05; }
+.cartao h1 { font-size: clamp(42px, 8vw, 62px); color: var(--sol); }
+.cartao h2 { font-size: 34px; }
+.cartao p { margin: 10px 0 0; }
+.cartao button {
+  padding: 12px 30px; border: 0; border-radius: 10px; background: var(--tinta); color: #fff;
+  font: 400 24px "Lilita One", Rubik, sans-serif; cursor: pointer;
+}
+.cartao button:hover { background: #17474d; }
+.cartao button:focus-visible { outline: 3px solid var(--sol); outline-offset: 3px; }
+progress { width: 100%; height: 12px; margin-top: 12px; accent-color: var(--sol); }
+
+/* A tela de erro cobre qualquer outra que estiver aberta. */
+[data-painel="erro"] { z-index: 50; }
+.cartao [data-recarregar] { margin-top: 18px; }
+#falta-controle { padding: 10px 14px; border-radius: 10px; background: #ffc531; font-weight: 600; }
+#versao-nova { margin-top: 16px; }
+#versao-nova p { margin: 0 0 8px; }
+
+.lista { display: grid; gap: 8px; margin-top: 20px; }
+.lista button { width: 100%; padding: 11px 20px; background: #0d2f3314; color: var(--tinta); text-align: left; }
+.lista button:hover { background: #0d2f3328; }
+.lista button[data-jogar] { padding-block: 14px; background: var(--sol); color: #2a0c04; font-size: 30px; }
+.lista button[data-jogar]:hover { background: #ff7459; }
+.rodape { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.cartao.larga { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-width: 620px; max-height: calc(100vh - 48px); padding: 24px 0; }
+.larga h2, .larga > button { margin-inline: 26px; }
+.larga > button { justify-self: start; }
+.corpo { overflow: auto; margin: 14px 0 16px; padding: 2px 26px; }
+
+.tabela-teclas { display: grid; gap: 2px; margin: 0 0 14px; }
+.tabela-teclas > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 4px 0; border-bottom: 1px solid #0d2f331a; }
+.cartao .tabela-teclas button { flex: none; min-width: 116px; padding: 7px 12px; border-radius: 7px; font: 600 15px Rubik, sans-serif; }
+.cartao .tabela-teclas button.esperando { background: var(--sol); color: #2a0c04; }
+.cartao .recado { min-height: 46px; margin: 0 0 6px; }
+
+/* Abaixo do quadro do dinheiro, que chega a 194px com todas as linhas. */
+#tutorial { position: fixed; left: 14px; top: 202px; width: 330px; padding: 12px 16px 13px; border-radius: 12px; background: var(--cal); color: var(--tinta); pointer-events: none; }
+#tutorial small, #tutorial em { display: block; font-size: 13px; font-style: normal; }
+#tutorial b { display: block; margin-top: 2px; font: 400 25px/1.1 "Lilita One", Rubik, sans-serif; }
+#tutorial p { margin: 5px 0 9px; }
+#tutorial .barra { height: 8px; margin-bottom: 8px; border-radius: 4px; background: #0d2f3322; overflow: hidden; }
+#tutorial .barra i { display: block; height: 100%; width: calc(var(--feito, 0) * 100%); background: #17a7a0; }
+#tutorial.cumprido b { color: #0b6b4c; }
+
+#fps {
+  position: fixed; bottom: 100px; right: 12px; padding: 8px 12px; border-radius: 8px;
+  background: #0d2f33d9; color: #fff; font: 13px/1.5 ui-monospace, monospace; white-space: pre; pointer-events: none;
+}
+
+.cartao button.leve { padding: 12px 18px; background: #0d2f331f; color: var(--tinta); font: 600 16px Rubik, sans-serif; }
+.cartao button.leve:hover { background: #0d2f3333; }
+
+#painel-jogo { position: fixed; inset: 0; color: #fff; pointer-events: none; text-shadow: 0 2px 0 #0d2f33b0, 0 0 10px #0d2f3370; }
+#painel-jogo .n { font-family: "Lilita One", Rubik, sans-serif; line-height: 1.05; }
+#total { position: absolute; left: 14px; top: 14px; padding: 10px 16px 12px; border-radius: 12px; background: #0d2f33b8; font-size: 26px; text-shadow: none; }
+#total small:empty { display: none; }
+#total small { display: block; margin-top: 4px; font: 400 15px Rubik, sans-serif; }
+/* Em tela baixa, começa depois do quadro da polícia. */
+#grau { position: absolute; left: 0; right: 0; top: max(12%, 108px); text-align: center; }
+#grau-tempo { font-size: 64px; font-variant-numeric: tabular-nums; }
+#grau-pontos { font-size: 24px; }
+#grau-manobras { min-height: 26px; font-size: 20px; color: #ffe08a; }
+#aviso { position: absolute; left: 0; right: 0; top: 34%; text-align: center; font-size: 32px; opacity: 0; transition: opacity .2s; }
+#aviso.visivel { opacity: 1; }
+/* Aviso comprido quebra a linha em vez de passar por cima do tutorial. */
+@media (min-width: 1000px) { #aviso { left: 360px; right: 360px; } }
+#dica { position: absolute; left: 0; right: 0; bottom: 150px; text-align: center; font-size: 18px; font-weight: 600; }
+#velocidade { position: absolute; right: 24px; text-align: right; bottom: 18px; font-size: 54px; font-variant-numeric: tabular-nums; }
+#velocidade small { font-size: 18px; }
+#velocidade #estrago { display: block; margin-bottom: 2px; font-size: 15px; text-align: right; color: #ffe2b0; }
+#velocidade #estrago:empty { display: none; }
+#velocidade #estrago.ruim { color: #ffb199; }
+#medidor { position: absolute; left: 50%; bottom: 12px; width: 240px; margin-left: -120px; overflow: visible; }
+/* O diálogo ocupa o lugar do medidor. */
+#interface:has(#dialogo:not([hidden])) #medidor { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { #aviso { transition: none; } }
+
+#dinheiro { display: block; color: #7df0b5; }
+#relogio, #capacete { display: block; }
+#capacete.sem { color: #ffb199; }
+#policia { position: absolute; left: 50%; top: 18px; width: 300px; margin-left: -150px; padding: 8px 14px 10px; border-radius: 12px; background: #0d2f33d9; text-align: center; font-weight: 600; text-shadow: none; }
+#policia[hidden] { display: none; }
+#policia b { display: flex; justify-content: center; gap: 5px; margin-bottom: 2px; font-size: 28px; line-height: 1; }
+#policia b i { color: #ffffff38; font-style: normal; }
+#policia b i.acesa { color: #ffc531; }
+#fuga { height: 6px; margin-top: 7px; border-radius: 3px; background: #ffffff25; overflow: hidden; }
+#fuga i { display: block; height: 100%; width: calc(var(--parte, 0) * 100%); background: #2fd08a; }
+#policia.prendendo #fuga i { background: #ff5a3c; }
+
+#missao { position: absolute; right: 14px; top: 14px; width: 300px; padding: 11px 16px 12px; border-radius: 12px; background: #0d2f33d9; text-shadow: none; }
+#missao b { display: block; color: #ffc531; font: 400 21px/1.1 "Lilita One", Rubik, sans-serif; }
+#missao span { display: block; margin-top: 4px; }
+#missao small { display: block; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#missao small:empty { display: none; }
+#missao.pressa small { color: #ffb199; }
+#entrega { color: #ffe08a; }
+#desafio { max-width: 300px; }
+.desafios { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; font-size: 15px; }
+.desafios li { display: flex; justify-content: space-between; gap: 12px; }
+.desafios li.feito { color: #0b6b4c; font-weight: 600; }

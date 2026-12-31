@@ -1,0 +1,16 @@
+#boletim { position: fixed; inset: 0; display: flex; padding: 20px; overflow: auto; background: #0a1d2bf2; color: var(--tinta); }
+.bo-folha { width: min(480px, 100%); margin: auto; padding: 28px 30px; border-radius: 6px; background: var(--cal); }
+.bo-folha h2 { margin: 0; font: 400 38px/1.05 "Lilita One", Rubik, sans-serif; }
+.bo-estrelas { margin: 6px 0 14px; color: #c97a00; font-size: 26px; letter-spacing: 3px; }
+.bo-estrelas span { color: #0d2f332e; }
+.bo-folha dl { margin: 0 0 14px; }
+.bo-folha dl div { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid #0d2f3326; }
+.bo-folha dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bo-folha .bo-total { border-bottom: 0; font: 400 24px "Lilita One", Rubik, sans-serif; }
+.bo-folha .bo-total dd { font-weight: 400; }
+.bo-folha p { margin: 0 0 10px; }
+.bo-folha button { width: 100%; margin-top: 8px; padding: 13px; border: 0; border-radius: 10px; background: var(--tinta); color: #fff; font: 400 22px "Lilita One", Rubik, sans-serif; cursor: pointer; }
+.bo-folha button:hover { background: #17474d; }
+.bo-folha button:focus-visible { outline: 3px solid var(--sol); outline-offset: 3px; }
+/* Ficha longa em tela baixa: aperta as linhas para o título e o botão caberem juntos. */
+@media (max-height: 800px) { .bo-folha { padding-block: 16px; } .bo-folha dl div { padding: 4px 0; } .bo-folha dl { margin-bottom: 8px; } }

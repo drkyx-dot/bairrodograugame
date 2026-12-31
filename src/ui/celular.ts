@@ -1,0 +1,190 @@
+import { tecla } from '../core/teclas';
+import './celular.css';
+import { MISSAO, MISSOES, PERSONAGENS, type Missao } from '../config/missoes';
+import { MOTOS } from '../config/economia';
+import type { Corridas } from '../gameplay/corridas';
+import type { Entregas } from '../gameplay/entregas';
+import type { Missoes } from '../gameplay/missoes';
+
+const reais = (n: number): string => `R$ ${n.toLocaleString('pt-BR')}`;
+
+export interface AcoesCelular {
+  iniciarMissao(id: string): void;
+  desistir(): void;
+  ligarEntregas(sim: boolean): void;
+  ligarCorridas(sim: boolean): void;
+  /** Motivo para não aceitar trabalho agora, ou null. */
+  impedimento(): string | null;
+}
+
+type App = 'missoes' | 'entregas' | 'corridas';
+/** Ícones desenhados em um quadro de 48 x 48. */
+const APPS: Readonly<Record<App, { nome: string; serve: string; cor: string; icone: string }>> = {
+  missoes: { nome: 'Recados', serve: 'Missões', cor: '#0f8f63', icone: '<path d="M8 10h32v22H22l-9 8v-8H8z" fill="#fff"/><path d="M15 18h18M15 24h12" stroke="#0f8f63" stroke-width="3"/>' },
+  entregas: { nome: 'Já Levo', serve: 'Entregas', cor: '#d8382b', icone: '<path d="M9 17l15-7 15 7v16l-15 7-15-7z" fill="#fff"/><path d="M9 17l15 7 15-7M24 24v16" stroke="#d8382b" stroke-width="3" fill="none"/>' },
+  corridas: { nome: 'Monta Aí', serve: 'Passageiros', cor: '#f2b705', icone: '<path d="M8 28a16 16 0 0 1 32 0v4H8z" fill="#14191c"/><path d="M22 22h18v7H24z" fill="#9fd6e0"/><path d="M11 37h26" stroke="#14191c" stroke-width="4"/>' },
+};
+
+/** O celular do jogador. Todo trabalho só começa quando ele abre o app e aceita. */
+export class CelularUI {
+  private readonly raiz = document.createElement('section');
+  /** App aberto; null é a tela inicial. */
+  private app: App | null = null;
+  private vendo: string | null = null;
+  private aoFechar: (() => void) | null = null;
+
+  constructor(
+    pai: HTMLElement, private readonly missoes: Missoes, private readonly entregas: Entregas,
+    private readonly corridas: Corridas, private readonly acoes: AcoesCelular,
+  ) {
+    this.raiz.id = 'celular';
+    this.raiz.hidden = true;
+    this.raiz.setAttribute('role', 'dialog');
+    this.raiz.setAttribute('aria-label', 'Celular');
+    pai.insertBefore(this.raiz, pai.querySelector(':scope > [data-painel]'));
+    this.raiz.addEventListener('click', (e) => this.clicar(e.target as Element));
+  }
+
+  get aberto(): boolean {
+    return this.aoFechar !== null;
+  }
+
+  abrir(aoFechar: () => void): void {
+    this.aoFechar = aoFechar;
+    this.vendo = null;
+    this.app = this.emUso;
+    this.raiz.hidden = false;
+    this.desenhar();
+  }
+
+  fechar(): void {
+    const avisar = this.aoFechar;
+    if (!avisar) return;
+    this.aoFechar = null;
+    this.raiz.hidden = true;
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    avisar();
+  }
+
+  private get emUso(): App | null {
+    return this.missoes.ativa ? 'missoes' : this.entregas.ativa ? 'entregas' : this.corridas.ativa ? 'corridas' : null;
+  }
+
+  private clicar(alvo: Element): void {
+    // Clicar fora do aparelho guarda o celular.
+    if (alvo === this.raiz) {
+      this.fechar();
+      return;
+    }
+    const botao = alvo.closest('button');
+    if (!botao || botao.disabled) return;
+    const { app, ver, fazer } = botao.dataset;
+    if (app) {
+      this.app = app in APPS ? (app as App) : null;
+      this.vendo = null;
+    } else if (ver) this.vendo = ver;
+    else if (fazer === 'voltar') this.vendo = null;
+    else if (fazer === 'desistir') this.acoes.desistir();
+    else if (fazer === 'aceitar' && this.vendo) {
+      const id = this.vendo;
+      this.fechar();
+      this.acoes.iniciarMissao(id);
+      return;
+    } else if (fazer === 'ligar') {
+      const { app: qual } = this;
+      this.fechar();
+      if (qual === 'corridas') this.acoes.ligarCorridas(true);
+      else this.acoes.ligarEntregas(true);
+      return;
+    } else if (fazer === 'desligar') {
+      if (this.app === 'corridas') this.acoes.ligarCorridas(false);
+      else this.acoes.ligarEntregas(false);
+    }
+    else if (fazer === 'fechar') {
+      this.fechar();
+      return;
+    }
+    this.desenhar();
+  }
+
+  private desenhar(): void {
+    const missao = MISSOES.find((m) => m.id === this.vendo);
+    const corpo =
+      this.app === 'entregas' || this.app === 'corridas' ? this.telaTrabalho(this.app)
+      : this.app === null ? this.telaInicial()
+      : missao ? this.telaConversa(missao) : this.telaLista();
+    this.raiz.innerHTML = `
+      <div class="cel-aparelho">
+        <div class="cel-tela ${this.app ? '' : 'cel-inicio'}">${corpo}</div>
+        <nav><button data-app="inicio" ${this.app ? '' : 'disabled'}>Início</button><button data-fazer="fechar">Guardar (${tecla('celular')})</button></nav>
+      </div>`;
+    const botao = (seletor: string): HTMLElement | null => this.raiz.querySelector<HTMLElement>(seletor);
+    (botao('.principal:not(:disabled)') ?? botao('.cel-tela button:not(:disabled)') ?? botao('nav button'))?.focus({ preventScroll: true });
+  }
+
+  private telaInicial(): string {
+    const icones = (Object.keys(APPS) as App[]).map((id) => {
+      const { nome, serve, cor, icone } = APPS[id];
+      return `<button data-app="${id}"><svg viewBox="0 0 48 48" style="background:${cor}" aria-hidden="true">${icone}</svg><b>${nome}</b>${serve}</button>`;
+    }).join('');
+    return `<div class="cel-apps">${icones}</div>`;
+  }
+
+  /** Motivo para não começar um trabalho novo. */
+  private ocupado(eu: App): string | null {
+    const { emUso } = this;
+    if (emUso === 'missoes') return 'Termine ou desista da missão atual antes.';
+    if (emUso && emUso !== eu) return `Antes, pare de trabalhar no app ${APPS[emUso].nome}.`;
+    return this.acoes.impedimento();
+  }
+
+  private rosto(m: Missao): string {
+    const { nome, cor } = PERSONAGENS[m.quem];
+    const palavra = nome.split(' ').find((p) => !['Seu', 'Dona', 'Tia', 'Mestre'].includes(p)) ?? nome;
+    return `<i class="cel-rosto" style="background:${cor}" aria-hidden="true">${palavra[0]}</i>`;
+  }
+
+  private premio(m: Missao): string {
+    if (this.missoes.cumprida(m)) return reais(Math.round(m.premio * MISSAO.repetir));
+    const moto = MOTOS.find((o) => o.id === m.moto);
+    return [reais(m.premio), m.cnh ? 'CNH' : '', moto ? moto.nome : ''].filter(Boolean).join(' + ');
+  }
+
+  private telaLista(): string {
+    const { ativa } = this.missoes;
+    const feitas = MISSOES.filter((m) => this.missoes.cumprida(m)).length;
+    const itens = MISSOES.map((m) => {
+      const faltam = this.missoes.faltam(m);
+      const linha = faltam
+        ? `Cumpra mais ${faltam} ${faltam === 1 ? 'missão' : 'missões'}`
+        : this.missoes.cumprida(m) ? 'Cumprida' : m.nome;
+      return `<li><button data-ver="${m.id}" ${faltam ? 'disabled' : ''}>${this.rosto(m)}
+        <span><b>${PERSONAGENS[m.quem].nome}</b>${linha}</span></button></li>`;
+    }).join('');
+    return `<h2>Recados</h2><p class="cel-conta">${feitas} de ${MISSOES.length} missões cumpridas</p>
+      ${ativa ? `<div class="cel-ativa"><b>${ativa.nome}</b><p>${this.missoes.objetivo}</p><button data-fazer="desistir">Desistir da missão</button></div>` : ''}
+      <ul>${itens}</ul>`;
+  }
+
+  private telaConversa(m: Missao): string {
+    const p = PERSONAGENS[m.quem];
+    const ocupado = this.ocupado('missoes');
+    return `<header><button data-fazer="voltar" aria-label="Voltar">‹</button>${this.rosto(m)}<span><b>${p.nome}</b>${p.quem}</span></header>
+      <div class="cel-conversa">${m.recado.map((r) => `<p>${r}</p>`).join('')}</div>
+      <div class="cel-pe"><h3>${m.nome}</h3><p>${this.missoes.cumprida(m) ? 'Repetir paga' : 'Paga'} ${this.premio(m)}</p>
+      ${ocupado ? `<p class="cel-aviso">${ocupado}</p>` : ''}
+      <button class="principal" data-fazer="aceitar" ${ocupado ? 'disabled' : ''}>Aceitar missão</button></div>`;
+  }
+
+  private telaTrabalho(app: 'entregas' | 'corridas'): string {
+    const { ativa } = this[app];
+    const ocupado = ativa ? null : this.ocupado(app);
+    const como = app === 'entregas'
+      ? 'Pegue pedidos no comércio e leve até as casas antes do prazo. Chegar cedo rende gorjeta, e cair amassa o pedido.'
+      : 'Busque passageiros de moto ou carro e leve ao destino. Bater e atrasar baixam a nota, e nota alta rende gorjeta. Grau com garupa assusta, mas também rende.';
+    return `<h2>${APPS[app].nome}</h2><p>${como}</p>
+      <p><b>${ativa ? 'Você está disponível.' : 'Você está fora do ar.'}</b></p>
+      ${ocupado ? `<p class="cel-aviso">${ocupado}</p>` : ''}
+      <button class="principal" data-fazer="${ativa ? 'desligar' : 'ligar'}" ${ocupado ? 'disabled' : ''}>${ativa ? 'Parar de trabalhar' : 'Começar a trabalhar'}</button>`;
+  }
+}

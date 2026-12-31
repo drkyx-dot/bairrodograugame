@@ -1,0 +1,17 @@
+.opcoes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 16px; }
+.opcoes span { margin-right: 6px; font-size: 15px; font-weight: 600; }
+.cartao .opcoes button {
+  min-height: 38px; padding: 6px 14px; border-radius: 8px; background: #0d2f331f; color: var(--tinta);
+  font: 600 15px Rubik, system-ui, sans-serif;
+}
+.cartao .opcoes button:hover { background: #0d2f3333; }
+.cartao .opcoes button[aria-pressed="true"] { background: var(--tinta); color: #fff; }
+
+.ajustes { display: grid; gap: 10px; margin: 0 0 18px; padding: 0; border: 0; }
+.ajustes legend { margin-bottom: 8px; padding: 0; font: 400 22px "Lilita One", Rubik, sans-serif; }
+.ajustes label { display: grid; grid-template-columns: 190px minmax(0, 1fr) 52px; align-items: center; gap: 14px; }
+.ajustes input { width: 100%; height: 24px; margin: 0; accent-color: var(--sol); cursor: pointer; }
+.ajustes input[type=checkbox] { justify-self: start; width: 24px; }
+.ajustes input:focus-visible { outline: 3px solid var(--sol); outline-offset: 2px; border-radius: 6px; }
+.ajustes output { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+@media (max-width: 560px) { .ajustes label { grid-template-columns: 1fr 52px; } .ajustes label span { grid-column: 1 / -1; margin-bottom: -8px; } }

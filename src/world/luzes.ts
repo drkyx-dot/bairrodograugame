@@ -1,0 +1,156 @@
+import {
+  AdditiveBlending, BufferAttribute, CircleGeometry, Color, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion,
+  SphereGeometry, Vector3, type BufferGeometry, type MeshStandardMaterial,
+} from 'three';
+import { CHUVA, LUZES as L } from '../config/clima';
+import { misturar } from '../core/matematica';
+import { marcarDonos } from './esconder';
+import type { PoseCarro, PoseMotoNpc } from './vida-tipos';
+
+/** Tudo que acende de noite e tudo que muda com o chão molhado, para trocar de uma vez só. */
+const acesos: { material: MeshStandardMaterial; dia: number; noite: number }[] = [];
+const molhaveis: { material: MeshStandardMaterial; cor: Color; aspereza: number }[] = [];
+const manchas: { material: MeshBasicMaterial; forca: number }[] = [];
+let noiteAtual = 0;
+let molhadoAtual = 0;
+
+/** Material com brilho próprio que muda do dia para a noite. */
+export function acendeDeNoite<T extends MeshStandardMaterial>(material: T, dia: number, noite: number): T {
+  acesos.push({ material, dia, noite });
+  material.emissiveIntensity = misturar(dia, noite, noiteAtual);
+  return material;
+}
+
+/** Chão que escurece e brilha com a chuva. */
+export function molhaComChuva<T extends MeshStandardMaterial>(material: T): T {
+  molhaveis.push({ material, cor: material.color.clone(), aspereza: material.roughness });
+  return material;
+}
+
+/** Luz somada por cima do que já está desenhado; de dia nem é desenhada. */
+export function materialMancha(cor: string, forca: number, extra: ConstructorParameters<typeof MeshBasicMaterial>[0] = {}): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({
+    color: cor, vertexColors: true, blending: AdditiveBlending, transparent: true, depthWrite: false, opacity: 0, visible: false,
+    // Sem isto, os transparentes de dois lados são recompilados três vezes por quadro. Somando luz, a ordem não importa.
+    forceSinglePass: true,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8, ...extra,
+  });
+  manchas.push({ material, forca });
+  return material;
+}
+
+export function iluminarNoite(noite: number): void {
+  if (Math.abs(noite - noiteAtual) < 0.004 && noite !== 0 && noite !== 1) return;
+  if (noite === noiteAtual) return;
+  noiteAtual = noite;
+  for (const a of acesos) a.material.emissiveIntensity = misturar(a.dia, a.noite, noite);
+  for (const m of manchas) {
+    m.material.opacity = m.forca * noite;
+    m.material.visible = noite > 0.01;
+  }
+}
+
+export function molharChao(molhado: number): void {
+  if (molhado === molhadoAtual) return;
+  molhadoAtual = molhado;
+  for (const m of molhaveis) {
+    m.material.roughness = misturar(m.aspereza, CHUVA.aspereza, molhado);
+    m.material.color.copy(m.cor).multiplyScalar(1 - CHUVA.escurece * molhado);
+  }
+}
+
+/** Disco no chão, claro no meio e apagado na borda. Raio 1. */
+function geometriaMancha(): BufferGeometry {
+  const g = new CircleGeometry(1, 28).rotateX(-Math.PI / 2).toNonIndexed();
+  const pos = g.getAttribute('position');
+  // Um anel a mais no meio deixa a queda da luz suave em vez de reta.
+  const pontos: number[] = [];
+  const cores: number[] = [];
+  const luz = (r: number): number => (1 - r * r) ** 2;
+  const aneis = [0, 0.3, 0.6, 1];
+  for (let t = 0; t < pos.count; t += 3) {
+    const v = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(pos, t + k)).filter((p) => p.lengthSq() > 0.01);
+    const [a, b] = v as [Vector3, Vector3];
+    for (let i = 0; i < 3; i++) {
+      const [r0, r1] = [aneis[i]!, aneis[i + 1]!];
+      for (const [p, r] of [[a, r0], [a, r1], [b, r1], [a, r0], [b, r1], [b, r0]] as const) {
+        pontos.push(p.x * r, 0, p.z * r);
+        cores.push(luz(r), luz(r), luz(r));
+      }
+    }
+  }
+  g.dispose();
+  const saida = new CircleGeometry(1, 3).toNonIndexed();
+  for (const nome of ['uv', 'normal']) saida.deleteAttribute(nome);
+  saida.setAttribute('position', new BufferAttribute(new Float32Array(pontos), 3));
+  saida.setAttribute('color', new BufferAttribute(new Float32Array(cores), 3));
+  // A ordem dos cantos não garante a face para cima: o material desenha os dois lados.
+  return saida;
+}
+
+export interface Lampada {
+  /** Lâmpada. */
+  x: number;
+  y: number;
+  z: number;
+  /** Altura do chão embaixo dela e raio da mancha. */
+  chao: number;
+  raio: number;
+  /** Poste que segura a lâmpada: se ele cair, ela apaga. */
+  dono?: string;
+}
+
+/** Todas as lâmpadas de rua do mundo em 2 desenhos: o brilho de cada uma e a mancha no chão. */
+export function criarLampadas(lampadas: readonly Lampada[]): Group {
+  const grupo = new Group();
+  grupo.name = 'lampadas';
+  const chao = new InstancedMesh(geometriaMancha(), materialMancha(L.corPoste, L.forcaPoste, { side: 2 }), lampadas.length);
+  const bola = new SphereGeometry(0.2, 8, 6);
+  bola.setAttribute('color', new BufferAttribute(new Float32Array(bola.getAttribute('position').count * 3).fill(1), 3));
+  const luz = new InstancedMesh(bola, materialMancha(L.corPoste, 1), lampadas.length);
+  const m = new Matrix4();
+  lampadas.forEach((l, i) => {
+    chao.setMatrixAt(i, m.makeScale(l.raio, 1, l.raio).setPosition(l.x, l.chao + 0.05, l.z));
+    luz.setMatrixAt(i, m.makeScale(1.6, 0.6, 1).setPosition(l.x, l.y, l.z));
+  });
+  for (const malha of [chao, luz]) {
+    malha.computeBoundingSphere();
+    marcarDonos(malha, lampadas.map((l) => (l.dono ? [l.dono] : [])));
+    grupo.add(malha);
+  }
+  return grupo;
+}
+
+/** Clarão dos faróis no chão, na frente de cada veículo do trânsito. */
+export class FaroisNoChao {
+  readonly malha: InstancedMesh;
+  private readonly m = new Matrix4();
+  private readonly pos = new Vector3();
+  private readonly giro = new Quaternion();
+  private readonly euler = new Euler(0, 0, 0, 'YXZ');
+  private readonly escala = new Vector3();
+
+  constructor(private readonly maximo: number) {
+    this.malha = new InstancedMesh(geometriaMancha(), materialMancha(L.corFarol, L.forcaFarolChao, { side: 2 }), maximo);
+    this.malha.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.malha.frustumCulled = false;
+    this.malha.count = 0;
+    this.malha.name = 'farois';
+  }
+
+  atualizar(carros: readonly PoseCarro[], motos: readonly PoseMotoNpc[]): void {
+    if (noiteAtual < 0.01) return;
+    let n = 0;
+    const por = (p: PoseCarro | PoseMotoNpc, frente: number, larg: number, comp: number): void => {
+      if (n >= this.maximo) return;
+      const d = frente + comp * 0.8;
+      this.euler.set(-p.ladeira, p.angulo, 0);
+      this.pos.set(p.x + Math.sin(p.angulo) * d, p.y + Math.tan(p.ladeira) * d + 0.06, p.z + Math.cos(p.angulo) * d);
+      this.malha.setMatrixAt(n++, this.m.compose(this.pos, this.giro.setFromEuler(this.euler), this.escala.set(larg, 1, comp)));
+    };
+    for (const p of carros) if (p.motorista || p.sirene) por(p, 2, 2.3, 5.5);
+    for (const p of motos) por(p, 0.8, 1.4, 4.4);
+    this.malha.count = n;
+    this.malha.instanceMatrix.needsUpdate = true;
+  }
+}

@@ -1,0 +1,11 @@
+#dialogo {
+  position: fixed; left: 50%; bottom: 40px; width: min(680px, calc(100vw - 460px)); min-width: 320px; transform: translateX(-50%);
+  padding: 26px 26px 14px; border-radius: 4px 16px 16px 16px; background: var(--cal); color: var(--tinta); cursor: pointer;
+}
+#dialogo b {
+  position: absolute; left: 0; bottom: calc(100% - 14px); padding: 5px 18px; border-radius: 8px 8px 8px 0;
+  color: #fff; font: 400 21px "Lilita One", Rubik, sans-serif;
+}
+#dialogo p { min-height: 58px; margin: 0; font-size: 21px; line-height: 1.4; }
+#dialogo small { display: block; margin-top: 6px; text-align: right; font-size: 14px; }
+@media (max-width: 860px) { #dialogo { bottom: 230px; width: calc(100vw - 32px); } }
