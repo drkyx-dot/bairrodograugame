@@ -7,6 +7,7 @@ import { CIDADE } from '../config/cidade';
 import { ARVORES as A } from '../config/natureza';
 import { criarSorteio, LARGURA_QUADRA, sortearItem, type Arvore, type Especie, type Quadra } from './cidade-dados';
 import { marcarDonos } from './esconder';
+import { comModeloLeve, leve } from './leveza';
 import { compartilhar, type Nivel } from './nivel';
 import { chaveDe } from './soltos-dados';
 
@@ -130,8 +131,8 @@ function copa(
   m.por(soltas, '', ...centro);
 }
 
-/** Árvore de copa, com a base em y = 0 e o tronco no eixo. */
-function geometriaArvore(especie: Exclude<Especie, 'palmeira'>, perto: boolean): BufferGeometry {
+/** Árvore de copa, com a base em y = 0 e o tronco no eixo. `simples`: a de perto com menos faces, para celular. */
+function geometriaArvore(especie: Exclude<Especie, 'palmeira'>, perto: boolean, simples: boolean): BufferGeometry {
   const m = new Montagem();
   const sorteio = criarSorteio(especie.length * 97);
   const h = A.troncoPadrao;
@@ -148,19 +149,20 @@ function geometriaArvore(especie: Exclude<Especie, 'palmeira'>, perto: boolean):
   ];
   for (const [x, y, z, r] of bolas) {
     m.cano(tronco, [0.06, h * 0.66, 0.02], [x * 0.8, h + y - r * 0.35, z * 0.8], 0.075, 0.03, 5);
-    copa(m, [x, h + y, z], [r, r * 0.8, r], cores, 2, especie === 'comum' ? 90 : 190, sorteio);
+    const folhas = especie === 'comum' ? 90 : 190;
+    copa(m, [x, h + y, z], [r, r * 0.8, r], cores, simples ? 1 : 2, simples ? Math.round(folhas * 0.4) : folhas, sorteio);
   }
   return m.montar();
 }
 
-function geometriaPalmeira(perto: boolean): BufferGeometry {
+function geometriaPalmeira(perto: boolean, simples: boolean): BufferGeometry {
   const m = new Montagem();
   const h = A.palmeiraPadrao;
   const curva = (t: number): V => [0.35 * t * t, h * t, 0.1 * t * t];
-  const partes = perto ? 9 : 3;
+  const partes = perto ? (simples ? 4 : 9) : 3;
   for (let i = 0; i < partes; i++) {
     const r = 0.19 - (i / partes) * 0.07;
-    m.cano(i % 2 ? '#9a8264' : '#87704f', curva(i / partes), curva((i + 1) / partes), r, perto ? r * 0.88 : r, perto ? 8 : 5);
+    m.cano(i % 2 ? '#9a8264' : '#87704f', curva(i / partes), curva((i + 1) / partes), r, perto ? r * 0.88 : r, perto && !simples ? 8 : 5);
   }
   const topo = curva(1);
   const folhas = perto ? 11 : 7;
@@ -178,7 +180,7 @@ function geometriaPalmeira(perto: boolean): BufferGeometry {
       return [topo[0] + c * alcance - s * largura, y, topo[2] + s * alcance + c * largura];
     };
     const pontos: number[] = [];
-    const trechos = perto ? 9 : 3;
+    const trechos = perto ? (simples ? 5 : 9) : 3;
     for (let k = 0; k < trechos; k++) {
       const a = k / trechos;
       // De perto, um vão entre os folíolos dá o recorte de folha de palmeira.
@@ -197,7 +199,7 @@ function geometriaPalmeira(perto: boolean): BufferGeometry {
     g.setAttribute('normal', new BufferAttribute(normais, 3));
     m.por(g, cor);
   }
-  if (perto) {
+  if (perto && !simples) {
     for (let i = 0; i < 5; i++) {
       const a = i * 1.26;
       m.por(new IcosahedronGeometry(0.13, 1), '#8a6a35', topo[0] + Math.cos(a) * 0.2, topo[1] - 0.12, topo[2] + Math.sin(a) * 0.2);
@@ -208,13 +210,13 @@ function geometriaPalmeira(perto: boolean): BufferGeometry {
 
 const prontas = new Map<string, BufferGeometry>();
 
-/** Geometria de uma espécie, criada só na primeira vez. */
-export function geometriaDaEspecie(especie: Especie, nivel: Nivel): BufferGeometry {
-  const chave = `${especie}-${nivel}`;
+/** Geometria de uma espécie, criada só na primeira vez. De longe, a simples é a mesma. */
+export function geometriaDaEspecie(especie: Especie, nivel: Nivel, simples = false): BufferGeometry {
+  const chave = `${especie}-${nivel}${simples && nivel === 'perto' ? '-simples' : ''}`;
   let g = prontas.get(chave);
   if (!g) {
     const perto = nivel === 'perto';
-    g = compartilhar(especie === 'palmeira' ? geometriaPalmeira(perto) : geometriaArvore(especie, perto));
+    g = compartilhar(especie === 'palmeira' ? geometriaPalmeira(perto, simples) : geometriaArvore(especie, perto, simples));
     prontas.set(chave, g);
   }
   return g;
@@ -234,7 +236,8 @@ export function repartir<T>(lista: readonly T[], ao: (item: T) => number, tamanh
 export function instanciarArvores(
   especie: Especie, lista: readonly Arvore[], nivel: Nivel, origem: { x: number; z: number }, base: number,
 ): InstancedMesh {
-  const malha = new InstancedMesh(geometriaDaEspecie(especie, nivel), MATERIAL_FOLHAS, lista.length);
+  const modelo = (simples: boolean): BufferGeometry => geometriaDaEspecie(especie, nivel, simples);
+  const malha = comModeloLeve(new InstancedMesh(modelo(leve()), MATERIAL_FOLHAS, lista.length), modelo);
   const m = new Matrix4();
   const q = new Quaternion();
   lista.forEach((a, i) => {

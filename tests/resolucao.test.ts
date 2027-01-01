@@ -15,6 +15,9 @@ function rodar(r: ResolucaoAdaptavel, segundos: number, quadro: (escala: number)
 /** Placa de vídeo que leva `ms` na resolução cheia, presa aos 60 Hz da tela. */
 const placa = (ms: number) => (e: number): number => Math.max(1 / 60, (ms / 1000) * e * e);
 
+/** Menor escala de fábrica. */
+const MINIMA = 0.7;
+
 describe('resolução adaptável', () => {
   it('com o jogo a 60 FPS, nunca mexe', () => {
     const r = new ResolucaoAdaptavel();
@@ -28,14 +31,14 @@ describe('resolução adaptável', () => {
     expect(r.escala).toBeCloseTo(1 - R.passo);
     rodar(r, 5, placa(24));
     expect(placa(24)(r.escala)).toBeLessThanOrEqual(R.quadroLento);
-    expect(r.escala).toBeGreaterThan(R.minima);
+    expect(r.escala).toBeGreaterThan(MINIMA);
   });
 
   it('nunca sai dos limites', () => {
     const r = new ResolucaoAdaptavel();
     for (let i = 0; i < 40; i++) {
       rodar(r, 3, placa(i % 2 ? 90 : 5));
-      expect(r.escala).toBeGreaterThanOrEqual(R.minima);
+      expect(r.escala).toBeGreaterThanOrEqual(MINIMA);
       expect(r.escala).toBeLessThanOrEqual(1);
     }
   });
@@ -43,7 +46,7 @@ describe('resolução adaptável', () => {
   it('devolve a nitidez quando volta a sobrar tempo', () => {
     const r = new ResolucaoAdaptavel();
     rodar(r, 10, placa(40));
-    expect(r.escala).toBe(R.minima);
+    expect(r.escala).toBe(MINIMA);
     rodar(r, 60, placa(8));
     expect(r.escala).toBe(1);
   });

@@ -1,6 +1,6 @@
 import { GRAU as G } from '../config/ajustes';
 import { EFEITO } from '../config/dano';
-import { tecla } from '../core/teclas';
+import { entreParenteses, porToque, tecla } from '../core/teclas';
 import { combo } from '../gameplay/grau';
 
 export interface DadosPainel {
@@ -34,6 +34,8 @@ export interface DadosPainel {
   /** Hora do bairro e tempo. */
   relogio?: string;
   dica: string;
+  /** O que o botão de ação do toque faz agora; vazio se nada, ou sem toque. */
+  acao: string;
 }
 
 const numero = (n: number): string => Math.floor(n).toLocaleString('pt-BR');
@@ -112,9 +114,9 @@ export class PainelJogo {
     this.pegar('medidor').style.display = d.naMoto ? '' : 'none';
     this.pegar('velocidade').style.display = d.dirigindo ? '' : 'none';
     this.escrever('dinheiro', `R$ ${numero(d.dinheiro)}`);
-    this.escrever('capacete', `${d.capacete ? 'Com capacete' : `Sem capacete (${tecla('capacete')})`}, ${d.cnh ? 'com' : 'sem'} CNH`);
+    this.escrever('capacete', `${d.capacete ? 'Com capacete' : `Sem capacete${entreParenteses('capacete')}`}, ${d.cnh ? 'com' : 'sem'} CNH`);
     this.pegar('capacete').classList.toggle('sem', !d.capacete);
-    this.escrever('entrega', d.trabalho ? '' : `${tecla('celular')}: celular`);
+    this.escrever('entrega', d.trabalho || porToque() ? '' : `${tecla('celular')}: celular`);
     this.escrever('desafio', d.desafio);
     this.mostrarPolicia(d);
     this.mostrarTrabalho(d.trabalho);

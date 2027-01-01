@@ -1,4 +1,6 @@
 import './oficina.css';
+import { OFICINA_EM_PE } from '../config/telas';
+import { vitrineDoToque } from './vitrine';
 import type { PerspectiveCamera } from 'three';
 import {
   ESCAPES, MELHORIAS, MOTOS, NIVEL_MAXIMO, PINTURAS, PRECO_PINTURA, RODAS, type Melhoria,
@@ -71,10 +73,13 @@ export class OficinaUI {
   enquadrar(camera: PerspectiveCamera, moto: { x: number; y: number; z: number }, dt: number): void {
     this.giro += dt * 0.25;
     const a = this.giro;
-    const lado = innerWidth > 900 ? 1.05 : 0;
-    camera.position.set(moto.x + Math.sin(a) * 3.3, moto.y + 1.35, moto.z + Math.cos(a) * 3.3);
+    const longe = 3.3 * (innerHeight > innerWidth ? OFICINA_EM_PE : 1);
+    const toque = vitrineDoToque(camera, this.raiz.querySelector<HTMLElement>('.of-painel'), longe);
+    const lado = toque ? toque.lado : innerWidth > 900 ? 1.05 : 0;
+    const distancia = toque ? longe : 3.3;
+    camera.position.set(moto.x + Math.sin(a) * distancia, moto.y + 1.35, moto.z + Math.cos(a) * distancia);
     // A mira vai para a esquerda da tela, então a moto aparece à direita.
-    camera.lookAt(moto.x - Math.cos(a) * lado, moto.y + 0.62, moto.z + Math.sin(a) * lado);
+    camera.lookAt(moto.x - Math.cos(a) * lado, moto.y + 0.62 - (toque?.cima ?? 0), moto.z + Math.sin(a) * lado);
   }
 
   private clicar(botao: HTMLButtonElement): void {

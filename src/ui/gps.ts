@@ -17,7 +17,7 @@ export class GpsUI {
     this.raiz.id = 'gps';
     this.raiz.hidden = true;
     this.raiz.setAttribute('aria-label', 'GPS');
-    this.raiz.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path></path></svg><div><b></b><span></span><small></small></div>';
+    this.raiz.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path></path></svg><div><b></b><span></span><small><i></i><em></em></small></div>';
     pai.prepend(this.raiz);
   }
 
@@ -26,14 +26,16 @@ export class GpsUI {
     this.raiz.hidden = !mostrar || !destino;
     if (!mostrar || !destino) return;
     const texto = textoDaInstrucao(instrucao);
-    const falta = `${destino.nome}, ${metros(gps.falta)}`;
+    const falta = `, ${metros(gps.falta)}`;
     // Só mexe na página quando algo muda na tela.
-    const agora = `${instrucao.manobra}|${texto}|${instrucao.rua}|${falta}`;
+    const agora = `${instrucao.manobra}|${texto}|${instrucao.rua}|${destino.nome}${falta}`;
     if (agora === this.antes) return;
     this.antes = agora;
     this.raiz.querySelector('path')!.setAttribute('d', SETAS[instrucao.manobra]);
     this.raiz.querySelector('b')!.textContent = texto;
     this.raiz.querySelector('span')!.textContent = instrucao.rua;
-    this.raiz.querySelector('small')!.textContent = falta;
+    // Nome comprido é cortado com reticências; a distância, nunca.
+    this.raiz.querySelector('i')!.textContent = destino.nome;
+    this.raiz.querySelector('em')!.textContent = falta;
   }
 }

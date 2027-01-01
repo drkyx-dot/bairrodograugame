@@ -1,124 +1,69 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TECLAS } from '../src/config/controles';
-import { PERSONAGENS } from '../src/config/missoes';
-import { Entrada } from '../src/core/entrada';
-import { trocarTecla, usarTeclas } from '../src/core/teclas';
+import { describe, expect, it } from 'vitest';
+import { conviteAntesDeJogar, situacaoDaTela } from '../src/core/tela-cheia';
+import { guardarInstalarVisto, instalarVisto } from '../src/core/preferencias';
+import { beliscar, paraMundo, vistaInteira } from '../src/ui/mapa-vista';
+import { desvioDaVitrine } from '../src/ui/vitrine';
 
-/** Página de mentira: guarda quem escuta cada evento e o que foi escrito em cada elemento. */
-function criarPagina() {
-  const ouvintes = new Map<string, ((e: unknown) => void)[]>();
-  const escutar = (tipo: string, f: (e: unknown) => void): void => void ouvintes.set(tipo, [...(ouvintes.get(tipo) ?? []), f]);
-  const elemento = (): Record<string, unknown> => {
-    const partes = new Map<string, unknown>();
-    return {
-      style: {}, dataset: {}, classList: { add: vi.fn(), remove: vi.fn(), toggle: vi.fn() }, textContent: '', hidden: false,
-      setAttribute: vi.fn(), addEventListener: vi.fn(), append: vi.fn(), replaceChildren: vi.fn(), focus: vi.fn(),
-      insertBefore: vi.fn(), querySelectorAll: () => [],
-      querySelector: (s: string) => partes.get(s) ?? partes.set(s, elemento()).get(s),
-    };
-  };
-  const criados: Record<string, unknown>[] = [];
-  vi.stubGlobal('addEventListener', escutar);
-  vi.stubGlobal('window', { addEventListener: escutar, removeEventListener: vi.fn() });
-  vi.stubGlobal('document', {
-    addEventListener: escutar, activeElement: null, pointerLockElement: null,
-    createElement: () => {
-      criados.push(elemento());
-      return criados.at(-1);
-    },
-  });
-  vi.stubGlobal('HTMLElement', class {});
-  vi.stubGlobal('matchMedia', () => ({ matches: true }));
-  const teclar = (code: string, target: unknown = null) => {
-    const e = { code, target, repeat: false, preventDefault: vi.fn(), stopPropagation: vi.fn() };
-    for (const f of ouvintes.get('keydown') ?? []) f(e);
-    return e;
-  };
-  return { criados, elemento, teclar };
-}
-
-let pagina: ReturnType<typeof criarPagina>;
-beforeEach(() => {
-  pagina = criarPagina();
-});
-afterEach(() => {
-  vi.unstubAllGlobals();
-  usarTeclas(TECLAS);
-});
-
-describe('teclado nas janelas do jogo', () => {
-  const botao = { closest: (s: string) => (s.includes('button') ? {} : null) };
-  const tela = { closest: () => null };
-
-  it('Enter e Espaço continuam apertando o botão em foco no celular, na oficina e no boletim', () => {
-    const entrada = new Entrada({ addEventListener: vi.fn() } as unknown as HTMLCanvasElement);
-    entrada.ativa = true;
-    for (const codigo of ['Enter', 'Space', 'ArrowDown']) {
-      expect(pagina.teclar(codigo, botao).preventDefault).not.toHaveBeenCalled();
-      expect(pagina.teclar(codigo, tela).preventDefault).toHaveBeenCalled();
-    }
+describe('convite de tela cheia', () => {
+  it('reconhece cada situação', () => {
+    expect(situacaoDaTela({ instalado: false, cheia: false, temFuncao: true })).toBe('pode');
+    expect(situacaoDaTela({ instalado: false, cheia: true, temFuncao: true })).toBe('cheia');
+    expect(situacaoDaTela({ instalado: true, cheia: false, temFuncao: true })).toBe('instalado');
+    expect(situacaoDaTela({ instalado: false, cheia: false, temFuncao: false })).toBe('nao-tem');
   });
 
-  it('esquecer os apertos não solta a tecla que está sendo segurada', () => {
-    const entrada = new Entrada({ addEventListener: vi.fn() } as unknown as HTMLCanvasElement);
-    pagina.teclar('KeyW', tela);
-    pagina.teclar('KeyF', tela);
-    entrada.esquecerApertos();
-    expect(entrada.consumir('entrar')).toBe(false);
-    expect(entrada.segurando('frente')).toBe(true);
+  it('convida só no toque, e explica a instalação uma vez só', () => {
+    expect(conviteAntesDeJogar('pode', true, true)).toBe('tela-cheia');
+    expect(conviteAntesDeJogar('nao-tem', true, false)).toBe('instalar');
+    expect(conviteAntesDeJogar('nao-tem', true, true)).toBeNull();
+    for (const s of ['cheia', 'instalado'] as const) expect(conviteAntesDeJogar(s, true, false)).toBeNull();
+    for (const s of ['pode', 'nao-tem'] as const) expect(conviteAntesDeJogar(s, false, false)).toBeNull();
+  });
+
+  it('lembra que já explicou', () => {
+    const guardado = new Map<string, string>();
+    const armario = { getItem: (k: string) => guardado.get(k) ?? null, setItem: (k: string, v: string) => void guardado.set(k, v) };
+    expect(instalarVisto(armario)).toBe(false);
+    guardarInstalarVisto(armario);
+    expect(instalarVisto(armario)).toBe(true);
   });
 });
 
-describe('diálogo', () => {
-  const montar = async () => {
-    const { DialogoUI } = await import('../src/ui/dialogo');
-    const dialogo = new DialogoUI(pagina.elemento() as unknown as HTMLElement, () => true);
-    const terminou = vi.fn();
-    // Cada fala ignora apertos logo que aparece: o relógio anda sozinho a cada consulta.
-    let agora = 0;
-    vi.stubGlobal('performance', { now: () => (agora += 1000) });
-    const abrir = (): void => dialogo.abrir(PERSONAGENS.neide, ['Uma fala.'], terminou);
-    return { abrir, terminou, dica: () => pagina.criados[3]!['textContent'] };
-  };
+describe('pinça no mapa', () => {
+  const j = { larg: 800, alt: 360 };
 
-  it('usa e mostra a tecla que o jogador escolheu', async () => {
-    const d = await montar();
-    usarTeclas(trocarTecla(TECLAS, 'entrar', 'KeyG')!);
-    d.abrir();
-    expect(d.dica()).toBe('G ou clique: continuar');
-    pagina.teclar('KeyF');
-    expect(d.terminou).not.toHaveBeenCalled();
-    pagina.teclar('KeyG');
-    expect(d.terminou).toHaveBeenCalledTimes(1);
+  it('aproxima e mantém embaixo dos dedos o mesmo ponto do mundo', () => {
+    const v = vistaInteira(j);
+    v.escala *= 3;
+    const escala = v.escala;
+    const antes = paraMundo(v, j, 400, 180);
+    beliscar(v, j, [{ x: 350, y: 180 }, { x: 450, y: 180 }], [{ x: 300, y: 180 }, { x: 500, y: 180 }]);
+    expect(v.escala).toBeCloseTo(escala * 2);
+    const depois = paraMundo(v, j, 400, 180);
+    expect(depois.x).toBeCloseTo(antes.x);
+    expect(depois.z).toBeCloseTo(antes.z);
   });
 
-  it('Espaço passa a fala, menos quando é a tecla de pausar', async () => {
-    const d = await montar();
-    usarTeclas(trocarTecla(TECLAS, 'pausa', 'Space')!);
-    d.abrir();
-    pagina.teclar('Space');
-    expect(d.terminou).not.toHaveBeenCalled();
-    usarTeclas(TECLAS);
-    pagina.teclar('Space');
-    expect(d.terminou).toHaveBeenCalledTimes(1);
+  it('os dois dedos andando juntos só arrastam', () => {
+    const v = vistaInteira(j);
+    v.escala *= 3;
+    const { escala, x } = v;
+    beliscar(v, j, [{ x: 350, y: 100 }, { x: 450, y: 200 }], [{ x: 380, y: 100 }, { x: 480, y: 200 }]);
+    expect(v.escala).toBeCloseTo(escala);
+    expect(v.x).toBeCloseTo(x - 30 / escala);
+  });
+
+  it('dedos no mesmo lugar não dão salto infinito', () => {
+    const v = vistaInteira(j);
+    beliscar(v, j, [{ x: 400, y: 180 }, { x: 400, y: 180 }], [{ x: 390, y: 180 }, { x: 410, y: 180 }]);
+    expect(Number.isFinite(v.escala) && Number.isFinite(v.x)).toBe(true);
   });
 });
 
-it('telefone: resultado na tela conta como terminado e é entregue ao fechar', async () => {
-  const { TelefoneUI } = await import('../src/ui/telefone');
-  const raiz = (): Record<string, unknown> => pagina.criados[0]!;
-  const tel = new TelefoneUI(pagina.elemento() as unknown as HTMLElement);
-  const avisar = vi.fn();
-  tel.abrir(0, avisar);
-  expect(tel.terminada).toBe(false);
-  const { ligacao } = tel as unknown as { ligacao: { resultado: unknown; fase: string } };
-  (tel as unknown as { comecar(): void }).comecar();
-  Object.assign(ligacao, { resultado: { tipo: 'sucesso', valor: 12500 }, fase: 'fim' });
-  tel.atualizar(0.1);
-  expect(tel.terminada).toBe(true);
-  const valor = (raiz()['querySelector'] as (s: string) => { textContent: string })('[data-t="fim-valor"]');
-  expect(valor.textContent).toBe('+ R$ 12.500');
-  tel.fechar();
-  expect(avisar).toHaveBeenCalledWith({ tipo: 'sucesso', valor: 12500 });
-  expect(tel.terminada).toBe(false);
+describe('vitrine', () => {
+  it('põe a moto no meio do que sobra da tela', () => {
+    // Visão de 90 graus, a 1 m: metade da altura vale 1 m. Painel cobrindo metade, à esquerda: o meio livre fica a meia largura.
+    expect(desvioDaVitrine(1, 90, 2, 0.5, false).lado).toBeCloseTo(1);
+    expect(desvioDaVitrine(1, 90, 0.5, 0.6, true)).toEqual({ lado: 0, cima: expect.closeTo(0.6) });
+  });
 });

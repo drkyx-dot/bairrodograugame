@@ -3,6 +3,7 @@ import { CORES_MAPA as COR, MAPA as M } from '../config/mapa';
 import { AVENIDA as AV, CORES_FORA, ESTRADA, FAVELA, FIM, ORLA, PORTAO_NORTE, ROTATORIA } from '../config/mundo';
 import { lerFiltrosMapa } from '../core/preferencias';
 import type { Gps } from '../gameplay/gps';
+import { leve } from '../world/leveza';
 import { fileira, FUNDO_MORRO, murosDoBairro } from '../world/fora-dados';
 import { FIM_ESTRADA, TRACADO } from '../world/relevo';
 import { CAMPO, LADO, LARGURA_LOTES, LARGURA_QUADRA, PRACA, type Planta, type Quadra } from '../world/cidade-dados';
@@ -208,6 +209,8 @@ export class Mapa {
   private readonly locais: readonly LugarMapa[];
   private readonly filtros = lerFiltrosMapa();
   private espera = 0;
+  /** Tamanho na tela: no celular, o CSS deixa o minimapa menor. */
+  private diametro: number = M.diametro;
 
   constructor(pai: HTMLElement, planta: Planta, private readonly gps: Gps) {
     this.bairro = desenharBairro(planta);
@@ -219,6 +222,7 @@ export class Mapa {
     this.mini.setAttribute('aria-label', 'Minimapa');
     this.miniC = contexto(this.mini);
     pai.prepend(this.mini);
+    new ResizeObserver(([e]) => (this.diametro = e?.contentRect.width || this.diametro)).observe(this.mini);
 
     const lugares = listarLugares(planta);
     // Praças e passeios ficam só no mapa grande: aqui eles encheriam a borda.
@@ -269,25 +273,27 @@ export class Mapa {
     this.espera -= dt;
     if (this.espera > 0) return;
     // A pequena folga evita pular quadros em telas de 60 Hz por arredondamento.
-    this.espera = 1 / M.quadrosPorSegundo - 0.002;
+    this.espera = 1 / (leve() ? M.quadrosPorSegundoLeve : M.quadrosPorSegundo) - 0.002;
     if (!this.mini.hidden) this.desenharMini(ler());
   }
 
   private desenharMini(d: DadosMapa): void {
     const c = this.miniC;
     const nitidez = Math.min(devicePixelRatio, 2);
-    ajustar(this.mini, M.diametro * nitidez);
-    const raio = M.diametro / 2;
+    const { diametro } = this;
+    ajustar(this.mini, diametro * nitidez);
+    const raio = diametro / 2;
+    const tamanho = Math.max(M.menorIcone, Math.min(1, diametro / M.diametro));
     const escala = raio / M.alcance;
     c.setTransform(nitidez, 0, 0, nitidez, raio * nitidez, raio * nitidez);
-    c.clearRect(-raio, -raio, M.diametro, M.diametro);
+    c.clearRect(-raio, -raio, diametro, diametro);
 
     c.save();
     c.beginPath();
     c.arc(0, 0, raio - 3, 0, Math.PI * 2);
     c.clip();
     c.fillStyle = COR.terreno;
-    c.fillRect(-raio, -raio, M.diametro, M.diametro);
+    c.fillRect(-raio, -raio, diametro, diametro);
     // Mesma conta de `projetarMinimapa`, escrita como transformação do canvas.
     const s = Math.sin(d.anguloCamera) * escala;
     const k = Math.cos(d.anguloCamera) * escala;
@@ -308,11 +314,11 @@ export class Mapa {
     c.arc(0, 0, raio - 3, 0, Math.PI * 2);
     c.stroke();
 
-    const limite = raio - M.margemBorda;
+    const limite = raio - M.margemBorda * tamanho;
     const norte = projetarMinimapa(0, -1, d.anguloCamera, limite);
-    circulo(c, norte.x, norte.y, 10, COR.tinta);
+    circulo(c, norte.x, norte.y, 10 * tamanho, COR.tinta);
     c.fillStyle = COR.cal;
-    c.font = '13px "Lilita One", sans-serif';
+    c.font = `${13 * tamanho}px "Lilita One", sans-serif`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillText('N', norte.x, norte.y + 0.5);
@@ -320,7 +326,7 @@ export class Mapa {
     const marcar = (tipo: Marcador['tipo'], x: number, z: number): void => {
       const p = prenderNaBorda(projetarMinimapa(x - d.x, z - d.z, d.anguloCamera, escala), limite);
       // A cabeça do alfinete fica acima da ponta: na borda, desce para não ser cortada.
-      desenharMarcador(c, tipo, p.x, p.y + (p.preso && tipo === 'marcado' ? 12 : 0), p.preso ? 8 : 9);
+      desenharMarcador(c, tipo, p.x, p.y + (p.preso && tipo === 'marcado' ? 12 * tamanho : 0), (p.preso ? 8 : 9) * tamanho);
     };
     if (this.filtros.locais) for (const l of this.locais) marcar(l.tipo, l.x, l.z);
     for (const m of d.marcadores) {
@@ -328,7 +334,7 @@ export class Mapa {
     }
     const { marcado } = this.gps;
     if (marcado) marcar('marcado', marcado.x, marcado.z);
-    desenharSeta(c, 0, 0, giroNoMinimapa(d.angulo, d.anguloCamera), 10);
+    desenharSeta(c, 0, 0, giroNoMinimapa(d.angulo, d.anguloCamera), 10 * tamanho);
   }
 
   /** Copia só o pedaço do bairro que aparece no círculo, em vez da imagem inteira. */

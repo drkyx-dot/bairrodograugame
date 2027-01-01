@@ -6,7 +6,9 @@ import { CASAS as K, LETREIROS } from '../config/casas';
 import { CIDADE as C } from '../config/cidade';
 import { alturaCasa, criarSorteio, LARGURA_LOTES, sortearItem, type Casa, type Quadra } from './cidade-dados';
 import { LUZES } from '../config/clima';
+import { marcaDaSuperficie, MaterialJanela, SUPERFICIE as P, uvDaJanela } from './fachada-material';
 import { acendeDeNoite } from './luzes';
+import { fracaoDaTextura } from './leveza';
 import { compartilhar, type Nivel } from './nivel';
 
 type V = readonly [number, number, number];
@@ -50,11 +52,17 @@ class Malha {
   private readonly tintas: number[] = [];
   private readonly uvs: number[] = [];
   private readonly indices: number[] = [];
+  private readonly superficies: number[] = [];
+  /** Superfície das próximas faces (veja `SUPERFICIE`) e o que diferencia esta casa das outras. */
+  tipo: number = P.liso;
+  sorte = 0;
+  /** Cantos da textura das próximas faces. */
+  cantos: readonly number[] = [0, 0, 1, 0, 1, 1, 0, 1];
 
   constructor(private readonly base: { matriz: Matrix4 }) {}
 
   /** Quatro cantos em sentido anti-horário, vistos de fora: dois de baixo e dois de cima. */
-  face(a: V, b: V, c: V, d: V, baixo: Color, cima: Color = baixo, uv: readonly number[] = [0, 0, 1, 0, 1, 1, 0, 1]): void {
+  face(a: V, b: V, c: V, d: V, baixo: Color, cima: Color = baixo, uv: readonly number[] = this.cantos): void {
     // Roda milhares de vezes por casa, durante o jogo: usa sempre os mesmos vetores.
     const [pa, pb, pc, pd] = CANTOS;
     const m = this.base.matriz;
@@ -69,6 +77,8 @@ class Malha {
     this.normais.push(n.x, n.y, n.z, n.x, n.y, n.z, n.x, n.y, n.z, n.x, n.y, n.z);
     this.tintas.push(baixo.r, baixo.g, baixo.b, baixo.r, baixo.g, baixo.b, cima.r, cima.g, cima.b, cima.r, cima.g, cima.b);
     this.uvs.push(uv[0]!, uv[1]!, uv[2]!, uv[3]!, uv[4]!, uv[5]!, uv[6]!, uv[7]!);
+    const marca = marcaDaSuperficie(this.tipo, this.sorte);
+    this.superficies.push(marca, marca, marca, marca);
     this.indices.push(inicio, inicio + 1, inicio + 2, inicio, inicio + 2, inicio + 3);
   }
 
@@ -101,6 +111,8 @@ class Malha {
     g.setAttribute('normal', new Float32BufferAttribute(this.normais, 3));
     g.setAttribute('color', new Float32BufferAttribute(this.tintas, 3));
     g.setAttribute('uv', new Float32BufferAttribute(this.uvs, 2));
+    // Só as peças foscas usam; nas outras seria peso à toa.
+    if (this.superficies.some((v) => v >= 1)) g.setAttribute('superficie', new Float32BufferAttribute(this.superficies, 1));
     g.setIndex(this.indices);
     return g;
   }
@@ -118,10 +130,12 @@ let materiais: Materiais | null = null;
 function criarAtlas(): CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const tela = document.createElement('canvas');
-  tela.width = 2048;
-  tela.height = 1024;
+  const fracao = fracaoDaTextura();
+  tela.width = 2048 * fracao;
+  tela.height = 1024 * fracao;
   const c = tela.getContext('2d');
   if (!c) return null;
+  c.scale(fracao, fracao);
   LETREIROS.forEach(([texto, fundo, letra], i) => {
     const x = (i % 2) * 1024;
     const y = Math.floor(i / 2) * 128;
@@ -149,8 +163,8 @@ function pegarMateriais(): Materiais {
     compartilhar(new MeshStandardMaterial({ vertexColors: true, roughness, ...extra }));
   materiais = {
     opaco: novo(0.88),
-    vidro: novo(0.12, { metalness: 0.35 }),
-    aceso: acendeDeNoite(novo(0.5, { emissive: '#ffb14a' }), K.brilhoJanela, LUZES.janela),
+    vidro: compartilhar(new MaterialJanela({ vertexColors: true, roughness: 0.12, metalness: 0.2 })),
+    aceso: acendeDeNoite(compartilhar(new MaterialJanela({ vertexColors: true, roughness: 0.5, emissive: '#ffb14a' })), K.brilhoJanela, LUZES.janela),
     letreiro: acendeDeNoite(
       novo(0.55, { map: atlas, emissive: '#ffffff', emissiveMap: atlas }), atlas ? K.brilhoLetreiro : 0, atlas ? LUZES.letreiro : 0,
     ),
@@ -255,6 +269,7 @@ class Pedreiro {
         .multiply(new Matrix4().makeTranslation(0, 0, distancia));
     };
 
+    this.opaco.sorte = ((casa.semente * 0.6180339) % 1 + 1) % 1;
     this.base.matriz = naCasa;
     this.volume(casa, projeto);
     if (casa.telha) this.telhado(casa, casa.telha, perto);
@@ -283,9 +298,13 @@ class Pedreiro {
     // Mais escuro embaixo: imita a sujeira e a sombra perto do chão.
     const parede = cor(casa.parede);
     const lateral = projeto.lateral;
+    this.opaco.tipo = P.reboco;
     this.opaco.caixa(0, 0, 0, l, h, p, escurecer(parede, 0.8), FRENTE, parede);
+    this.opaco.tipo = lateral === cor(COR.tijolo) ? P.tijolo : P.reboco;
     this.opaco.caixa(0, 0, 0, l, h, p, escurecer(lateral, 0.72), TRAS | DIREITA | ESQUERDA, lateral);
+    this.opaco.tipo = P.laje;
     this.opaco.caixa(0, 0, 0, l, h, p, cor(COR.laje), TOPO);
+    this.opaco.tipo = P.liso;
   }
 
   private telhado(casa: Casa, telha: string, perto: boolean): void {
@@ -303,7 +322,9 @@ class Pedreiro {
     for (const s of [-1, 1]) {
       const x = (s * casa.larg) / 2;
       // Oitão: o triângulo de parede embaixo do telhado.
+      m.tipo = P.reboco;
       m.face([x, h, s * meia], [x, h, -s * meia], [x, topo, 0], [x, topo, 0], parede);
+      m.tipo = P.liso;
       // Forro do beiral e testeira.
       const forro = cor(casa.detalhe);
       const y = altura(zb) - 0.12;
@@ -318,8 +339,10 @@ class Pedreiro {
         if (s * t > 0) m.face(a, b, b2, a2, forro);
         else m.face(b, a, a2, b2, forro);
       }
+      m.tipo = P.telha;
       if (!perto) {
         m.face([-x1 * s, altura(zb), s * zb], [x1 * s, altura(zb), s * zb], [x1 * s, topo + 0.06, 0], [-x1 * s, topo + 0.06, 0], c);
+        m.tipo = P.liso;
         continue;
       }
       // Fileiras de telha: cada uma é um lombo, em duas faixas de tom variado.
@@ -338,6 +361,7 @@ class Pedreiro {
           m.face(pt(0.5, za, 0.13), pt(1, za, 0.03), pt(1, zc, -0.01), pt(0.5, zc, 0.09), tom);
         }
       }
+      m.tipo = P.liso;
     }
     if (perto) {
       m.face([-x1, topo + 0.06, 0.2], [x1, topo + 0.06, 0.2], [x1, topo + 0.24, 0], [-x1, topo + 0.24, 0], escurecer(c, 0.9));
@@ -352,6 +376,7 @@ class Pedreiro {
     const { larg: l, prof: p } = casa;
     const parede = cor(casa.parede);
     const grossura = 0.15;
+    m.tipo = P.reboco;
     for (const t of [-1, 1]) {
       m.caixa(0, h, t * (p / 2 - grossura / 2), l, C.mureta, grossura, parede, APOIADA);
       m.caixa(t * (l / 2 - grossura / 2), h, 0, grossura, C.mureta, p - 2 * grossura, parede, DIREITA | ESQUERDA | TOPO);
@@ -360,7 +385,9 @@ class Pedreiro {
     const lado = s() < 0.5 ? -1 : 1;
     const cx = lado * l * 0.28;
     const cz = -p * 0.22;
+    m.tipo = P.tijolo;
     m.caixa(cx, h, cz, 1.7, 0.9, 1.7, cor(COR.tijolo), APOIADA);
+    m.tipo = P.liso;
     const lados = perto ? 14 : 6;
     m.cilindro(cx, h + 0.9, cz, 0.7, 0.84, 1.15, lados, cor(COR.caixaDagua));
     m.cilindro(cx, h + 2.05, cz, 0.9, 0.35, 0.2, lados, cor(COR.tampa));
@@ -442,7 +469,9 @@ class Pedreiro {
 
     if (a.tipo === 'janela') {
       this.moldura(a.x, y, a.larg + 0.2, a.alt + 0.2, 0.1, moldura);
+      vidro.cantos = uvDaJanela(1 + ((casa.semente + Math.round(a.x * 7 + a.y * 13 + 200)) % 400));
       vidro.caixa(a.x, y, 0.03, a.larg, a.alt, 0.02, corVidro, FRENTE);
+      vidro.cantos = [0, 0, 1, 0, 1, 1, 0, 1];
       m.caixa(a.x, y, 0.05, 0.06, a.alt, 0.05, cor(COR.branco), BARRA);
       m.caixa(a.x, y - 0.16, 0.1, a.larg + 0.36, 0.08, 0.2, cor(COR.concreto), COLADA);
       if (a.grade) {
@@ -475,16 +504,20 @@ class Pedreiro {
     if (a.tipo === 'garagem') {
       const ferro = cor(['#3b4a52', '#f5f0e4', '#6b3a2a'][casa.semente % 3] ?? COR.escuro);
       this.moldura(a.x, y, a.larg + 0.24, a.alt + 0.12, 0.12, moldura);
+      m.tipo = P.ferro;
       m.caixa(a.x, y, 0.02, a.larg, a.alt, 0.04, escurecer(ferro, 0.55), FRENTE);
       const n = 12;
       for (let i = 0; i < n; i++) m.caixa(a.x - a.larg / 2 + ((i + 0.5) / n) * a.larg, y + 0.05, 0.07, 0.13, a.alt - 0.1, 0.05, ferro, BARRA);
       for (const k of [0.04, 0.5, 0.94]) m.caixa(a.x, y + (a.alt - 0.09) * k, 0.1, a.larg, 0.09, 0.05, ferro, COLADA);
       m.caixa(a.x, y, 0.13, 0.05, a.alt, 0.03, cor(COR.escuro), BARRA);
+      m.tipo = P.liso;
       return;
     }
     if (a.tipo === 'varanda') {
       this.moldura(a.x, y, a.larg + 0.2, a.alt + 0.1, 0.1, moldura);
+      vidro.cantos = uvDaJanela(1 + ((casa.semente + Math.round(a.x * 7 + a.y * 13 + 200)) % 400));
       vidro.caixa(a.x, y, 0.03, a.larg, a.alt, 0.02, corVidro, FRENTE);
+      vidro.cantos = [0, 0, 1, 0, 1, 1, 0, 1];
       for (const k of [-0.5, 0, 0.5]) m.caixa(a.x + k * (a.larg - 0.07), y, 0.05, 0.07, a.alt, 0.05, cor(COR.branco), BARRA);
       return;
     }
@@ -508,6 +541,7 @@ class Pedreiro {
       m.caixa(x0 - l * 0.12, y - 0.05, 0.13, l * 0.6, 0.62, 0.2, cor(casa.toldo ?? COR.aco), COLADA & ~BASE);
       m.caixa(x0 - l * 0.12, y + 0.57, 0.14, l * 0.64, 0.05, 0.26, cor(COR.branco), COLADA);
     }
+    m.tipo = P.ferro;
     const laminas = Math.max(2, Math.round((a.alt - baixoPorta) / 0.17));
     const alturaLamina = (a.alt - baixoPorta) / laminas;
     for (let i = 0; i < laminas; i++) {
@@ -516,6 +550,7 @@ class Pedreiro {
       // Cada lâmina é inclinada, para pegar luz como metal ondulado.
       m.face([x0 - l / 2, yl, 0.05], [x0 + l / 2, yl, 0.05], [x0 + l / 2, yl + alturaLamina, 0.1], [x0 - l / 2, yl + alturaLamina, 0.1], escurecer(c, 0.75), c);
     }
+    m.tipo = P.liso;
   }
 
   /** Moldura em volta de um vão que começa em `y`. */

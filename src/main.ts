@@ -1,5 +1,6 @@
-import { CAMERA, LOOP, MOTO_DA_POLICIA, MOTO_DA_RUA, MOTOR_CARRO } from './config/ajustes';
+import { CAMERA, GRAU, LOOP, MOTO_DA_POLICIA, MOTO_DA_RUA, MOTOR_CARRO } from './config/ajustes';
 import { DESAFIOS, ESCAPES, GRAVAR_A_CADA, VISUAL_POLICIA } from './config/economia';
+import { ehToque } from './core/aparelho';
 import { Audio } from './core/audio';
 import { Entrada } from './core/entrada';
 import { CIDADE } from './config/cidade';
@@ -11,17 +12,22 @@ import { CORES_MAPA } from './config/mapa';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { criarMundoFisico, SO_CENARIO } from './core/fisica';
 import { guardarParaOffline, repararERecarregar, usarVersaoPendente } from './core/instalacao';
-import { iniciarLoop, PassoFixo } from './core/loop';
+import { iniciarLoop, PassoFixo, respirar } from './core/loop';
 import { carregarModelo } from './core/modelos';
 import {
-  guardarAjustes, guardarQualidade, guardarTeclas, guardarTutorialVisto, lerAjustes, lerQualidade, lerTeclas, tutorialVisto,
+  guardarAjustes, guardarInstalarVisto, guardarQualidade, guardarQualidadeAutomatica, guardarRitmo, guardarTeclas, guardarTutorialVisto,
+  escolheuQualidade, lerAjustes, lerQualidade, lerQualidadeAutomatica, lerRitmo, lerTeclas, instalarVisto, tutorialVisto,
 } from './core/preferencias';
-import { explicarFalha, temWebGL2, VIDEO_PERDIDO, vigiarControles } from './core/requisitos';
+import { explicarFalha, temWebGL2, VIDEO_PERDIDO } from './core/requisitos';
 import { gravarProgresso, lerProgresso, progressoInicial, type Progresso } from './core/save';
-import { usarTeclas } from './core/teclas';
+import { conviteAntesDeJogar, TelaCheia } from './core/tela-cheia';
+import { usarNomesDoToque, usarTeclas } from './core/teclas';
+import { vibraDaBatida, vibrar } from './core/toque';
 import { OPCOES_CLIMA, OPCOES_HORA } from './config/clima';
+import { FPS_DO_RITMO, OPCOES_RITMO, VIDEO, type NivelQualidade } from './config/qualidade';
 import { BOTOES_MENU } from './config/controles';
 import type { Ajustes } from './config/opcoes';
+import { VIBRA } from './config/toque';
 import { Carreira } from './gameplay/carreira';
 import { Clima, quantoNoite } from './gameplay/clima';
 import { Corridas } from './gameplay/corridas';
@@ -37,26 +43,33 @@ import { Tutorial } from './gameplay/tutorial';
 import { FORMA_POLICIA, formaDaRua, FORMAS, medidasDa } from './config/motos';
 import { motorDaRua, Vida } from './gameplay/vida';
 import { CameraTerceiraPessoa } from './player/camera';
-import { ModeloPersonagem } from './player/modelo';
+import { ModeloPersonagem, qualidadeDasPessoas } from './player/modelo';
 import { Personagem } from './player/personagem';
 import { BoletimUI } from './ui/boletim';
 import { CelularUI } from './ui/celular';
 import { DialogoUI } from './ui/dialogo';
 import { GpsUI } from './ui/gps';
 import { GuardaRoupaUI, SonoUI } from './ui/guarda-roupa';
+import { GirarUI } from './ui/girar';
 import { Interface } from './ui/interface';
 import { Mapa } from './ui/mapa';
 import { OficinaUI } from './ui/oficina';
-import { criarAjustes, criarEscolha, criarOpcoes } from './ui/opcoes';
+import { criarAjustes, criarEscolha, criarOpcoes, marcar } from './ui/opcoes';
 import { PainelJogo } from './ui/painel';
 import { TelaTeclas } from './ui/teclas';
 import { TelefoneUI } from './ui/telefone';
+import { ToqueUI } from './ui/toque';
 import { TutorialUI } from './ui/tutorial';
 import { Cambio } from './vehicles/cambio';
+import { passosDosCarros } from './vehicles/desenho-carros';
+import { passosDasMotos } from './vehicles/desenho-motos';
 import { ModeloMoto } from './vehicles/modelo-moto';
 import { Moto } from './vehicles/moto';
 import { Cenario, LUZ_DO_DIA } from './world/cenario';
+import { qualidadeDoChao } from './world/chao-material';
+import { qualidadeDasFachadas } from './world/fachada-material';
 import { Chuva } from './world/chuva';
+import { NivelAutomatico } from './world/nivel-automatico';
 import { dentroDoLocal, doLocal } from './world/cidade-dados';
 import { MarcadorLocal } from './world/locais';
 import { criarBairro, criarPista } from './world/lugares';
@@ -75,6 +88,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   const fisica = criarMundoFisico();
   fisica.catch(() => undefined); // a falha é tratada no await, mais abaixo
   const moto3D = carregarModelo('moto', (f) => ui.carregar(0.15 + f * 0.1, 'Carregando a moto'));
+  await respirar();
   // Com ?pista no endereço, abre a pista de testes das fases 1 e 2.
   const lugar = new URLSearchParams(location.search).has('pista') ? criarPista() : criarBairro();
   // As placas são desenhadas com esta fonte, então ela precisa estar pronta antes. Sem ela, vale a do sistema.
@@ -82,20 +96,33 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   const modeloExterno = await moto3D;
 
   ui.carregar(0.25, 'Montando o bairro');
-  // Se a placa de vídeo cair, o céu e outras imagens feitas nela se perdem: só recarregar traz tudo de volta.
+  // Placa de vídeo perdida: durante o carregamento, só recarregando; com o jogo aberto, ele espera por ela (mais abaixo).
   let semVideo = false;
-  let aoPerderVideo = (): void => undefined;
+  const videoPerdido = (): void => ui.erro(VIDEO_PERDIDO, () => location.reload());
+  let aoPerderVideo = videoPerdido;
   tela.addEventListener('webglcontextlost', () => {
     semVideo = true;
     aoPerderVideo();
-    ui.erro(VIDEO_PERDIDO, () => location.reload());
   });
   const cenario = new Cenario(tela, lerQualidade());
+  await respirar();
+  qualidadeDoChao(cenario.qualidade);
+  qualidadeDasFachadas(cenario.qualidade);
+  qualidadeDasPessoas(cenario.qualidade);
   await lugar.montar(cenario, (f) => ui.carregar(0.25 + f * 0.6, 'Montando o bairro'));
   ui.carregar(0.85, 'Carregando a física');
   const mundo = await fisica;
   const casasDePerto = lugar.criarColisores(mundo);
   ui.carregar(0.9, 'Preparando a rua');
+  await respirar();
+  if (lugar.planta) {
+    const passos = [...passosDosCarros(), ...passosDasMotos()];
+    for (const [i, passoDaRua] of passos.entries()) {
+      passoDaRua();
+      ui.carregar(0.9 + (0.08 * (i + 1)) / passos.length, 'Preparando a rua');
+      await respirar();
+    }
+  }
   const clima = new Clima(Math.random);
   const chuva = new Chuva();
   cenario.cena.add(chuva.malha);
@@ -129,6 +156,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
         prepararMateriais: (o) => cenario.prepararMateriais(o), qualidade: () => cenario.qualidade,
       })
     : null;
+  await respirar();
   vida?.preencher(lugar.inicio.x, lugar.inicio.z);
   const soltos = new Soltos({
     mundo, cena: cenario.cena, coisas: lugar.coisas, colisores: casasDePerto, solidos: vida?.solidos ?? null, particulas,
@@ -154,6 +182,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     return { marcador, ponto: { x: ponto.x, z: ponto.z, y: CIDADE.calcada } };
   }));
   const telefone = new TelefoneUI(raizInterface);
+  await respirar();
   const sessao = new Sessao({
     mundo, casasDePerto, cena: cenario.cena, personagem, moto, modeloPersonagem: modelo, modeloMoto, camera, audio,
     avisar, vida, soltos, locais, entregas, corridas, missoes, carreira,
@@ -182,10 +211,22 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     guardarTeclas(mapaNovo);
   });
   const ajustes = lerAjustes();
+  const toqueUI = new ToqueUI(raizInterface, entrada.toque);
+  const vibrarNoToque = (ms: number): void => {
+    if (entrada.peloToque && ajustes.toqueVibra === 1) vibrar(ms);
+  };
+  entrada.toque.aoTocar = () => vibrarNoToque(VIBRA.botao);
+  entrada.aoTrocarFonte = (toque) => {
+    document.documentElement.classList.toggle('toque', toque);
+    usarNomesDoToque(toque);
+  };
+  entrada.usarToque(ehToque());
   const aplicarAjustes = (a: Ajustes): void => {
     audio.ajustarVolumes(a);
     entrada.sensibilidade = a.sensibilidade;
     entrada.inverterY = a.inverterY === 1;
+    entrada.toque.sensibilidade = a.toqueCamera;
+    toqueUI.ajustar(a.toqueTamanho, a.toqueTransparencia, a.toqueCanhoto === 1);
     camera.visao = a.visao;
     camera.forcaTremor = a.tremor;
     cenario.mudarVisao(a.visao);
@@ -195,24 +236,60 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     guardarAjustes(ajustes);
     audio.clique();
   };
+  const usarQualidade = (nivel: NivelQualidade): void => {
+    cenario.aplicarQualidade(nivel);
+    qualidadeDoChao(nivel);
+    qualidadeDasFachadas(nivel);
+    qualidadeDasPessoas(nivel);
+    particulas.definirQualidade(nivel);
+  };
+  /** Só em celular e tablet, e só enquanto ninguém escolheu a qualidade nas opções. */
+  const automatica = lerQualidadeAutomatica();
+  let automatico = ehToque() && !escolheuQualidade() ? new NivelAutomatico(automatica.nivel, automatica.decidido) : null;
+  /** Nível pedido pela medição, à espera de um momento em que a troca não atrapalhe. */
+  let nivelPedido: NivelQualidade | null = null;
+  const trocarSozinho = (nivel: NivelQualidade): void => {
+    nivelPedido = null;
+    if (!automatico) return;
+    usarQualidade(nivel);
+    void cenario.prepararSemTravar();
+    marcar(nivel);
+    guardarQualidadeAutomatica(automatico);
+    avisar('Gráficos ajustados para este aparelho');
+  };
+  let ritmo = lerRitmo();
+  if (ehToque()) cenario.definirFps(FPS_DO_RITMO[ritmo]);
   raizInterface.querySelector('#opcoes')!.append(
     criarOpcoes((nivel) => {
-      cenario.aplicarQualidade(nivel);
-      particulas.definirQualidade(nivel);
+      // Escolha da pessoa: dali em diante, nada a troca sozinho.
+      automatico = null;
+      usarQualidade(nivel);
       guardarQualidade(nivel);
     }, cenario.qualidade),
+    ...(ehToque()
+      ? [criarEscolha('Quadros por segundo', OPCOES_RITMO, ritmo, (r) => {
+          ritmo = r;
+          guardarRitmo(r);
+          cenario.definirFps(FPS_DO_RITMO[r]);
+        })]
+      : []),
     criarEscolha('Hora do dia', OPCOES_HORA, clima.opcaoHora, (o) => clima.escolherHora(o)),
     criarEscolha('Tempo', OPCOES_CLIMA, clima.opcaoClima, (o) => (clima.opcaoClima = o)),
     criarAjustes('Som', ajustes, aplicarAjustes, soltarAjuste),
+    criarAjustes('Toque', ajustes, aplicarAjustes, (nome) => {
+      soltarAjuste();
+      if (nome === 'toqueVibra') vibrarNoToque(VIBRA.batidaMin);
+    }),
     criarAjustes('Câmera', ajustes, aplicarAjustes, soltarAjuste),
   );
   const efeitos = new EfeitosDoJogo(particulas, marcas, () => audio.efeitos, (x, z) => pisoEm(lugar.planta, x, z));
   sessao.aoBater = (onde, forca) => {
     efeitos.bater(onde, forca);
+    vibrarNoToque(vibraDaBatida(forca));
     passaros?.assustar(onde.x, onde.z, forca);
   };
   const tutorial = new Tutorial();
-  const tutorialUI = new TutorialUI(raizInterface);
+  const tutorialUI = new TutorialUI(raizInterface, () => entrada.apertar('pular'));
   tutorial.aoCumprir = () => audio.efeitos?.conquista();
   tutorial.aoTerminar = (pulou) => {
     guardarTutorialVisto();
@@ -249,13 +326,44 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     ui.nomearTutorial(tutorial.ativo);
     ui.mostrar('pausa');
   };
-  ui.aoJogar = jogar;
+  const telaCheia = new TelaCheia();
+  const aparelhoDeToque = ehToque();
+  /** O que começar depois da resposta ao convite: o jogo ou o tutorial. */
+  let depoisDoConvite = jogar;
+  /** No celular, antes da primeira vez, oferece a tela cheia. */
+  const comecar = (acao: () => void): void => {
+    const convite = estado === 'menu' ? conviteAntesDeJogar(telaCheia.situacao, aparelhoDeToque, instalarVisto()) : null;
+    if (!convite) {
+      acao();
+      return;
+    }
+    if (convite === 'instalar') guardarInstalarVisto();
+    depoisDoConvite = acao;
+    ui.abrirDaqui(convite);
+  };
+  ui.aoResponderConvite = (cheia) => {
+    if (cheia) void telaCheia.entrar();
+    const acao = depoisDoConvite;
+    depoisDoConvite = jogar;
+    acao();
+  };
+  ui.aoTelaCheia = () => {
+    if (telaCheia.situacao === 'nao-tem') ui.abrirDaqui('instalar');
+    else telaCheia.alternar();
+  };
+  telaCheia.aoMudar = (cheia) => {
+    ui.nomearTelaCheia(telaCheia.situacao);
+    // No computador, sair da tela cheia é o Esc, que também pausa. No celular o jogo segue, e um botão deixa voltar.
+    if (!cheia && !aparelhoDeToque && !mouseSolto()) pausar();
+  };
+  ui.nomearTelaCheia(telaCheia.situacao);
+  ui.aoJogar = () => comecar(jogar);
   ui.aoClicar = () => audio.clique();
-  ui.aoTutorial = () => {
+  ui.aoTutorial = () => comecar(() => {
     if (estado === 'pausado' && tutorial.ativo) tutorial.encerrar();
     else tutorial.comecar();
     jogar();
-  };
+  });
   ui.aoTrocarSom = () => audio.alternar();
   // O telefone usa o mouse solto: soltar por causa dele não é pausa.
   entrada.aoSoltarMouse = () => {
@@ -266,7 +374,8 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     sessao.trocarMoto(nova.ficha, nova.modelo, p.garagem[p.moto]?.dano);
   });
   /** Telas que param o jogo e usam o mouse solto. */
-  const mouseSolto = (): boolean => telefone.aberto || oficina.aberta || boletim.aberto || celular?.aberto === true || mapa?.aberto === true || armario.aberto;
+  const janelaDeMouse = (): boolean => telefone.aberto || oficina.aberta || boletim.aberto || celular?.aberto === true || mapa?.aberto === true || armario.aberto;
+  const mouseSolto = (): boolean => janelaDeMouse() || girar.aberto;
   const janelaAberta = (): boolean => mouseSolto() || dialogo.aberto || sono.dormindo;
   const sono = new SonoUI(raizInterface);
   const armario = new GuardaRoupaUI(raizInterface, carreira, (roupa, comCapacete) => {
@@ -293,6 +402,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
         impedimento: () => ((vida?.procurado.nivel ?? 0) > 0 ? 'Despiste a polícia antes.' : null),
       })
     : null;
+  const girar = new GirarUI(raizInterface, pausar);
   /** Corrida interrompida: o passageiro fica ao lado do veículo. */
   const deixarPassageiro = (p: { x: number; z: number }, quem = corridas?.passageiro): void => {
     const rua = sessao.jogador().angulo - Math.PI / 2;
@@ -448,7 +558,9 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     entrada.soltarMouse();
   };
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) pausar();
+    if (!document.hidden) return;
+    pausar();
+    audio.adormecer();
   });
   // Outra janela na frente: com o telefone ou o celular aberto, o mouse já estava solto e nada mais pausaria.
   addEventListener('blur', pausar);
@@ -486,6 +598,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     return mundo.castRay(new RAPIER.Ray({ x, y, z }, PARA_CIMA), 9, true, undefined, SO_CENARIO) !== null;
   };
   let semTeto = 1;
+  let noGrau = false;
   /** 0 na rua, 1 embaixo das lâmpadas de um dos locais. */
   let iluminado = 0;
 
@@ -524,19 +637,25 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   if (semVideo) return;
   ui.carregar(1, 'Pronto');
   ui.mostrar('menu');
-  vigiarControles((falta) => ui.faltaControle(falta));
   void guardarParaOffline((atualizar) => ui.versaoNova(atualizar));
 
   const pararLoop = iniciarLoop((dt) => {
+    if (semVideo) return;
+    const comeco = performance.now();
     entrada.atualizar(dt);
     if (entrada.consumir('fps')) ui.alternarFps();
-    if (entrada.consumir('pausa')) {
+    // O Esc que tirou da tela cheia já pausou: não pode também continuar o jogo.
+    if (entrada.consumir('pausa') && !telaCheia.acabouDeSair) {
       if (estado === 'jogando' && celular?.aberto) celular.fechar();
       else if (estado === 'jogando' && armario.aberto) armario.fechar();
       else if (estado === 'jogando' && mapa?.aberto) mapa.fechar();
       else if (estado === 'jogando') pausar();
       else if (!ui.voltar() && estado === 'pausado') jogar();
     }
+    // Com o celular em pé, o jogo espera. Nas janelas do jogo não precisa: elas funcionam em pé.
+    if (girar.atualizar(estado === 'jogando' && aparelhoDeToque && !janelaDeMouse() && !dialogo.aberto && !sono.dormindo)) entrada.limpar();
+    telaCheia.manterAcesa(estado === 'jogando');
+    ui.oferecerTelaCheia(estado === 'jogando' && aparelhoDeToque && telaCheia.jaEntrou && telaCheia.situacao === 'pode' && !janelaAberta());
     if (estado !== 'jogando' || janelaAberta()) {
       // Pelo controle, as janelas do jogo funcionam como os menus.
       const B = BOTOES_MENU;
@@ -637,7 +756,10 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     cenario.apontarFarol(emVeiculo && chaoDoFarol ? { ...foco, y: chaoDoFarol.y, angulo: sessao.jogador().angulo } : null);
     soltos.desenhar(passoFixo.alfa, parado ? 0 : dt);
     vida?.desenhar(passoFixo.alfa, foco, sessao.carro, !parado, dt);
-    for (const { marcador, ponto } of marcadores) marcador.atualizar(oficina.aberta || armario.aberto ? null : ponto, parado ? 0 : dt);
+    for (const { marcador, ponto } of marcadores) {
+      const some = oficina.aberta || armario.aberto || Math.hypot(ponto.x - foco.x, ponto.z - foco.z) > cenario.alcance;
+      marcador.atualizar(some ? null : ponto, parado ? 0 : dt);
+    }
     // Um só destino por vez: o da missão ou o da entrega. Sem trabalho aceito, nenhum.
     const destino = missoes?.destino ?? (entregas?.ativa ? entregas.destino : corridas?.ativa ? corridas.destino : null);
     marcadorEntrega.atualizar(oficina.aberta || !destino ? null : { x: destino.x, y: vida?.alturaChao(destino.x, destino.z) ?? 0, z: destino.z }, parado ? 0 : dt);
@@ -651,7 +773,11 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     modelo.raiz.visible = armario.aberto || sessao.modo !== 'carro' && !(oficina.aberta && sessao.modo === 'pe') && !camera.primeiraPessoa(alvoMoto) && camera.distancia > CAMERA.distanciaEsconder;
     if (estado === 'jogando') {
       const jogador = sessao.jogador();
-      painel.atualizar({ ...sessao.dadosPainel(), marcha: cambio.marcha, relogio: clima.relogio }, dt);
+      const dados = sessao.dadosPainel();
+      painel.atualizar({ ...dados, marcha: cambio.marcha, relogio: clima.relogio }, dt);
+      // Os botões das manobras aparecem quando o grau já vale e ficam até pousar.
+      noGrau = sessao.modo === 'moto' && dados.th > (noGrau ? 0 : GRAU.anguloPontua);
+      toqueUI.atualizar(entrada.peloToque && !janelaAberta(), sessao.modo, noGrau, dados.acao);
       // Moto escolhida como destino: o GPS vai atrás de onde ela está agora.
       if (gps.marcado?.id === 'moto') Object.assign(gps.marcado, { x: moto.posicao.x, z: moto.posicao.z });
       const chegou = gps.passo(jogador, destino && { x: destino.x, z: destino.z, nome: nomeDoTrabalho() }, sessao.modo === 'carro', dt);
@@ -687,19 +813,60 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
       audio.atualizarMotor(ligado, motor, cambio, sessao.gas, sessao.modo === 'moto' && !sessao.ativa.roubada ? ronco() : undefined);
       audio.atualizarOutro(parado ? null : (vida?.motoMaisPerto(jogador) ?? null));
     }
+    if (estado !== 'jogando') toqueUI.atualizar(false, sessao.modo, false, '');
     if (!parado && estado === 'jogando') cenario.adaptarResolucao(dt);
     cenario.desenhar(foco);
+    if (automatico) {
+      if (!parado && estado === 'jogando') {
+        const trabalho = (performance.now() - comeco) / 1000;
+        const { baixou, noLimite: noMinimo } = cenario;
+        nivelPedido = automatico.passo({ dt, trabalho, alvo: 1 / FPS_DO_RITMO[ritmo], baixou, noMinimo }) ?? nivelPedido;
+        if (automatico.decidido && !automatica.decidido) {
+          automatica.decidido = true;
+          guardarQualidadeAutomatica(automatico);
+        }
+      }
+      // A troca engasga por um instante: espera a pessoa parar ou pausar.
+      if (nivelPedido && (parado || sessao.jogador().velocidade < 0.5)) trocarSozinho(nivelPedido);
+    }
     const { calls, triangles } = cenario.renderizador.info.render;
     ui.medir(dt, calls, triangles);
-  });
+  }, () => (aparelhoDeToque ? FPS_DO_RITMO[ritmo] : Infinity));
 
+  /** Desiste só depois de um tempo com o jogo na tela: escondido, o navegador não devolve a placa. */
+  const esperarVideo = (): void => {
+    setTimeout(() => {
+      if (!semVideo) return;
+      if (document.hidden) {
+        document.addEventListener('visibilitychange', esperarVideo, { once: true });
+        return;
+      }
+      pararLoop();
+      videoPerdido();
+    }, VIDEO.espera);
+  };
   aoPerderVideo = () => {
     pausar();
-    pararLoop();
+    ui.carregar(1, 'Recuperando o vídeo');
+    ui.mostrar('carregando');
+    esperarVideo();
   };
+  // Registrado depois do Three.js, que precisa se refazer primeiro.
+  tela.addEventListener('webglcontextrestored', () => {
+    // Falta de memória é a causa mais comum: no automático, volta com o nível mais leve.
+    if (automatico?.rebaixar()) trocarSozinho(automatico.nivel);
+    cenario.recuperarVideo().then(() => {
+      semVideo = false;
+      ui.mostrar(estado === 'menu' ? 'menu' : 'pausa');
+    }, (erro: unknown) => {
+      console.error(erro);
+      pararLoop();
+      videoPerdido();
+    });
+  });
 
   // Só no modo de desenvolvimento: permite inspecionar o jogo pelo console (F12).
-  if (import.meta.env.DEV) Object.assign(window, { jogo: { armario, sono, modeloPersonagem: modelo, soltos, passaros, personagem, moto, sessao, camera, cenario, lugar, vida, telefone, oficina, carreira, entregas, corridas, missoes, elenco, celular, clima, mapa, gps, dialogo, tutorial, particulas, marcas, audio, estado: () => estado } });
+  if (import.meta.env.DEV) Object.assign(window, { jogo: { automatico: () => automatico, armario, sono, modeloPersonagem: modelo, soltos, passaros, personagem, moto, sessao, camera, cenario, lugar, vida, telefone, oficina, carreira, entregas, corridas, missoes, elenco, celular, clima, mapa, gps, dialogo, tutorial, particulas, marcas, audio, estado: () => estado, ui, painel, telaCheia, girar, boletim, pausar, jogar, abrirMapa, abrirCelular } });
 }
 
 const tela = document.querySelector<HTMLCanvasElement>('#tela');

@@ -40,6 +40,7 @@ export const ESTACIONADOS = { quantidade: 44, distanciaMeio: 4.95 } as const;
 
 /** Quantos existem ao mesmo tempo, por nível de qualidade. */
 export const QUANTIDADE = {
+  celular: { carros: 8, motos: 4 },
   baixa: { carros: 11, motos: 5 },
   media: { carros: 17, motos: 8 },
   alta: { carros: 24, motos: 11 },

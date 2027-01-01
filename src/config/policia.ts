@@ -93,6 +93,7 @@ export const ATROPELO = {
 
 /** Patrulha normal: quantas viaturas de carro e grupos de moto rodam pelo bairro. */
 export const PATRULHA = {
+  celular: { carros: 1, grupos: 1 },
   baixa: { carros: 1, grupos: 1 },
   media: { carros: 2, grupos: 1 },
   alta: { carros: 2, grupos: 2 },

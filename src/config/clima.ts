@@ -27,7 +27,7 @@ export const CHUVA = {
   /** Segundos entre um trovão e outro. */
   trovao: [14, 34],
   /** Gotas desenhadas por qualidade, e a caixa em volta da câmera onde elas caem (m). */
-  gotas: { baixa: 700, media: 1500, alta: 2600 },
+  gotas: { celular: 380, baixa: 700, media: 1500, alta: 2600 },
   caixa: [26, 15, 26],
   velocidade: 17,
   /** Quanto a neblina se aproxima. */
@@ -63,7 +63,7 @@ export interface MomentoDoDia {
 
 const NOITE = {
   alto: '#070d24', meio: '#101c40', horizonte: '#26355c', luz: '#a9c0ff', forca: 0.75, ambiente: 0.8,
-  rebatida: '#5f7cc0', rebatidaChao: '#2a2c44', forcaRebatida: 0.5, exposicao: 1.15,
+  rebatida: '#5f7cc0', rebatidaChao: '#3a3d58', forcaRebatida: 0.95, exposicao: 1.2,
 } as const;
 /** Cores ao longo do dia; entre um momento e outro, mistura. */
 export const MOMENTOS: readonly MomentoDoDia[] = [
@@ -91,7 +91,7 @@ export const MOMENTOS: readonly MomentoDoDia[] = [
   },
   {
     hora: 18.4, alto: '#17265a', meio: '#6d5688', horizonte: '#d0705c', luz: '#ff8f5c', forca: 1, ambiente: 0.55,
-    rebatida: '#a990c0', rebatidaChao: '#503f56', forcaRebatida: 0.4, exposicao: 1.12,
+    rebatida: '#a990c0', rebatidaChao: '#503f56', forcaRebatida: 0.6, exposicao: 1.15,
   },
   { hora: 19.4, ...NOITE },
   { hora: 24, ...NOITE },
@@ -114,7 +114,7 @@ export const CEU = {
   /** Pontos do céu consultados por pixel do reflexo. */
   amostrasReflexo: 32,
   /** Tempo mínimo entre dois reflexos (s), por qualidade. */
-  intervalo: { baixa: 12, media: 5, alta: 3 },
+  intervalo: { celular: 20, baixa: 12, media: 5, alta: 3 },
   /** Quanto o céu precisa mudar para refazer o reflexo, e quanto muda sem esperar (0 a 1). */
   mudancaMinima: 0.012,
   mudancaGrande: 0.15,
@@ -145,6 +145,9 @@ export const LUZES = {
   raioViela: 4.6,
   corFarol: '#fff0cc',
   forcaFarolChao: 0.28,
+  /** Na qualidade de celular, o farol de quem joga é só uma mancha no chão: força, meia largura e meio comprimento (m). */
+  forcaFarolLeve: 0.5,
+  tamanhoFarolLeve: [2.6, 8.5],
   /** Farol de quem joga: força, alcance (m), abertura (rad). */
   farol: { forca: 150, alcance: 48, abertura: 0.46, maciez: 0.7 },
   /** Brilho das janelas acesas à noite. */

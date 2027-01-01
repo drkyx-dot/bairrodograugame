@@ -1,8 +1,9 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { Group } from 'three';
+import { Group, type Object3D } from 'three';
 import { CIDADE } from '../config/cidade';
 import { LUZES } from '../config/clima';
 import { OBRA, QUALIDADE } from '../config/qualidade';
+import { respirar } from '../core/loop';
 import type { Ponto, Pose } from '../player/personagem';
 import { criarArredores } from './arredores';
 import { criarAvenida } from './avenida-visual';
@@ -18,6 +19,7 @@ import { criarCampo, criarPostes, criarPraca } from './mobiliario';
 import { criarMorro, lampadasDoMorro } from './morro-visual';
 import { criarArvores } from './natureza';
 import { Ocultador } from './esconder';
+import { AlemDaNeblina, leve } from './leveza';
 import { congelar, type Nivel } from './nivel';
 import { criarOrla, criarPostesDaOrla, lampadasDaOrla, type Mar } from './orla-visual';
 import { criarColisoresPista } from './pista-colisao';
@@ -98,14 +100,13 @@ function listarLampadas(planta: Planta): Lampada[] {
   ];
 }
 
-const respirar = (): Promise<void> => new Promise((pronto) => setTimeout(pronto, 0));
-
 export function criarBairro(): Lugar {
   const planta = criarPlanta();
   const ocultador = new Ocultador();
   const mapa = new MapaDeCoisas(listarCoisas(planta));
   let carregador: CarregadorQuadras | null = null;
   let mar: Mar | null = null;
+  let alemDaNeblina: AlemDaNeblina | null = null;
   const quadras = [...planta.quadras, ...planta.fora.setores];
   return {
     inicio: INICIO_CIDADE,
@@ -118,18 +119,21 @@ export function criarBairro(): Lugar {
       const fixo = new Group();
       const orla = criarOrla(planta.fora);
       mar = orla.mar;
-      fixo.add(criarRuas(planta), criarArredores(), orla.grupo, criarPostesDaOrla());
-      aoProgredir(0.05);
-      await respirar();
-      fixo.add(criarAvenida(planta.fora, materialAsfalto()), criarMorro(planta.fora));
-      aoProgredir(0.1);
-      await respirar();
-      fixo.add(criarSerra(planta.fora, materialAsfalto()), criarLampadas(listarLampadas(planta)));
+      const partesFixas: readonly (() => Object3D)[] = [
+        () => criarRuas(planta), criarArredores, () => orla.grupo, criarPostesDaOrla, () => criarAvenida(planta.fora, materialAsfalto()),
+        () => criarMorro(planta.fora), () => criarSerra(planta.fora, materialAsfalto()), () => criarLampadas(listarLampadas(planta)),
+      ];
+      for (const [i, parte] of partesFixas.entries()) {
+        fixo.add(parte());
+        aoProgredir((0.15 * (i + 1)) / partesFixas.length);
+        await respirar();
+      }
       // Os postes da avenida usam o mesmo modelo dos do bairro.
       const postes = criarPostes({ ...planta.quadras[0]!, x: 0, z: 0, postes: planta.fora.postes }, 'perto');
       fixo.add(postes);
       cenario.cena.add(fixo);
       congelar(fixo);
+      alemDaNeblina = new AlemDaNeblina(fixo);
       ocultador.vigiar(fixo);
       carregador = new CarregadorQuadras(quadras, (quadra, nivel) =>
         partesDaQuadra(quadra, nivel).map((parte) => () => {
@@ -150,13 +154,16 @@ export function criarBairro(): Lugar {
       const raios = QUALIDADE[cenario.qualidade];
       const total = quadras.length;
       for (let faltam = total; faltam > 0; ) {
-        faltam = carregador.atualizar(x, z, raios, 12);
+        faltam = carregador.atualizar(x, z, raios, Infinity, OBRA.orcamentoCarregando);
         aoProgredir(0.15 + 0.85 * (1 - faltam / total));
         await respirar();
       }
+      // No celular, montar cada interior depois travaria o começo do jogo: aqui ninguém nota.
+      while (leve() && prepararLocais()) await respirar();
     },
     atualizar: (cenario, foco, dt) => {
       mar?.atualizar(dt);
+      alemDaNeblina?.atualizar(foco.x, foco.z, cenario.alcance);
       const faltam = carregador?.atualizar(foco.x, foco.z, QUALIDADE[cenario.qualidade], OBRA.partes, OBRA.orcamento);
       // Sobrou tempo: adianta o interior dos locais, que é a parte mais demorada, antes de alguém chegar perto.
       if (faltam === 0) prepararLocais();

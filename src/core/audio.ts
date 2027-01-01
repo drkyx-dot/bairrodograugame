@@ -23,6 +23,7 @@ export class Audio {
   private outro: VozMotor | null = null;
   private agua: { volume: GainNode; filtro: BiquadFilterNode } | null = null;
   private alarme: { tom: OscillatorNode; volume: GainNode } | null = null;
+  private vigiando = false;
 
   /** O navegador só libera som depois de um clique ou tecla: chame a partir de um. */
   acordar(): void {
@@ -42,7 +43,35 @@ export class Audio {
       this.efeitos = new EfeitosSonoros(this.contexto, this.grupos.efeitos, this.grupos.ambiente);
     }
     this.aplicarVolumes();
-    void this.contexto.resume();
+    this.vigiar();
+    this.retomar();
+  }
+
+  /** Liga o som de novo. Fora de um toque, ou no meio de uma ligação, o navegador pode recusar: fica para o próximo toque. */
+  private retomar(): void {
+    this.contexto?.resume().catch(() => undefined);
+  }
+
+  /**
+   * No iPhone, uma ligação, a Siri ou a troca de aplicativo deixam o som parado mesmo com o jogo de volta, e só um
+   * toque o libera. Enquanto o jogo está andando, qualquer toque, clique ou tecla confere isso.
+   */
+  private vigiar(): void {
+    if (this.vigiando || typeof document === 'undefined') return;
+    this.vigiando = true;
+    const conferir = (): void => {
+      if (!this.pausado && this.contexto && this.contexto.state !== 'running') this.retomar();
+    };
+    for (const evento of ['touchend', 'pointerup', 'keydown']) document.addEventListener(evento, conferir, { capture: true, passive: true });
+  }
+
+  /** O jogo saiu da tela: desliga na hora. Escondida, a página pode ser congelada antes de qualquer espera. */
+  adormecer(): void {
+    clearTimeout(this.sono);
+    this.pausado = true;
+    this.efeitos?.calar();
+    this.aplicarVolumes();
+    this.contexto?.suspend().catch(() => undefined);
   }
 
   /** Cala o jogo; os cliques dos menus continuam. Depois de um instante parado, desliga tudo. */
@@ -56,14 +85,14 @@ export class Audio {
   private dormirLogo(): void {
     clearTimeout(this.sono);
     this.sono = setTimeout(() => {
-      if (this.pausado) void this.contexto?.suspend();
+      if (this.pausado) this.contexto?.suspend().catch(() => undefined);
     }, 500);
   }
 
   /** Som curto dos menus, inclusive para provar o volume. */
   clique(): void {
     if (!this.contexto) return;
-    void this.contexto.resume();
+    this.retomar();
     this.efeitos?.clique();
     if (this.pausado) this.dormirLogo();
   }

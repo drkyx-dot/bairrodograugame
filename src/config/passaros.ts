@@ -37,6 +37,7 @@ export const PASSAROS: Readonly<Record<EspeciePassaro, FichaPassaro>> = {
 
 /** Quantos ao mesmo tempo: bandos no céu, grupos pousados por perto e o máximo desenhado. */
 export const REVOADA: Readonly<Record<NivelQualidade, { bandos: number; grupos: number; maximo: number }>> = {
+  celular: { bandos: 2, grupos: 2, maximo: 36 },
   baixa: { bandos: 3, grupos: 4, maximo: 60 },
   media: { bandos: 5, grupos: 7, maximo: 110 },
   alta: { bandos: 7, grupos: 11, maximo: 170 },

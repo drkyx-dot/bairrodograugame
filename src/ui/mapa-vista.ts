@@ -61,6 +61,18 @@ export function arrastar(v: Vista, j: Janela, dx: number, dy: number): void {
   prenderVista(v, j);
 }
 
+/** Dois dedos no mapa: afastar aproxima, juntar afasta, e o mapa acompanha o meio deles. */
+export function beliscar(
+  v: Vista, j: Janela, antes: readonly [PontoTela, PontoTela], agora: readonly [PontoTela, PontoTela],
+): void {
+  const meio = ([a, b]: readonly [PontoTela, PontoTela]): PontoTela => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  // Dedos quase juntos dariam um salto: abaixo de 20 pixels a distância para de contar.
+  const entre = ([a, b]: readonly [PontoTela, PontoTela]): number => Math.max(20, Math.hypot(a.x - b.x, a.y - b.y));
+  const [m0, m1] = [meio(antes), meio(agora)];
+  arrastar(v, j, m1.x - m0.x, m1.y - m0.y);
+  aproximar(v, j, m1.x, m1.y, entre(agora) / entre(antes));
+}
+
 /** Ajeita a vista para caberem todos os pontos, sem aproximar mais do que o botão de centralizar. */
 export function enquadrar(v: Vista, j: Janela, pontos: readonly { x: number; z: number }[]): void {
   if (!pontos.length) return;

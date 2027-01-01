@@ -35,27 +35,5 @@ export const VIDEO_PERDIDO: Explicacao = {
   titulo: 'A placa de vídeo parou',
   texto:
     'O navegador perdeu o acesso à placa de vídeo. O jogo foi pausado e o progresso está guardado: recarregue para continuar. ' +
-    'Se acontecer sempre, feche outras abas e use a qualidade baixa.',
+    'Se acontecer sempre, feche outras abas e use a qualidade muito baixa.',
 };
-
-/** Só toque e nenhum controle ligado: não dá para pilotar. */
-export const faltaControle = (a: { soToque: boolean; controles: number; usouTeclado: boolean }): boolean =>
-  a.soToque && a.controles === 0 && !a.usouTeclado;
-
-/** Chama `avisar` agora e sempre que um teclado ou controle aparecer ou sumir. */
-export function vigiarControles(avisar: (falta: boolean) => void): void {
-  let usouTeclado = false;
-  const conferir = (): void => {
-    const soToque = matchMedia('(hover: none) and (pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
-    const controles = navigator.getGamepads().filter((g) => g?.connected).length;
-    avisar(faltaControle({ soToque, controles, usouTeclado }));
-  };
-  addEventListener('keydown', () => {
-    if (usouTeclado) return;
-    usouTeclado = true;
-    conferir();
-  });
-  addEventListener('gamepadconnected', conferir);
-  addEventListener('gamepaddisconnected', conferir);
-  conferir();
-}

@@ -1,13 +1,14 @@
 import './opcoes.css';
-import { AJUSTES, mostrarAjuste, type Ajustes, type NomeAjuste } from '../config/opcoes';
+import { AJUSTES, mostrarAjuste, type Ajustes, type FichaAjuste, type NomeAjuste } from '../config/opcoes';
 import { NIVEIS_QUALIDADE, type NivelQualidade } from '../config/qualidade';
 
-const NOMES: Readonly<Record<NivelQualidade, string>> = { baixa: 'Baixa', media: 'Média', alta: 'Alta' };
+const NOMES: Readonly<Record<NivelQualidade, string>> = { celular: 'Muito baixa', baixa: 'Baixa', media: 'Média', alta: 'Alta' };
 
 /** Todas as cópias na página, para marcarem sempre a mesma opção. */
 const copias = new Set<HTMLElement>();
 
-function marcar(nivel: NivelQualidade): void {
+/** Mostra qual nível está valendo; use quando ele mudar sem ser por um destes botões. */
+export function marcar(nivel: NivelQualidade): void {
   for (const copia of copias) {
     for (const botao of copia.querySelectorAll<HTMLButtonElement>('button')) {
       botao.setAttribute('aria-pressed', String(botao.dataset['qualidade'] === nivel));
@@ -75,10 +76,10 @@ export function criarEscolha<T extends string>(titulo: string, opcoes: Readonly<
 
 /** Os controles deslizantes de som e câmera. `aoMudar` roda enquanto arrasta; `aoSoltar`, no fim. */
 export function criarAjustes(
-  grupo: 'Som' | 'Câmera', valores: Ajustes, aoMudar: (a: Ajustes) => void, aoSoltar: (nome: NomeAjuste) => void,
+  grupo: FichaAjuste['grupo'], valores: Ajustes, aoMudar: (a: Ajustes) => void, aoSoltar: (nome: NomeAjuste) => void,
 ): HTMLElement {
   const caixa = document.createElement('fieldset');
-  caixa.className = 'ajustes';
+  caixa.className = grupo === 'Toque' ? 'ajustes so-toque' : 'ajustes';
   const legenda = document.createElement('legend');
   legenda.textContent = grupo;
   caixa.append(legenda);

@@ -44,7 +44,7 @@ export const PARTICULAS: Readonly<Record<TipoParticula, FichaParticula>> = {
 
 export const EFEITOS = {
   /** Quantas partículas existem ao mesmo tempo, por qualidade. */
-  maximo: { baixa: 140, media: 320, alta: 600 },
+  maximo: { celular: 70, baixa: 140, media: 320, alta: 600 },
   /** Partículas por segundo de cada efeito com força total. */
   porSegundo: { poeira: 32, areia: 38, fumaca: 42, escape: 9, faisca: 90, respingo: 60, folha: 0, florAmarela: 0, florRosa: 0, lasca: 0 },
   /** Marcas de pneu no asfalto: quantas ficam, largura (m), distância entre elas (m) e quanto duram (s). */

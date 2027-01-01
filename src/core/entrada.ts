@@ -1,6 +1,8 @@
 import { CAMERA, CONTROLE } from '../config/ajustes';
 import { limitar } from './matematica';
 import { BOTOES, TECLAS, type Acao, type MapaTeclas } from '../config/controles';
+import { TOQUE } from '../config/toque';
+import { ControlesToque } from './toque';
 
 /** Zona morta circular: ignora a folga e devolve de 0 a 1 no resto do curso. */
 export function aplicarZonaMorta(x: number, y: number, zona: number = CONTROLE.zonaMorta): { x: number; y: number } {
@@ -21,7 +23,7 @@ export function inverterMapa(mapa: MapaTeclas): Map<string, Acao> {
 /** O aperto foi em um botão ou controle da página? */
 const emBotao = (alvo: EventTarget | null): boolean => (alvo as Element | null)?.closest?.('button, input') != null;
 
-/** Junta teclado, mouse e controle em ações do jogo. */
+/** Junta teclado, mouse, controle e toque em ações do jogo. */
 export class Entrada {
   private porTecla: Map<string, Acao>;
   private readonly teclas = new Set<string>();
@@ -45,16 +47,23 @@ export class Entrada {
   /** Preferências: 1 é a sensibilidade normal. */
   sensibilidade = 1;
   inverterY = false;
+  /** Os controles na tela: mais uma fonte de força, eixo e giro. */
+  readonly toque = new ControlesToque();
+  private porToque = false;
+  /** O jogador trocou de mão: começou a usar o toque, ou voltou ao teclado, mouse ou controle. */
+  aoTrocarFonte: (toque: boolean) => void = () => undefined;
 
   constructor(
     private readonly tela: HTMLCanvasElement,
     mapa: MapaTeclas = TECLAS,
   ) {
     this.porTecla = inverterMapa(mapa);
+    this.toque.aoApertar = (acao) => this.apertos.add(acao);
 
     addEventListener('keydown', (e) => {
       const acao = this.porTecla.get(e.code);
       if (!acao) return;
+      this.usarToque(false);
       // Nos menus e nas janelas do jogo (celular, oficina...), Enter, Espaço e setas continuam servindo aos botões da página.
       if ((this.ativa && !emBotao(e.target)) || acao === 'fps') e.preventDefault();
       if (e.repeat) return;
@@ -63,6 +72,9 @@ export class Entrada {
     });
     addEventListener('keyup', (e) => this.teclas.delete(e.code));
     addEventListener('blur', () => this.limpar());
+    addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'pen') this.usarToque(e.pointerType === 'touch');
+    }, true);
 
     tela.addEventListener('pointerdown', (e) => {
       if (!this.ativa) return;
@@ -70,6 +82,7 @@ export class Entrada {
       if (e.pointerType === 'mouse') this.travarMouse();
     });
     addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'mouse' && Math.abs(e.movementX) + Math.abs(e.movementY) > TOQUE.mouseDeVerdade) this.usarToque(false);
       if (!this.ativa) return;
       const travado = document.pointerLockElement === tela;
       if (!travado && this.arrastando !== e.pointerId) return;
@@ -90,12 +103,29 @@ export class Entrada {
     });
   }
 
+  /** O jogador está usando o toque agora? */
+  get peloToque(): boolean {
+    return this.porToque;
+  }
+
+  usarToque(sim: boolean): void {
+    if (sim === this.porToque) return;
+    this.porToque = sim;
+    this.toque.soltarTudo();
+    this.aoTrocarFonte(sim);
+  }
+
+  /** Um aperto vindo de um botão da página. */
+  apertar(acao: Acao): void {
+    this.apertos.add(acao);
+  }
+
   /**
    * Pede para prender o mouse. O navegador pode recusar (por exemplo, logo depois de um Esc);
    * nesse caso dá para girar arrastando, e o próximo clique na tela tenta de novo.
    */
   travarMouse(): void {
-    if (document.pointerLockElement === this.tela) return;
+    if (this.porToque || document.pointerLockElement === this.tela) return;
     // Alguns celulares não têm esta função.
     void Promise.resolve(this.tela.requestPointerLock?.()).catch(() => undefined);
   }
@@ -106,7 +136,7 @@ export class Entrada {
 
   /** Lê o controle. Deve ser chamado uma vez por quadro. */
   atualizar(dt: number): void {
-    const controle = navigator.getGamepads().find((g) => g?.connected && g.mapping === 'standard');
+    const controle = navigator.getGamepads?.().find((g) => g?.connected && g.mapping === 'standard');
     this.botoesNovos.clear();
     if (!controle) {
       this.analogico = { x: 0, y: 0 };
@@ -119,6 +149,7 @@ export class Entrada {
       else this.botoesAntes.delete(i);
     });
     this.analogico = aplicarZonaMorta(controle.axes[0] ?? 0, controle.axes[1] ?? 0);
+    if (this.botoesNovos.size > 0 || this.analogico.x !== 0 || this.analogico.y !== 0) this.usarToque(false);
     if (this.ativa) {
       const olhar = aplicarZonaMorta(controle.axes[2] ?? 0, controle.axes[3] ?? 0);
       this.giroX += olhar.x * CAMERA.sensibilidadeControle * dt;
@@ -140,12 +171,12 @@ export class Entrada {
   /** Força de 0 a 1: tecla vale sempre 1, gatilho do controle varia. */
   forca(acao: Acao): number {
     for (const codigo of this.teclas) if (this.porTecla.get(codigo) === acao) return 1;
-    return this.botoes.get(acao) ?? 0;
+    return Math.max(this.botoes.get(acao) ?? 0, this.toque.forca(acao));
   }
 
   /** Guidão: -1 esquerda, 1 direita. Diferente de `direcao`, não enfraquece ao acelerar junto. */
   guidao(): number {
-    return limitar(this.forca('direita') - this.forca('esquerda') + this.analogico.x, -1, 1);
+    return limitar(this.forca('direita') - this.forca('esquerda') + this.analogico.x + this.toque.guidao(), -1, 1);
   }
 
   /** Este botão do controle acabou de ser apertado? */
@@ -161,8 +192,8 @@ export class Entrada {
   /** Direção pedida: x para a direita, y para a frente, com força máxima 1. */
   direcao(): { x: number; y: number } {
     const n = (a: Acao): number => (this.segurando(a) ? 1 : 0);
-    const x = n('direita') - n('esquerda') + this.analogico.x;
-    const y = n('frente') - n('tras') - this.analogico.y;
+    const x = n('direita') - n('esquerda') + this.analogico.x + this.toque.eixo.x;
+    const y = n('frente') - n('tras') - this.analogico.y + this.toque.eixo.y;
     const forca = Math.hypot(x, y);
     return forca > 1 ? { x: x / forca, y: y / forca } : { x, y };
   }
@@ -172,6 +203,7 @@ export class Entrada {
     const k = this.sensibilidade;
     const giro = { x: this.giroX * k, y: this.giroY * k * (this.inverterY ? -1 : 1) };
     this.giroX = this.giroY = 0;
+    this.toque.somarGiro(giro, this.inverterY ? -1 : 1);
     return giro;
   }
 
@@ -187,6 +219,7 @@ export class Entrada {
 
   limpar(): void {
     this.teclas.clear();
+    this.toque.soltarTudo();
     this.esquecerApertos();
     this.arrastando = null;
     this.giroX = this.giroY = 0;

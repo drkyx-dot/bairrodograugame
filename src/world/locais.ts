@@ -11,6 +11,7 @@ import { montarCasa, montarCasaDeLonge } from './casa-visual';
 import { criarSorteio, MOVEIS, type Quadra, type TipoLocal } from './cidade-dados';
 import { materialMancha } from './luzes';
 import { MATERIAL_CORES, Montagem } from './natureza';
+import { fracaoDaTextura } from './leveza';
 import { compartilhar, type Nivel } from './nivel';
 
 type P3 = readonly [number, number, number];
@@ -358,11 +359,12 @@ function pegarMateriais(): Materiais {
   let atlas: CanvasTexture | null = null;
   if (typeof document !== 'undefined') {
     const tela = document.createElement('canvas');
-    tela.width = V.atlas;
-    tela.height = (V.atlas * ALTURA_ATLAS) / 1024;
+    const lado = V.atlas * fracaoDaTextura();
+    tela.width = lado;
+    tela.height = (lado * ALTURA_ATLAS) / 1024;
     const c = tela.getContext('2d');
     if (c) {
-      c.scale(V.atlas / 1024, V.atlas / 1024);
+      c.scale(lado / 1024, lado / 1024);
       desenharAtlas(c);
       atlas = new CanvasTexture(tela);
       atlas.colorSpace = SRGBColorSpace;
@@ -460,6 +462,10 @@ function soDeDentro(g: BufferGeometry, frente: number): BufferGeometry {
   }
   const nova = solta.clone();
   nova.setIndex(ficam);
+  // O piso passa por baixo da parede da frente: a luz para na face de dentro, para não vazar na calçada.
+  const limite = frente - L.parede;
+  const luz = nova.getAttribute('position');
+  for (let i = 0; i < luz.count; i++) if (luz.getZ(i) > limite) luz.setZ(i, limite);
   return nova;
 }
 
@@ -1012,10 +1018,11 @@ function pegarPecas(tipo: TipoLocal, nivel: Nivel): readonly Pronto[] {
   return pecas;
 }
 
-/** Monta um dos locais que ainda não foram montados. Chame quando houver folga. */
-export function prepararLocais(): void {
+/** Monta um dos locais que ainda não foram montados. Chame quando houver folga. Devolve false se não falta nenhum. */
+export function prepararLocais(): boolean {
   const falta = (['casa', 'qg', 'oficina', 'desmanche', 'delegacia'] as const).find((tipo) => !prontos.has(`${tipo}-perto`));
   if (falta) pegarPecas(falta, 'perto');
+  return falta !== undefined;
 }
 
 /** QG, desmanche e oficina de uma quadra, com coordenadas relativas ao centro dela. Vazio se não houver nenhum. */

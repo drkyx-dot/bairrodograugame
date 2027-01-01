@@ -1,4 +1,5 @@
 import { TECLA_FIXA, TECLAS, type Acao, type MapaTeclas } from '../config/controles';
+import { NOMES_TOQUE } from '../config/toque';
 
 const NOMES: Readonly<Record<string, string>> = {
   Space: 'Espaço', ShiftLeft: 'Shift', ShiftRight: 'Shift direito', ControlLeft: 'Ctrl', ControlRight: 'Ctrl direito',
@@ -25,8 +26,19 @@ export function usarTeclas(mapa: MapaTeclas): void {
 /** Este código de tecla serve a esta ação agora? */
 export const servePara = (acao: Acao, codigo: string): boolean => atual[acao].includes(codigo);
 
-/** Nome da tecla principal de uma ação agora. */
-export const tecla = (acao: Acao): string => nomeDaTecla(atual[acao][0] ?? '');
+let toque = false;
+
+/** As dicas falam dos botões na tela (toque) ou das teclas? */
+export function usarNomesDoToque(sim: boolean): void {
+  toque = sim;
+}
+export const porToque = (): boolean => toque;
+
+/** Nome da tecla principal de uma ação agora; no toque, o do botão na tela. */
+export const tecla = (acao: Acao): string => (toque ? NOMES_TOQUE[acao] : nomeDaTecla(atual[acao][0] ?? ''));
+
+/** " (F)" depois do nome de um botão; no toque, nada, porque basta tocar nele. */
+export const entreParenteses = (acao: Acao): string => (toque ? '' : ` (${tecla(acao)})`);
 
 /**
  * Põe `codigo` como tecla principal da ação. Se ela já era de outra, as duas trocam de lugar, para nenhuma

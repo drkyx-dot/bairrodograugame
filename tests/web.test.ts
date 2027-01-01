@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { explicarFalha, faltaControle } from '../src/core/requisitos';
+import { explicarFalha } from '../src/core/requisitos';
 import { moduloDaFisica } from '../src/core/wasm-fisica';
 
 /** O menor módulo WebAssembly válido: só a assinatura e a versão. */
@@ -38,13 +38,5 @@ describe('avisos', () => {
     const outra = explicarFalha(new Error('sem rede'), true);
     expect(outra.texto).toContain('sem rede');
     expect(outra.texto).not.toContain('WebGL');
-  });
-
-  it('avisa do controle só em aparelho de toque sem teclado nem controle', () => {
-    const base = { soToque: true, controles: 0, usouTeclado: false };
-    expect(faltaControle(base)).toBe(true);
-    expect(faltaControle({ ...base, soToque: false })).toBe(false);
-    expect(faltaControle({ ...base, controles: 1 })).toBe(false);
-    expect(faltaControle({ ...base, usouTeclado: true })).toBe(false);
   });
 });

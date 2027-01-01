@@ -7,6 +7,7 @@ import { FIACAO as F, PISO_FOLGA, PISO_TEXTURA, PRACA_MOVEIS as PM } from '../co
 import { CAMPO, criarSorteio, LARGURA_LOTES, PRACA, type Quadra } from './cidade-dados';
 import { marcarDonos } from './esconder';
 import { MATERIAL_CORES, MATERIAL_CORES_INSTANCIADO, Montagem } from './natureza';
+import { fracaoDaTextura } from './leveza';
 import { compartilhar, type Nivel } from './nivel';
 import { chaveDe } from './soltos-dados';
 
@@ -122,11 +123,12 @@ function materialPiso(nome: string, cor: string, desenhar: (c: CanvasRenderingCo
     const material = new MeshStandardMaterial({ color: cor, roughness: 0.95 });
     if (typeof document === 'undefined') return material;
     const tela = document.createElement('canvas');
-    tela.width = tela.height = PISO_TEXTURA;
+    const lado = PISO_TEXTURA * fracaoDaTextura();
+    tela.width = tela.height = lado;
     const c = tela.getContext('2d');
     if (!c) return material;
-    const k = PISO_TEXTURA / LARGURA_LOTES;
-    c.setTransform(k, 0, 0, k, PISO_TEXTURA / 2, PISO_TEXTURA / 2);
+    const k = lado / LARGURA_LOTES;
+    c.setTransform(k, 0, 0, k, lado / 2, lado / 2);
     desenhar(c, criarSorteio(nome.length * 131));
     const textura = new CanvasTexture(tela);
     textura.colorSpace = SRGBColorSpace;

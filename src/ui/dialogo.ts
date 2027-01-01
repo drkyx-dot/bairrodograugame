@@ -1,6 +1,6 @@
 import './dialogo.css';
 import type { PersonagemMissao } from '../config/missoes';
-import { servePara, tecla } from '../core/teclas';
+import { porToque, servePara, tecla } from '../core/teclas';
 
 /** Além da tecla de entrar, estas passam a fala; menos se o jogador as pôs para pausar. */
 const TECLAS = new Set(['Enter', 'NumpadEnter', 'Space']);
@@ -44,7 +44,7 @@ export class DialogoUI {
     this.falas = falas;
     this.indice = 0;
     this.aoTerminar = aoTerminar;
-    this.dica.textContent = `${tecla('entrar')} ou clique: continuar`;
+    this.dica.textContent = porToque() ? 'Toque para continuar' : `${tecla('entrar')} ou clique: continuar`;
     this.raiz.hidden = false;
     this.mostrar();
   }

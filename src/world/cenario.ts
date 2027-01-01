@@ -10,12 +10,13 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { CAMERA, CAMERA_MOTO, VISUAL as V } from '../config/ajustes';
-import { BRILHO, QUALIDADE, SOMBRA, type NivelQualidade } from '../config/qualidade';
+import { BRILHO, LEVEZA, QUALIDADE, SOMBRA, type NivelQualidade } from '../config/qualidade';
 import { direcaoDaLuz, momento, quantoNoite } from '../gameplay/clima';
 import { CEU, CHUVA, LUZES, NUVENS } from '../config/clima';
 import type { Ponto } from '../player/personagem';
 import { Ceu, LUZ_DO_DIA } from './ceu';
-import { iluminarNoite, molharChao } from './luzes';
+import { aliviar, leve, ligarLeveza, usarTexturas } from './leveza';
+import { ClaraoDoFarol, iluminarNoite, molharChao } from './luzes';
 import { SombraDeContato } from './oclusao';
 import { ResolucaoAdaptavel } from './resolucao';
 import { guardarVista } from './visao';
@@ -58,6 +59,8 @@ export class Cenario {
   private readonly rebatida = new HemisphereLight(V.corRebatida, V.corRebatidaChao, V.luzRebatida);
   /** Farol de quem joga. Fica sempre na cena, para acender sem travar o jogo. */
   private readonly farol = new SpotLight(LUZES.corFarol, 0, LUZES.farol.alcance, LUZES.farol.abertura, LUZES.farol.maciez, 1.4);
+  /** No lugar dele, na qualidade de celular: só a mancha de luz no chão. */
+  private readonly farolNoChao = new ClaraoDoFarol();
   /** Direção da luz que as sombras estão usando. */
   private readonly direcao = LUZ_DO_DIA.sol.clone();
   private clarao = 0;
@@ -75,9 +78,13 @@ export class Cenario {
   private readonly materiais = new Set<Material>();
   private nivel: NivelQualidade;
   private resolucao = new ResolucaoAdaptavel();
+  private preparando = false;
+  /** Duração pretendida de cada quadro (s). */
+  private quadro = 1 / 60;
 
   constructor(tela: HTMLCanvasElement, qualidade: NivelQualidade = 'media') {
     this.nivel = qualidade;
+    usarTexturas(QUALIDADE[qualidade].textura);
     this.renderizador = new WebGLRenderer({ canvas: tela, antialias: true, powerPreference: 'high-performance' });
     this.renderizador.toneMapping = ACESFilmicToneMapping;
     this.renderizador.toneMappingExposure = V.exposicao;
@@ -85,6 +92,8 @@ export class Cenario {
     this.renderizador.shadowMap.type = PCFShadowMap;
     // Com o brilho, um quadro tem várias passadas: a contagem é zerada só no começo de cada quadro.
     this.renderizador.info.autoReset = false;
+    // Conferir cada shader obriga a esperar a placa de vídeo um por um; os erros interessam só a quem desenvolve.
+    this.renderizador.debug.checkShaderErrors = import.meta.env.DEV;
 
     // O próprio céu ilumina a cena, para as sombras não ficarem pretas.
     this.ceu = new Ceu(this.renderizador);
@@ -98,7 +107,7 @@ export class Cenario {
     c.near = 1;
     c.far = 140;
     this.sol.castShadow = true;
-    this.cena.add(this.rebatida, this.farol, this.farol.target);
+    this.cena.add(this.rebatida, this.farol, this.farol.target, this.farolNoChao.malha);
 
     // Tudo o que entra direto na cena já é preparado; peças postas depois dentro de um grupo, não.
     this.cena.addEventListener('childadded', (e) => this.prepararMateriais(e.child));
@@ -113,8 +122,14 @@ export class Cenario {
   /** Troca a qualidade na hora, sem recarregar o jogo. */
   aplicarQualidade(nivel: NivelQualidade): void {
     this.nivel = nivel;
-    this.resolucao = new ResolucaoAdaptavel();
     const q = QUALIDADE[nivel];
+    this.resolucao = new ResolucaoAdaptavel(q.escalaMinima, this.quadro);
+    if (leve() !== q.leve) {
+      ligarLeveza(q.leve);
+      aliviar(this.cena);
+    }
+    // Uma luz a menos em todos os pixels, mesmo de dia, quando ela está apagada.
+    this.farol.visible = !q.leve;
     this.neblina.near = q.neblinaInicio;
     this.neblina.far = q.neblinaFim;
     this.montarSombras();
@@ -127,6 +142,7 @@ export class Cenario {
    * cada material é preparado uma vez só, e esquecido quando for descartado.
    */
   prepararMateriais(objeto: Object3D): void {
+    if (leve()) aliviar(objeto);
     objeto.traverse((o) => {
       const material = (o as Partial<Mesh>).material;
       if (!material) return;
@@ -134,6 +150,8 @@ export class Cenario {
       for (const m of Array.isArray(material) ? material : [material]) {
         if (this.materiais.has(m) || !recebeSol(m)) continue;
         this.materiais.add(m);
+        const textura = (m as MeshStandardMaterial).map;
+        if (textura && leve()) textura.anisotropy = Math.min(textura.anisotropy, LEVEZA.anisotropia);
         this.ligarNasCascatas(m);
         m.addEventListener('dispose', this.esquecer);
       }
@@ -200,6 +218,7 @@ export class Cenario {
   /** Farol na frente do veículo; null apaga. */
   apontarFarol(p: (Ponto & { angulo: number }) | null): void {
     this.farol.intensity = p ? LUZES.farol.forca * LUZ_DO_DIA.noite.value : 0;
+    this.farolNoChao.apontar(leve() ? p : null);
     if (!p) return;
     const [s, k] = [Math.sin(p.angulo), Math.cos(p.angulo)];
     this.farol.position.set(p.x + s * 0.7, p.y + 1, p.z + k * 0.7);
@@ -211,9 +230,49 @@ export class Cenario {
     if (this.resolucao.passo(dt)) this.ajustarTamanho();
   }
 
+  /** Quadros por segundo pretendidos: a resolução adaptável só age abaixo disto. */
+  definirFps(fps: number): void {
+    if (this.quadro === 1 / fps) return;
+    this.quadro = 1 / fps;
+    this.resolucao = new ResolucaoAdaptavel(QUALIDADE[this.nivel].escalaMinima, this.quadro);
+    this.ajustarTamanho();
+  }
+
+  /** Já está com o mínimo de pixels deste nível? */
+  get noLimite(): boolean {
+    return this.resolucao.noMinimo;
+  }
+
+  /** A resolução adaptável já precisou baixar? */
+  get baixou(): boolean {
+    return this.resolucao.escala < 1;
+  }
+
+  /** Depois de trocar de nível no meio do jogo: a imagem fica parada até os shaders novos ficarem prontos. */
+  async prepararSemTravar(): Promise<void> {
+    this.preparando = true;
+    await this.renderizador.compileAsync(this.cena, this.camera).catch(() => undefined);
+    this.preparando = false;
+  }
+
+  /** O navegador devolveu a placa de vídeo: refaz o que só existia nela. O resto o Three.js manda de novo sozinho. */
+  async recuperarVideo(): Promise<void> {
+    this.ceu.refazer();
+    this.montarSombras();
+    this.montarBrilho();
+    this.ajustarTamanho();
+    await this.renderizador.compileAsync(this.cena, this.camera);
+  }
+
+  /** Até onde vale desenhar as coisas do mundo (m); só a qualidade de celular tem limite. */
+  get alcance(): number {
+    return leve() ? Math.ceil(this.neblina.far / 5) * 5 : Infinity;
+  }
+
   desenhar(foco: Ponto): void {
+    if (this.preparando) return;
     this.camera.updateMatrixWorld();
-    guardarVista(this.camera);
+    guardarVista(this.camera, this.alcance);
     this.ceu.malha.position.copy(this.camera.position);
     if (this.cascatas) {
       this.cameraSombra.matrixWorld.copy(this.camera.matrixWorld);
@@ -350,7 +409,9 @@ export class Cenario {
   }
 
   private ajustarTamanho(): void {
-    const densidade = Math.min(devicePixelRatio, QUALIDADE[this.nivel].densidadeMaxima) * this.resolucao.escala;
+    const { densidadeMaxima, pixelsMaximos } = QUALIDADE[this.nivel];
+    const cheia = Math.min(devicePixelRatio, densidadeMaxima, Math.sqrt(pixelsMaximos / Math.max(1, innerWidth * innerHeight)));
+    const densidade = cheia * this.resolucao.escala;
     this.renderizador.setPixelRatio(densidade);
     this.renderizador.setSize(innerWidth, innerHeight, false);
     this.camera.aspect = innerWidth / Math.max(1, innerHeight);

@@ -47,3 +47,30 @@ export const LETREIROS: readonly (readonly [string, string, string])[] = [
   ['PAPELARIA RABISCO', '#ffffff', '#2f5fc4'],
   ['LAVA-JATO ESPUMA', '#1fa3c9', '#ffffff'],
 ];
+
+/** Aparência de cada superfície das casas. Forças de 0 a 1; alturas em metros. */
+export const SUPERFICIES = {
+  /** Manchas de sol e chuva no reboco, e o que escorre do alto. */
+  mancha: 0.2,
+  escorrido: 0.17,
+  /** Umidade que sobe do chão: até que altura e com que força. */
+  umidadeAltura: 1,
+  umidade: 0.5,
+  /** Reboco caído, com tijolo à mostra: limite na casa mais maltratada e na mais conservada (maior = menos buracos). */
+  cascaRuim: 0.68,
+  cascaBoa: 1.02,
+  /** Tijolo de oito furos: comprimento, altura e massa entre eles. */
+  tijolo: [0.3, 0.2],
+  massa: 0.022,
+  corTijolo: '#b5623c',
+  corMassa: '#a39a8c',
+  /** Fiada de telhas, medida na vertical. */
+  fiada: 0.135,
+  limo: 0.55,
+  /** Ferrugem nos portões. */
+  ferrugem: 0.5,
+  corFerrugem: '#6e3d22',
+} as const;
+
+/** Cômodo de mentira atrás do vidro: metade da largura e da altura, e profundidade (m). */
+export const COMODO = { larg: 1.5, alt: 1.15, fundo: 2.1, claroDeDia: 0.5, cortina: 0.62 } as const;

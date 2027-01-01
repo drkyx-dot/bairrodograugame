@@ -168,6 +168,14 @@ export class Ceu {
     this.vez = 0;
   }
 
+  /** Depois de perder a placa de vídeo, a imagem do reflexo some: faz tudo de novo, de uma vez. */
+  refazer(): void {
+    this.capturar();
+    this.vez = null;
+    this.gerador.fromCubemap(this.captura.texture, this.pronto);
+    this.vez = -1;
+  }
+
   private get partes(): number {
     return this.repartido ? this.pronto.texture.mipmaps.length : 1;
   }

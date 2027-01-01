@@ -16,6 +16,26 @@ npm run preview
 Abra o endereço que aparecer (normalmente http://localhost:4173). Abrir o `index.html` com dois cliques **não funciona**: o
 navegador só carrega o jogo a partir de um endereço `http`.
 
+## Testar no celular, pela rede de casa
+O celular e o computador precisam estar no mesmo Wi-Fi. Depois do `npm run build`:
+```
+npm run preview -- --host
+```
+Além do endereço de sempre, aparece um com o nome `Network`, parecido com `http://192.168.0.10:4173`. Digite esse endereço no navegador
+do celular. Se não abrir, o firewall do computador provavelmente está barrando a porta 4173.
+
+Por esse endereço, que é `http`, dá para jogar e usar a tela cheia. Três coisas só funcionam em um endereço **https**, ou seja, depois
+de publicar:
+- instalar o jogo;
+- jogar sem internet;
+- manter a tela do celular acesa durante o jogo.
+
+**Tela cheia:** no Android, o próprio jogo oferece antes de começar. O Safari do iPhone não deixa uma página entrar em tela cheia: lá, o
+jogo explica como usar Compartilhar e Adicionar à Tela de Início, e abre sem as barras pelo ícone novo.
+
+**Jogo instalado:** quem já tinha instalado uma versão antiga pode precisar instalar de novo para abrir em tela cheia. No iPhone, o jogo
+aberto pelo ícone guarda um progresso separado do progresso do Safari.
+
 ## 3. Colocar no ar
 Envie **tudo o que está dentro de `dist`** para qualquer hospedagem de arquivos estáticos (Netlify, Cloudflare Pages, GitHub Pages,
 itch.io ou uma hospedagem comum). Pode ser na raiz do site ou em uma subpasta, como `meusite.com/jogo/`.

@@ -1,5 +1,6 @@
 import './oficina.css';
 import './guarda-roupa.css';
+import { vitrineDoToque } from './vitrine';
 import type { PerspectiveCamera } from 'three';
 import { CASA, SONO } from '../config/locais';
 import { CATEGORIAS, ROUPAS, type Categoria } from '../config/roupas';
@@ -77,10 +78,11 @@ export class GuardaRoupaUI {
     const entre = (a: number, b: number): number => a + (b - a) * t;
     const de = doLocal(casa, CASA.camera.x, entre(CASA.camera.z, CASA.cameraRosto.z));
     // Olhando para o fundo da casa, a esquerda da tela é o -X dela.
-    const desvio = innerWidth > 900 ? entre(CASA.mira.desvio, CASA.miraRosto.desvio) : 0;
+    const toque = vitrineDoToque(camera, this.raiz.querySelector<HTMLElement>('.of-painel'), entre(CASA.camera.z, CASA.cameraRosto.z) - CASA.provador.z);
+    const desvio = toque ? toque.lado : innerWidth > 900 ? entre(CASA.mira.desvio, CASA.miraRosto.desvio) : 0;
     const para = doLocal(casa, CASA.provador.x - desvio, CASA.provador.z);
     camera.position.set(de.x, chao + entre(CASA.camera.altura, CASA.cameraRosto.altura), de.z);
-    camera.lookAt(para.x, chao + entre(CASA.mira.altura, CASA.miraRosto.altura), para.z);
+    camera.lookAt(para.x, chao + entre(CASA.mira.altura, CASA.miraRosto.altura) - (toque?.cima ?? 0), para.z);
     // De corpo inteiro ele dá a volta; de perto, só vira o rosto de um lado para o outro.
     const alvo = CATEGORIAS[this.aba].rosto ? Math.sin(this.giro) * CASA.giroRosto : this.giro;
     this.angulo += diferencaAngulo(this.angulo, alvo) * Math.min(1, dt * 6);

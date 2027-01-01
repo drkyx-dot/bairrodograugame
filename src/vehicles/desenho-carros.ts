@@ -8,9 +8,10 @@ import { AMASSADO_CARRO, type IdPecaCarro } from '../config/dano';
 import { FOLGA_DA_VISTA } from '../config/qualidade';
 import type { PoseCarro } from '../world/vida-tipos';
 import { temDano } from '../gameplay/dano';
+import { comModeloLeve } from '../world/leveza';
 import { podeAparecer } from '../world/visao';
 import { semTrechos, type Trecho } from './amassar';
-import { CarrosAmassados, TRINCA, type Carroceria } from './carros-amassados';
+import { CarrosAmassados, chapasDe, TRINCA, type Carroceria } from './carros-amassados';
 
 type V = readonly [number, number, number];
 type Forma = FichaCarro['forma'];
@@ -514,10 +515,33 @@ function lanterna(f: FichaCarro, lado: number): { x: number; y: number; z: numbe
   };
 }
 
-/** Roda de raio 1: a largura é real, o raio vem da escala. */
-function geometriaRoda(): BufferGeometry {
+const carrocerias = new Map<FichaCarro, Carroceria>();
+function carroceriaDe(f: FichaCarro): Carroceria {
+  let c = carrocerias.get(f);
+  if (!c) carrocerias.set(f, (c = construir(f)));
+  return c;
+}
+
+/** Passos curtos que adiantam os modelos no carregamento, para a tela não travar quando o trânsito for criado. */
+export const passosDosCarros = (): (() => unknown)[] =>
+  CARROS.flatMap((f) => [() => carroceriaDe(f), () => chapasDe(carroceriaDe(f))]);
+
+/** Roda de raio 1: a largura é real, o raio vem da escala. `simples`: menos faces, para celular. */
+function geometriaRoda(simples: boolean): BufferGeometry {
   const p = new Pecas();
   const deitar = (g: BufferGeometry): BufferGeometry => g.rotateZ(Math.PI / 2);
+  if (simples) {
+    p.por(deitar(new CylinderGeometry(0.97, 0.97, LARGURA_PNEU, 12)), '#1e2124');
+    p.por(deitar(new CylinderGeometry(0.64, 0.64, LARGURA_PNEU + 0.012, 8)), '#b9c0c4');
+    for (const s of [-1, 1]) {
+      for (let k = 0; k < 3; k++) {
+        const a = (k / 3) * Math.PI * 2;
+        const furo = new PlaneGeometry(0.24, 0.2).rotateY((s * Math.PI) / 2).rotateX(-a);
+        p.por(furo, '#3a4046', s * (LARGURA_PNEU / 2 + 0.01), Math.cos(a) * 0.4, Math.sin(a) * 0.4);
+      }
+    }
+    return p.montar();
+  }
   p.por(deitar(new CylinderGeometry(1, 1, LARGURA_PNEU * 0.72, 18)), '#1b1d1f');
   p.por(deitar(new CylinderGeometry(0.93, 0.93, LARGURA_PNEU, 18)), '#202326');
   p.por(deitar(new CylinderGeometry(0.64, 0.64, LARGURA_PNEU + 0.012, 14)), '#b9c0c4');
@@ -591,7 +615,7 @@ export class DesenhoCarros {
       return malha;
     };
     const branco = new Color('#ffffff');
-    const tipos = CARROS.map(construir);
+    const tipos = CARROS.map(carroceriaDe);
     // As trincas do vidro ficam só nos amassados.
     this.amassados = new CarrosAmassados(tipos, pintura, pecas);
     this.grupo.add(this.amassados.grupo);
@@ -603,7 +627,8 @@ export class DesenhoCarros {
       this.latarias.push(lataria);
       this.detalhes.push(criar(`detalhes-${f.forma}`, semTrechos(g.detalhes, g.nosDetalhes.filter((t) => t.peca === TRINCA)), pecas, maximo, false));
     }
-    this.rodas = criar('rodas', geometriaRoda(), opaco, maximo * 4, true);
+    const rodas = [geometriaRoda(false), geometriaRoda(true)] as const;
+    this.rodas = comModeloLeve(criar('rodas', rodas[0], opaco, maximo * 4, true), (simples) => rodas[simples ? 1 : 0]);
     this.motoristas = criar('motoristas', geometriaMotorista(false), opaco, maximo, false);
     this.policiais = criar('policiais', geometriaMotorista(true), opaco, maximo, false);
     this.freios = criar('freios', new BoxGeometry(1, 1, 1), luz, maximo * 3, false);

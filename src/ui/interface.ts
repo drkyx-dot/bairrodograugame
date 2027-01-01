@@ -2,11 +2,15 @@ import '@fontsource/lilita-one/latin-400.css';
 import '@fontsource/rubik/latin-400.css';
 import '@fontsource/rubik/latin-600.css';
 import './estilo.css';
+import './telas-celular.css';
+import './jogo-celular.css';
+import { ehToque } from '../core/aparelho';
+import type { SituacaoTela } from '../core/tela-cheia';
 
-export type Painel = 'carregando' | 'menu' | 'pausa' | 'opcoes' | 'teclas' | 'desafios' | 'erro' | null;
+export type Painel = 'carregando' | 'menu' | 'pausa' | 'opcoes' | 'teclas' | 'desafios' | 'tela-cheia' | 'instalar' | 'erro' | null;
 
 /** Telas abertas a partir do menu ou da pausa, que têm para onde voltar. */
-const SECUNDARIAS: readonly Painel[] = ['opcoes', 'teclas', 'desafios'];
+const SECUNDARIAS: readonly Painel[] = ['opcoes', 'teclas', 'desafios', 'tela-cheia', 'instalar'];
 const VOLTAR = '<button data-voltar class="leve">Voltar</button>';
 
 /** Telas em HTML por cima do canvas. */
@@ -15,11 +19,16 @@ export class Interface {
   private readonly progresso: HTMLProgressElement;
   private readonly etapa: HTMLElement;
   private readonly mensagemErro: HTMLElement;
+  private readonly voltarCheia: HTMLElement;
   private quadros = 0;
   private tempo = 0;
   private pior = 0;
 
   aoJogar: () => void = () => undefined;
+  /** Respondeu ao convite de tela cheia: com ou sem ela, o jogo começa. */
+  aoResponderConvite: (cheia: boolean) => void = () => undefined;
+  /** O botão "Tela cheia" do menu e da pausa. */
+  aoTelaCheia: () => void = () => undefined;
   /** Jogar com o tutorial desde o começo. */
   aoTutorial: () => void = () => undefined;
   /** Qualquer botão das telas foi apertado. */
@@ -35,22 +44,23 @@ export class Interface {
 
   constructor(private readonly raiz: HTMLElement) {
     raiz.innerHTML = `
+      <button id="voltar-cheia" data-tela-cheia aria-label="Voltar para a tela cheia" hidden></button>
       <section class="painel" data-painel="carregando">
         <div class="cartao"><h1>Bairro do Grau</h1>
           <p id="etapa" role="status">Carregando</p><progress id="progresso" max="1" value="0"></progress></div>
       </section>
       <section class="painel" data-painel="menu" hidden>
         <div class="cartao"><h1>Bairro do Grau</h1>
-          <p id="falta-controle" role="status" hidden>Este jogo precisa de teclado ou controle. Conecte um para pilotar.</p>
           <nav class="lista"><button data-jogar>Jogar</button><button data-tutorial>Tutorial</button>
-            <button data-abrir="opcoes">Opções</button><button data-abrir="teclas">Teclas</button></nav>
+            <button data-abrir="opcoes">Opções</button><button data-abrir="teclas">Teclas</button>
+            <button data-tela-cheia>Tela cheia</button></nav>
           <div id="versao-nova" hidden><p role="status">Há uma versão nova do jogo.</p><button class="leve">Atualizar agora</button></div></div>
       </section>
       <section class="painel" data-painel="pausa" hidden>
         <div class="cartao"><h2>Jogo pausado</h2>
           <nav class="lista"><button data-jogar>Continuar</button><button data-abrir="opcoes">Opções</button>
             <button data-abrir="teclas">Teclas</button><button data-abrir="desafios" id="desafios-titulo">Desafios</button>
-            <button data-tutorial>Tutorial</button></nav>
+            <button data-tutorial>Tutorial</button><button data-tela-cheia>Tela cheia</button></nav>
           <div class="rodape"><button data-som class="leve">Som ligado</button><button data-apagar class="leve">Apagar progresso</button></div></div>
       </section>
       <section class="painel" data-painel="opcoes" hidden>
@@ -62,6 +72,18 @@ export class Interface {
       <section class="painel" data-painel="desafios" hidden>
         <div class="cartao larga"><h2>Desafios</h2><div class="corpo"><ul class="desafios"></ul></div>${VOLTAR}</div>
       </section>
+      <section class="painel" data-painel="tela-cheia" hidden>
+        <div class="cartao"><h2>Jogue em tela cheia</h2><p>Para o melhor desempenho, jogue em tela cheia.</p>
+          <nav class="lista"><button data-jogar="cheia">Jogar em tela cheia</button></nav>
+          <button data-jogar="assim" class="leve">Agora não</button></div>
+      </section>
+      <section class="painel" data-painel="instalar" hidden>
+        <div class="cartao"><h2>Jogue em tela cheia</h2><p>Para o melhor desempenho, jogue em tela cheia. Neste navegador, isso pede três passos:</p>
+          <ol><li>Toque em <b>Compartilhar</b> <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 6l4-4 4 4M7 10H5v11h14V10h-2"/></svg> (ou no menu do navegador).</li>
+            <li>Escolha <b>Adicionar à Tela de Início</b>.</li><li>Abra o jogo pelo ícone novo.</li></ol>
+          <p class="menor">O jogo aberto pelo ícone pode começar com o progresso do zero, separado deste.</p>
+          <div class="rodape"><button data-jogar="assim">Jogar aqui mesmo</button><button data-voltar class="leve">Voltar</button></div></div>
+      </section>
       <section class="painel" data-painel="erro" hidden>
         <div class="cartao"><h2 id="erro-titulo"></h2><p id="erro" role="alert"></p>
           <button data-recarregar>Recarregar</button></div>
@@ -71,13 +93,17 @@ export class Interface {
     this.progresso = this.pegar<HTMLProgressElement>('#progresso');
     this.etapa = this.pegar('#etapa');
     this.mensagemErro = this.pegar('#erro');
-    for (const botao of raiz.querySelectorAll('[data-jogar]')) botao.addEventListener('click', () => this.aoJogar());
+    this.voltarCheia = this.pegar('#voltar-cheia');
+    this.voltarCheia.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg>';
+    this.marcarAparelho();
+    for (const botao of raiz.querySelectorAll<HTMLElement>('[data-jogar]')) {
+      const modo = botao.dataset['jogar'];
+      botao.addEventListener('click', () => (modo === 'cheia' || modo === 'assim' ? this.aoResponderConvite(modo === 'cheia') : this.aoJogar()));
+    }
+    for (const botao of raiz.querySelectorAll('[data-tela-cheia]')) botao.addEventListener('click', () => this.aoTelaCheia());
     for (const botao of raiz.querySelectorAll('[data-tutorial]')) botao.addEventListener('click', () => this.aoTutorial());
     for (const botao of raiz.querySelectorAll<HTMLElement>('[data-abrir]')) {
-      botao.addEventListener('click', () => {
-        this.origem = this.atual;
-        this.mostrar(botao.dataset['abrir'] as Painel);
-      });
+      botao.addEventListener('click', () => this.abrirDaqui(botao.dataset['abrir'] as Painel));
     }
     for (const botao of raiz.querySelectorAll('[data-voltar]')) botao.addEventListener('click', () => this.voltar());
     raiz.addEventListener('click', (e) => {
@@ -98,6 +124,37 @@ export class Interface {
     som.addEventListener('click', () => {
       som.textContent = this.aoTrocarSom() ? 'Som ligado' : 'Som desligado';
     });
+  }
+
+  /** A classe `movel` liga as telas compactas: aparelho de toque, ou notebook enquanto se joga tocando na tela. */
+  private marcarAparelho(): void {
+    const { classList } = document.documentElement;
+    const conferir = (): void => {
+      const movel = ehToque() || classList.contains('toque');
+      if (classList.contains('movel') !== movel) classList.toggle('movel', movel);
+    };
+    conferir();
+    new MutationObserver(conferir).observe(document.documentElement, { attributeFilter: ['class'] });
+  }
+
+  /** Abre uma tela a partir da atual; o botão de voltar retorna para cá. */
+  abrirDaqui(painel: Painel): void {
+    this.origem = this.atual;
+    this.mostrar(painel);
+  }
+
+  /** O botão diz o que vai acontecer; some quando o jogo instalado já ocupa a tela toda. */
+  nomearTelaCheia(situacao: SituacaoTela): void {
+    const serve = situacao === 'cheia' || situacao === 'pode' || (situacao === 'nao-tem' && ehToque());
+    for (const botao of this.raiz.querySelectorAll<HTMLElement>('.lista [data-tela-cheia]')) {
+      botao.hidden = !serve;
+      botao.textContent = situacao === 'cheia' ? 'Sair da tela cheia' : 'Tela cheia';
+    }
+  }
+
+  /** Botão pequeno durante o jogo, para quem saiu da tela cheia sem querer. */
+  oferecerTelaCheia(sim: boolean): void {
+    this.voltarCheia.hidden = !sim;
   }
 
   /** Na pausa, com o tutorial em andamento, o botão serve para encerrá-lo. */
@@ -180,11 +237,6 @@ export class Interface {
     this.mensagemErro.textContent = texto;
     this.pegar('[data-recarregar]').onclick = recarregar;
     this.mostrar('erro');
-  }
-
-  /** Aviso no menu para celular e tablet sem teclado nem controle. */
-  faltaControle(falta: boolean): void {
-    this.pegar('#falta-controle').hidden = !falta;
   }
 
   /** Oferece a versão nova no menu. `atualizar` devolve false se outra aba do jogo impede. */

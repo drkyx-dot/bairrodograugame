@@ -114,7 +114,8 @@ describe('roupa no corpo', () => {
     // O de fábrica usa a camiseta de faixa fina, igual ao boneco sem roupa escolhida.
     expect(formas(m)).toEqual(deSempre);
     m.vestir(aparenciaDe({ ...guardaRoupaInicial().vestindo, camisa: 'moletom-cinza', baixo: 'jeans', pes: 'chinelo', cabeca: 'touca' }));
-    expect(formas(m).filter((f, i) => f !== deSempre[i]).length).toBeGreaterThanOrEqual(8);
+    // Mudam o corpo e o chapéu; o capacete continua o mesmo.
+    expect(formas(m).map((f, i) => f !== deSempre[i])).toEqual([true, false, true]);
     m.vestir(aparenciaDe(guardaRoupaInicial().vestindo));
     expect(formas(m)).toEqual(deSempre);
   });

@@ -13,7 +13,10 @@
 #gps b, #gps span, #gps small { display: block; }
 #gps b { font: 400 19px/1.15 "Lilita One", Rubik, sans-serif; white-space: nowrap; }
 #gps span:empty { display: none; }
-#gps small { overflow: hidden; font-size: 14px; color: #ffffffc4; text-overflow: ellipsis; white-space: nowrap; }
+#gps small { display: flex; font-size: 14px; color: #ffffffc4; white-space: pre; }
+#gps i, #gps em { font-style: normal; }
+#gps i { overflow: hidden; text-overflow: ellipsis; }
+#gps em { flex: none; }
 /* Em tela estreita, sobe para não encostar no medidor; o diálogo ocupa o lugar dele. */
 @media (max-width: 1380px) { #gps { left: 20px; bottom: 222px; } }
 #interface:has(#dialogo:not([hidden])) #gps { display: none; }
@@ -31,6 +34,9 @@
 #mapa-grande button:focus-visible, #mapa-grande input:focus-visible { outline: 3px solid #ffc531; outline-offset: 2px; }
 #mapa-grande .zoom button { width: 46px; height: 46px; border-radius: 10px; background: #0d2f33e6; font: 400 28px/1 "Lilita One", Rubik, sans-serif; }
 #mapa-grande .zoom button:hover { background: #17474d; }
+
+/* Só no aparelho de toque (telas-celular.css). */
+#mapa-grande .barra, #mapa-grande .zoom .eu, #mapa-grande [data-fazer=recolher] { display: none; }
 
 #mapa-grande aside { flex: none; display: flex; flex-direction: column; width: 324px; padding: 18px 18px 14px; }
 #mapa-grande header { display: flex; align-items: center; justify-content: space-between; }

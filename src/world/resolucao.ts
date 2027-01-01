@@ -7,7 +7,7 @@ import { RESOLUCAO as R } from '../config/qualidade';
  * vídeo: devolve a nitidez toda.
  */
 export class ResolucaoAdaptavel {
-  /** De `R.minima` a 1. */
+  /** De `minima` a 1. */
   escala = 1;
   private tempo = 0;
   private quadros = 0;
@@ -19,6 +19,14 @@ export class ResolucaoAdaptavel {
   private esperaParaSubir: number = R.esperaParaSubir;
   /** Tempo desde que subiu, enquanto ainda pode dar errado. */
   private aposta = Infinity;
+
+  /** `minima`: menor fração da largura e da altura. `quadro`: duração pretendida de cada quadro (s). */
+  constructor(private readonly minima = 0.7, private readonly quadro = 1 / 60) {}
+
+  /** Está desenhando com o mínimo de pixels? */
+  get noMinimo(): boolean {
+    return this.escala <= this.minima;
+  }
 
   /** Chame a cada quadro de jogo, com a duração real dele (s). Devolve true quando a escala mudou. */
   passo(dt: number): boolean {
@@ -35,8 +43,8 @@ export class ResolucaoAdaptavel {
     const janela = this.tempo;
     this.tempo = this.quadros = 0;
     this.aposta += janela;
-    this.lento = media > R.quadroLento ? this.lento + janela : 0;
-    this.folgado = media < R.quadroBom ? this.folgado + janela : 0;
+    this.lento = media > R.quadroLento * this.quadro ? this.lento + janela : 0;
+    this.folgado = media < R.quadroBom * this.quadro ? this.folgado + janela : 0;
 
     if (this.lento >= R.esperaParaBaixar) return this.baixar(media);
     if (this.folgado >= R.esperaParaSubir) this.antesDeBaixar = 0;
@@ -52,7 +60,7 @@ export class ResolucaoAdaptavel {
     if (this.aposta < R.esperaParaSubir) this.esperaParaSubir = Math.min(this.esperaParaSubir * 2, R.esperaMaxima);
     this.aposta = Infinity;
     if (this.antesDeBaixar === 0) this.antesDeBaixar = media;
-    if (this.escala > R.minima) return this.mudar(this.escala - R.passo);
+    if (!this.noMinimo) return this.mudar(this.escala - R.passo);
     if (media < this.antesDeBaixar * R.melhoraMinima) {
       this.lento = 0;
       return false;
@@ -64,7 +72,7 @@ export class ResolucaoAdaptavel {
 
   private mudar(escala: number): boolean {
     // Arredonda para não acumular erro de soma.
-    this.escala = Math.round(Math.min(1, Math.max(R.minima, escala)) * 100) / 100;
+    this.escala = Math.round(Math.min(1, Math.max(this.minima, escala)) * 100) / 100;
     this.lento = this.folgado = 0;
     // O quadro em que a tela muda de tamanho demora mais: não conta.
     this.descanso = Math.max(this.descanso, R.acomodar);

@@ -1,7 +1,7 @@
-import { BoxGeometry, BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, type Material } from 'three';
+import { BoxGeometry, BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, type Material, type MeshStandardMaterial } from 'three';
 import { AVENIDA as A, ESTRADA as E, PORTAO_NORTE, ROTATORIA } from '../config/mundo';
 import type { Fora } from './fora-dados';
-import { molhaComChuva } from './luzes';
+import { materialTinta } from './chao-material';
 import { instanciarArvores, MATERIAL_CORES, MATERIAL_CORES_INSTANCIADO, Montagem } from './natureza';
 import { alturaNaSerra, alturasDaSerra, cantos, COLUNAS, FIM_ESTRADA, LINHAS, pertoDaEstrada, TRACADO } from './relevo';
 
@@ -127,13 +127,11 @@ function criarPista(asfalto: MeshStandardMaterial): Group {
   grupo.add(pista);
 
   // Faixas: duas brancas nas beiradas e a amarela tracejada no meio.
-  const tinta = (cor: string): MeshStandardMaterial =>
-    molhaComChuva(new MeshStandardMaterial({ color: cor, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
   const faixa = (partes: readonly PontoFita[][], foras: readonly number[], cor: string): void => {
     const p: number[] = [];
     const i: number[] = [];
     for (const parte of partes) for (const f of foras) fita(parte, [{ fora: f - 0.08, dy: 0.015 }, { fora: f + 0.08, dy: 0.015 }], p, i, []);
-    grupo.add(malha(p, i, tinta(cor), 'faixas'));
+    grupo.add(malha(p, i, materialTinta(cor), 'faixas'));
   };
   const semLargo = eixo.filter((p) => Math.hypot(p.x - c.x, p.z - c.z) > ROTATORIA.fora + 1);
   faixa([semLargo], [-5.7, 5.7], '#dedbd0');

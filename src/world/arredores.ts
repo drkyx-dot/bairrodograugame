@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Points, Quaternion,
+  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Points, Quaternion,
   ShaderMaterial, Vector3,
 } from 'three';
 import { VISUAL } from '../config/ajustes';
@@ -9,6 +9,8 @@ import { AVENIDA as AV, ESTRADA, FAVELA, FIM, ORLA } from '../config/mundo';
 import { LUZ_DO_DIA } from './cenario';
 import { criarSorteio, sortearItem, type Arvore } from './cidade-dados';
 import { FUNDO_MORRO, murosDoBairro } from './fora-dados';
+import { comModeloLeve, leve } from './leveza';
+import { soDeNoite } from './luzes';
 import { instanciarArvores, MATERIAL_CORES, Montagem } from './natureza';
 import { alturaTerreno, suave } from './relevo';
 
@@ -239,6 +241,28 @@ function geometriaCasinha(): BufferGeometry {
   return m.montar();
 }
 
+/** A mesma casinha para celular: paredes, laje e duas janelas, sem as faces que não se veem de longe. */
+function geometriaCasinhaSimples(): BufferGeometry {
+  const m = new Montagem();
+  const parede = new CylinderGeometry(Math.SQRT2 * 3, Math.SQRT2 * 3, 14, 4, 1, true).rotateY(Math.PI / 4).toNonIndexed();
+  parede.computeVertexNormals();
+  m.por(parede, '#ffffff', 0, -4, 0);
+  m.por(new BoxGeometry(6.4, 0.3, 6.4), '#c9bfae', 0, 3.1, 0);
+  for (const x of [-1.5, 1.5]) m.por(new PlaneGeometry(1.2, 1.3), '#33434c', x, 0.9, 3.08);
+  return m.montar();
+}
+
+const modelosDaCasinha = new Map<boolean, BufferGeometry>();
+function modeloDaCasinha(simples: boolean): BufferGeometry {
+  let g = modelosDaCasinha.get(simples);
+  if (!g) {
+    g = simples ? geometriaCasinhaSimples() : geometriaCasinha();
+    assarLuz(g);
+    modelosDaCasinha.set(simples, g);
+  }
+  return g;
+}
+
 /** Janelas acesas nas casinhas dos morros: pontinhos que só aparecem de noite. */
 function criarLuzinhas(casinhas: InstancedMesh): Points {
   const m = new Matrix4();
@@ -257,16 +281,14 @@ function criarLuzinhas(casinhas: InstancedMesh): Points {
     vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_PointSize = 2.6; }',
     fragmentShader: 'uniform float noite, nublado; void main() { gl_FragColor = vec4(1.0, 0.72, 0.36, 0.85 * noite * (1.0 - 0.6 * nublado)); }',
   });
-  const luzes = new Points(g, material);
+  const luzes = new Points(g, soDeNoite(material));
   luzes.name = 'luzinhas';
   return luzes;
 }
 
 function criarCasinhas(morros: readonly Morro[], sorteio: () => number): InstancedMesh {
   const comCasas = morros.filter((_, k) => k % A.morroComCasas === 1);
-  const geometria = geometriaCasinha();
-  assarLuz(geometria);
-  const malha = new InstancedMesh(geometria, MATERIAL_CASINHAS, comCasas.length * A.casasPorMorro);
+  const malha = new InstancedMesh(modeloDaCasinha(leve()), MATERIAL_CASINHAS, comCasas.length * A.casasPorMorro);
   const matriz = new Matrix4();
   const giro = new Quaternion();
   const cima = new Vector3(0, 1, 0);
@@ -298,7 +320,7 @@ function repartirCasinhas(todas: InstancedMesh): InstancedMesh[] {
   const blocos: InstancedMesh[] = [];
   for (let k = 0; k < todas.count; k += quantas) {
     const n = Math.min(quantas, todas.count - k);
-    const bloco = new InstancedMesh(todas.geometry, todas.material, n);
+    const bloco = comModeloLeve(new InstancedMesh(todas.geometry, todas.material, n), modeloDaCasinha);
     bloco.instanceMatrix.array.set(todas.instanceMatrix.array.subarray(k * 16, (k + n) * 16));
     bloco.instanceColor = new InstancedBufferAttribute(new Float32Array(todas.instanceColor!.array.subarray(k * 3, (k + n) * 3)), 3);
     bloco.name = todas.name;
@@ -341,6 +363,8 @@ export function criarArredores(): Group {
       malha.setMatrixAt(i, m.setPosition(a.x, alturaTerreno(a.x, a.z) - 0.1, a.z));
     });
     malha.computeBoundingSphere();
+    // Espalhadas por toda a volta: no celular, só as de perto são desenhadas.
+    malha.userData['espalhada'] = true;
     grupo.add(malha);
   }
   return grupo;

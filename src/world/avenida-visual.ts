@@ -1,11 +1,14 @@
-import { BoxGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Color, SphereGeometry } from 'three';
+import { BoxGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, PlaneGeometry, Color, SphereGeometry, type MeshStandardMaterial } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CHAO } from '../config/chao';
 import { CIDADE as C } from '../config/cidade';
 import { AVENIDA as A, CORES_FORA as COR, FIM, ROTATORIA } from '../config/mundo';
 import type { Fora } from './fora-dados';
-import { molhaComChuva } from './luzes';
+import { materialCalcada, materialTinta } from './chao-material';
 import { BLOCO_PALMEIRAS } from '../config/natureza';
 import { instanciarArvores, MATERIAL_CORES, Montagem, repartir } from './natureza';
 import { FIM_ESTRADA } from './relevo';
+import { emMetros } from './ruas';
 
 /** Canteiro redondo no meio de cada rotatória. */
 function rotatorias(m: Montagem): void {
@@ -28,26 +31,29 @@ export function criarAvenida(fora: Fora, asfalto: MeshStandardMaterial): Group {
   const z0 = -6;
   const prof = FIM + C.meiaRua - z0;
   const g = new PlaneGeometry(larg, prof).rotateX(-Math.PI / 2).translate(inicio + larg / 2, 0, z0 + prof / 2);
-  // Mesma escala da textura das ruas: repete a cada 8 m.
-  const uv = g.getAttribute('uv');
-  const pos = g.getAttribute('position');
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / 8, pos.getZ(i) / 8);
-  const pista = new Mesh(g, asfalto);
+  const pista = new Mesh(emMetros(g, CHAO.asfaltoMetros), asfalto);
   pista.receiveShadow = true;
   grupo.add(pista);
 
   const m = new Montagem();
+  const pisos: PlaneGeometry[] = [];
   // As calçadas e os canteiros têm o tamanho exato dos colisores.
   for (const c of fora.colisores) {
     if (c.x < inicio || c.z > A.largoInicio || c.z < -6 || c.y >= 0 || c.alt > 1) continue;
     const canteiro = c.x < A.centro;
     m.por(new BoxGeometry(c.larg, c.alt, c.prof), '#ddd6c8', c.x, c.y + c.alt / 2, c.z);
-    m.por(new BoxGeometry(c.larg - 0.5, 0.02, c.prof - 0.5), canteiro ? COR.grama : '#c8bfaf', c.x, C.calcada + 0.008, c.z);
+    if (canteiro) m.por(new BoxGeometry(c.larg - 0.5, 0.02, c.prof - 0.5), COR.grama, c.x, C.calcada + 0.008, c.z);
+    else pisos.push(emMetros(new PlaneGeometry(c.larg - 0.5, c.prof - 0.5).rotateX(-Math.PI / 2).translate(c.x, C.calcada + 0.018, c.z), CHAO.calcadaMetros));
   }
   rotatorias(m);
   const chao = new Mesh(m.montar(), MATERIAL_CORES);
   chao.receiveShadow = true;
   grupo.add(chao);
+  if (pisos.length) {
+    const calcada = new Mesh(mergeGeometries(pisos), materialCalcada());
+    calcada.receiveShadow = true;
+    grupo.add(calcada);
+  }
 
   const tintas: [number, number, number, number, string][] = [];
   const x = A.centro;
@@ -56,8 +62,7 @@ export function criarAvenida(fora: Fora, asfalto: MeshStandardMaterial): Group {
     if ((z + 4) % 8 === 0) for (const s of [-1, 1]) tintas.push([x + s * 5.6, z + 2, 0.12, 8, '#dedbd0']);
   }
   for (let j = 1; j < C.quadras; j++) for (let k = -4; k <= 4; k++) tintas.push([x + k * 1.25, j * C.passo - 8.4, 0.6, 2.4, '#dedbd0']);
-  const material = molhaComChuva(new MeshStandardMaterial({ roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
-  const faixas = new InstancedMesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material, tintas.length);
+  const faixas = new InstancedMesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), materialTinta(), tintas.length);
   const matriz = new Matrix4();
   const cor = new Color();
   tintas.forEach(([tx, tz, l, p, c], i) => {

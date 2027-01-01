@@ -326,3 +326,32 @@ it('os números fazem sentido', () => {
   expect(QUEBRA.desviar).toBeLessThan(QUEBRA.limparRua);
   for (const f of Object.values(LEVES)) expect(f.massa).toBeLessThan(60);
 });
+
+describe('nada fica preso', () => {
+  it('carro com gás passa pela árvore que derrubou, em qualquer velocidade de quebra', async () => {
+    const a = coisas.find((c) => c.chave === '120.80,300.00')!;
+    for (const v of [11.2, 14.5, 18, 30]) {
+      const mundo = await criarMundoFisico();
+      const mapa = new MapaDeCoisas(coisas);
+      const colisores = criarColisoresCidade(mundo, planta, true, mapa)!;
+      const ocultador = { esconder: () => undefined, mostrar: () => undefined, achar: () => null };
+      const s = new Soltos({ mundo, cena: new Scene(), coisas: { mapa, ocultador }, colisores });
+      const carro = new Carro(mundo, { x: a.x, y: 0.15, z: a.z - 2.6, angulo: 0 }, 0, '#fff', v);
+      let caiu = false;
+      for (let i = 0; i < 600; i++) {
+        s.comecarPasso();
+        const { sobra } = s.bater({ ...carro.posicao, velocidade: carro.velocidade, larg: 1.66, comp: 3.7, tipo: 'carro' }, DT);
+        carro.passo({ gas: i > 60 ? 1 : 0, freio: 0, freioMao: 0, volante: 0 }, DT);
+        if (sobra < 1) carro.perderVelocidade(sobra);
+        colisores.atualizar(carro.posicao.x, carro.posicao.z);
+        mundo.step();
+        s.registrar(DT, carro.posicao);
+        carro.registrar();
+        // Depois ela volta ao lugar, porque o carro já foi embora.
+        caiu ||= s.caidas.has(a.chave);
+      }
+      expect(caiu, `caiu a ${v} m/s`).toBe(true);
+      expect(Math.hypot(carro.posicao.x - a.x, carro.posicao.z - a.z), `a ${v} m/s`).toBeGreaterThan(20);
+    }
+  });
+});

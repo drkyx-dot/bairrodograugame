@@ -1,8 +1,9 @@
 import {
   BufferAttribute, BufferGeometry, DoubleSide, InstancedMesh, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Vector3,
-  type Material, type Object3D, type WebGLProgramParametersWithUniforms,
+  type Material, type Object3D,
 } from 'three';
 import { donosDe, marcarPedacos, type PedacoDeMalha } from './esconder';
+import { novoFosco } from './fachada-material';
 import { MATERIAL_CORES_INSTANCIADO, MATERIAL_FOLHAS } from './natureza';
 import { compartilhar } from './nivel';
 
@@ -12,26 +13,8 @@ interface Pedaco {
   lugares: Matrix4[];
 }
 
-/**
- * Para peças foscas que só diferem na aspereza: ela vem de cada vértice (atributo `aspereza`), e assim casas,
- * postes e folhas cabem no mesmo desenho.
- */
-class MaterialFosco extends MeshStandardMaterial {
-  override onBeforeCompile(shader: WebGLProgramParametersWithUniforms): void {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aspereza;\nvarying float vAspereza;')
-      .replace('#include <color_vertex>', '#include <color_vertex>\nvAspereza = aspereza;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vAspereza;')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= vAspereza;');
-  }
-
-  override customProgramCacheKey(): string {
-    return 'fosco';
-  }
-}
-const FOSCO = compartilhar(new MaterialFosco({ vertexColors: true, roughness: 1 }));
-const FOSCO_DOIS_LADOS = compartilhar(new MaterialFosco({ vertexColors: true, roughness: 1, side: DoubleSide }));
+const FOSCO = compartilhar(novoFosco({ vertexColors: true, roughness: 1 }));
+const FOSCO_DOIS_LADOS = compartilhar(novoFosco({ vertexColors: true, roughness: 1, side: DoubleSide }));
 
 /** Só tem cor por vértice e aspereza? Então cabe no material fosco. */
 const ehFosco = (m: MeshStandardMaterial): boolean =>
@@ -79,6 +62,7 @@ function juntarPedacos(pedacos: readonly Pedaco[], nomes: readonly string[], fos
   const saida = new BufferGeometry();
   for (const nome of nomes) saida.setAttribute(nome, copiarAtributo(pedacos, nome, vertices));
   const asperezas = new Float32Array(fosco ? vertices : 0);
+  const superficies = new Float32Array(fosco ? vertices : 0);
   const indices = vertices > 65535 ? new Uint32Array(cantos) : new Uint16Array(cantos);
   let i = 0;
   let base = 0;
@@ -86,13 +70,18 @@ function juntarPedacos(pedacos: readonly Pedaco[], nomes: readonly string[], fos
     const n = g.getAttribute('position').count;
     const origem = g.index?.array;
     if (fosco) asperezas.fill((material as MeshStandardMaterial).roughness, base, base + n * lugares.length);
+    const tipos = fosco ? g.getAttribute('superficie')?.array : undefined;
     for (let k = 0; k < lugares.length; k++) {
+      if (tipos) superficies.set(tipos, base);
       if (origem) for (let j = 0; j < origem.length; j++) indices[i++] = origem[j]! + base;
       else for (let j = 0; j < n; j++) indices[i++] = j + base;
       base += n;
     }
   }
-  if (fosco) saida.setAttribute('aspereza', new BufferAttribute(asperezas, 1));
+  if (fosco) {
+    saida.setAttribute('aspereza', new BufferAttribute(asperezas, 1));
+    saida.setAttribute('superficie', new BufferAttribute(superficies, 1));
+  }
   saida.setIndex(new BufferAttribute(indices, 1));
   saida.computeBoundingSphere();
   return saida;

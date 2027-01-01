@@ -145,24 +145,22 @@ export class Carro {
     const forca = Math.hypot(this.tranco.x, this.tranco.z) || 1;
     const empurra = { x: this.tranco.x / forca, z: this.tranco.z / forca };
     const { x, y, z, angulo } = this.atual;
-    let melhor = 0;
-    let ponto: Ponto | null = null;
-    let quem: RAPIER.Collider | null = null;
+    const toques: { x: number; y: number; z: number; lado: number; outro: RAPIER.Collider }[] = [];
     this.mundo.contactPairsWith(this.colisor, (outro) => {
       this.mundo.contactPair(this.colisor, outro, (m) => {
         for (let i = 0; i < m.numSolverContacts(); i++) {
           const p = m.solverContactPoint(i);
-          if (!p) continue;
-          // O contato mais do lado de onde veio o tranco.
-          const lado = -((p.x - x) * empurra.x + (p.z - z) * empurra.z);
-          if (lado <= melhor) continue;
-          melhor = lado;
-          ponto = { x: p.x, y: limitar(p.y, y + 0.4, y + 0.85), z: p.z };
-          quem = outro;
+          if (p) toques.push({ x: p.x, y: p.y, z: p.z, lado: -((p.x - x) * empurra.x + (p.z - z) * empurra.z), outro });
         }
       });
     });
-    if (ponto) return { ponto, empurra, quem };
+    // Do lado de onde veio o tranco. Batida reta toca nos dois cantos: vale o meio deles.
+    const primeiro = toques.reduce<(typeof toques)[number] | null>((a, b) => (b.lado > (a?.lado ?? 0) ? b : a), null);
+    if (primeiro) {
+      const juntos = toques.filter((c) => c.outro === primeiro.outro && c.lado > primeiro.lado - 0.3);
+      const media = (eixo: 'x' | 'y' | 'z'): number => juntos.reduce((soma, c) => soma + c[eixo], 0) / juntos.length;
+      return { ponto: { x: media('x'), y: limitar(media('y'), y + 0.4, y + 0.85), z: media('z') }, empurra, quem: primeiro.outro };
+    }
     // Sem contato guardado (tronco que já caiu): a beirada do carro daquele lado.
     const [s, k] = [Math.sin(angulo), Math.cos(angulo)];
     const lx = -(empurra.x * k - empurra.z * s);

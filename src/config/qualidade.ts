@@ -1,10 +1,14 @@
 /** Níveis de qualidade gráfica. Menor = mais leve. */
-export const NIVEIS_QUALIDADE = ['baixa', 'media', 'alta'] as const;
+export const NIVEIS_QUALIDADE = ['celular', 'baixa', 'media', 'alta'] as const;
 export type NivelQualidade = (typeof NIVEIS_QUALIDADE)[number];
 
 export interface AjustesQualidade {
   /** Limite de resolução em telas de alta densidade. */
   densidadeMaxima: number;
+  /** Teto de pixels desenhados: telas grandes, como as de tablet, baixam a densidade para caber. */
+  pixelsMaximos: number;
+  /** Até onde a resolução adaptável pode descer (fração da largura e da altura). */
+  escalaMinima: number;
   /** Amostras de suavização das bordas quando há brilho (na baixa, vale a do próprio navegador). */
   amostras: number;
   /**
@@ -27,33 +31,46 @@ export interface AjustesQualidade {
   /** A neblina fecha antes de `raioLonge`, para esconder as quadras que aparecem e somem. */
   neblinaInicio: number;
   neblinaFim: number;
+  /**
+   * Cortes para placas de celular: árvores e rodas com menos faces, sombra só das partes grandes, nada desenhado
+   * além da neblina e farol pintado no chão em vez de luz de verdade (ver `LEVEZA`).
+   */
+  leve: boolean;
+  /** Fração do lado das texturas grandes. Vale para as criadas ao abrir o jogo. */
+  textura: number;
 }
 
 export const QUALIDADE: Readonly<Record<NivelQualidade, AjustesQualidade>> = {
+  celular: {
+    densidadeMaxima: 1.5, pixelsMaximos: 800_000, escalaMinima: 0.6, leve: true, textura: 0.5,
+    amostras: 0, cascatas: [], resolucaoSombra: 512, alcanceSombra: 15, bloom: false, contato: false,
+    raioPerto: 20, raioLonge: 150, neblinaInicio: 35, neblinaFim: 118,
+  },
   baixa: {
-    densidadeMaxima: 1, amostras: 0, cascatas: [], resolucaoSombra: 1024, alcanceSombra: 24, bloom: false, contato: false,
+    densidadeMaxima: 1, pixelsMaximos: Infinity, escalaMinima: 0.7, leve: false, textura: 1,
+    amostras: 0, cascatas: [], resolucaoSombra: 1024, alcanceSombra: 24, bloom: false, contato: false,
     raioPerto: 70, raioLonge: 190, neblinaInicio: 40, neblinaFim: 150,
   },
   media: {
-    densidadeMaxima: 1.25, amostras: 4, cascatas: [14, 42, 110], resolucaoSombra: 1024, alcanceSombra: 26, bloom: true, contato: true,
+    densidadeMaxima: 1.25, pixelsMaximos: Infinity, escalaMinima: 0.7, leve: false, textura: 1,
+    amostras: 4, cascatas: [14, 42, 110], resolucaoSombra: 1024, alcanceSombra: 26, bloom: true, contato: true,
     raioPerto: 100, raioLonge: 300, neblinaInicio: 60, neblinaFim: 255,
   },
   alta: {
-    densidadeMaxima: 2, amostras: 4, cascatas: [12, 32, 80, 190], resolucaoSombra: 2048, alcanceSombra: 26, bloom: true, contato: true,
+    densidadeMaxima: 2, pixelsMaximos: Infinity, escalaMinima: 0.7, leve: false, textura: 1,
+    amostras: 4, cascatas: [12, 32, 80, 190], resolucaoSombra: 2048, alcanceSombra: 26, bloom: true, contato: true,
     raioPerto: 140, raioLonge: 450, neblinaInicio: 85, neblinaFim: 400,
   },
 };
 
 /** Resolução adaptável: desenha com menos pixels quando a placa de vídeo não dá conta. Tempos em segundos. */
 export const RESOLUCAO = {
-  /** Menor fração da largura e da altura (0,7 = metade dos pixels). */
-  minima: 0.7,
-  /** Quanto muda de cada vez. */
+  /** Quanto muda de cada vez. A menor fração é a `escalaMinima` de cada nível. */
   passo: 0.1,
-  /** Média acima disto é lenta (abaixo de 50 FPS). */
-  quadroLento: 1 / 50,
-  /** Média abaixo disto é boa (acima de 57 FPS). Entre os dois, nada muda. */
-  quadroBom: 1 / 57,
+  /** Média acima disto é lenta, em relação ao quadro pretendido (com 60 FPS: abaixo de 50). */
+  quadroLento: 1.2,
+  /** Média abaixo disto é boa (com 60 FPS: acima de 57). Entre os dois, nada muda. */
+  quadroBom: 60 / 57,
   /** Quadros mais longos que isto são travadas isoladas e não contam. */
   quadroIgnorado: 0.25,
   /** Tempo de cada média. */
@@ -69,12 +86,67 @@ export const RESOLUCAO = {
   melhoraMinima: 0.9,
 } as const;
 
+/** Cortes da qualidade de celular (níveis com `leve: true`). */
+export const LEVEZA = {
+  /** Nas casas, nos prédios e no morro, só triângulos maiores que isto fazem sombra (m²). */
+  areaDaSombra: 0.6,
+  /** Malhas com muitas faces miúdas, para aparar a sombra. */
+  sombraAparada: ['quadra', 'morro'] as readonly string[],
+  /** Começo do nome do que deixa de fazer sombra. A mancha escura embaixo de cada veículo continua. */
+  semSombra: [
+    'rodas', 'roda-', 'mecanica-', 'pintura-', 'piloto-', 'camisa-', 'capacetes', 'moto-vidro',
+  ] as readonly string[],
+  /** Motos do trânsito somem a esta fração da distância da neblina: lá já têm poucos pixels. */
+  alcanceMoto: 0.5,
+  /** Nitidez do chão visto de lado (1 a 16). */
+  anisotropia: 2,
+  /** O que a neblina cobre é conferido de novo a cada tantos metros andados. */
+  passoDaNeblina: 6,
+} as const;
+
+/** Escolha automática da qualidade em celular e tablet, enquanto ninguém escolhe nas opções. Tempos em segundos. */
+export const AUTOMATICO = {
+  /** Nível da primeira vez, e o mais pesado a que se chega sozinho: acima dele, só pela mão do jogador. */
+  inicial: 'celular' as NivelQualidade,
+  maximo: 'baixa' as NivelQualidade,
+  /** Os primeiros segundos de jogo não contam: o aparelho ainda está carregando coisas. */
+  aquecer: 12,
+  /** Tempo de cada média, e descanso depois de uma troca. */
+  janela: 4,
+  acomodar: 3,
+  /** Lento e bom em relação ao quadro pretendido, e a parte do quadro que pode estar ocupada para valer a pena subir. */
+  lento: 1.2,
+  bom: 1.06,
+  ocupado: 0.4,
+  /** Médias seguidas para subir, para descer, e para dar a subida como certa. */
+  janelasParaSubir: 4,
+  janelasParaDescer: 2,
+  janelasDeProva: 6,
+  /** Quem joga a menos de ~50 FPS de propósito (economia de bateria) não sobe de nível. */
+  alvoMaximoParaSubir: 1 / 50,
+  /** Travadas isoladas não contam. */
+  quadroIgnorado: 0.25,
+} as const;
+
+/** Placa de vídeo perdida (comum no celular, ao trocar de aplicativo). */
+export const VIDEO = {
+  /** Tempo, com o jogo na tela, à espera de o navegador devolvê-la; depois disso, só recarregando (ms). */
+  espera: 6000,
+} as const;
+
+/** Quadros por segundo em celular e tablet. No computador, vale sempre o da tela. */
+export const OPCOES_RITMO = { normal: 'Até 60', economia: '30, poupa bateria' } as const;
+export type Ritmo = keyof typeof OPCOES_RITMO;
+export const FPS_DO_RITMO: Readonly<Record<Ritmo, number>> = { normal: 60, economia: 30 };
+
 /** Construção das quadras durante o jogo. */
 export const OBRA = {
   /** Tempo por quadro para construir (ms). Uma parte sempre é feita; as outras, só se couberem. */
   orcamento: 1.5,
   /** Máximo de partes por quadro. */
   partes: 6,
+  /** O mesmo na tela de carregamento, entre uma atualização da barra e outra (ms). */
+  orcamentoCarregando: 20,
 } as const;
 
 /** Veículos fora da vista não são desenhados; a folga (m) cobre a sombra deles e o giro da câmera. */

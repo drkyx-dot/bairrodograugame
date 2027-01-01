@@ -3,7 +3,7 @@
 Uma fase por vez. Cada fase só termina com `npm run build` e `npm test` sem erros.
 A próxima começa quando você escrever "próxima fase".
 
-**Situação atual:** fases 1 a 9 prontas; a 9 aguarda seu teste. Falta a fase 10 (entrega).
+**Situação atual:** fases 1 a 10, rodada "mundo vivo" e etapas 1, 2, 3 e 5 do visual prontas; aguardam seu teste. Jogo no celular pronto para testar no aparelho. Próxima: etapa 4 do visual (motos).
 
 ## Fase 1: Base (pronta)
 - [x] Projeto com Vite, TypeScript strict, Three.js, Rapier e Vitest
@@ -82,33 +82,43 @@ A próxima começa quando você escrever "próxima fase".
 - [x] Menus novos, opções de som e câmera, tela para trocar teclas e tutorial (`gameplay/tutorial.ts`)
 
 ## Fase 10: Entrega
-- [ ] Otimização: 60 FPS em 1080p com vídeo integrado, na qualidade baixa
-- [ ] Versão web
+- [x] Otimização: 60 FPS em 1080p nas três qualidades, medidos em uma placa dedicada (RX 5500 XT)
+- [ ] Conferir os 60 FPS num computador com vídeo integrado (não havia um para testar)
+- [x] Versão web: instala pelo navegador e abre sem internet (como publicar: `PUBLICAR.md`)
 - [x] Motos com esqueleto próprio: medidas, rodas, garfo, motor e carroceria de cada uma em `src/config/motos.ts`
 - Adiado a pedido: aplicativo de PC com Tauri ou Electron. Por enquanto o jogo é só web.
 
-## Rodada extra: mundo vivo (em andamento)
+## Rodada extra: mundo vivo (pronta)
 - [x] Mapa com mouse: arrastar, zoom, clicar para marcar, lista de lugares e filtros
 - [x] GPS: rota pelas ruas no minimapa e no mapa grande, com aviso da próxima curva
-- [ ] Pássaros
-- [ ] Física nas coisas da rua; árvore e poste caem com batida forte de carro
-- [ ] Voo do piloto conforme a velocidade da batida
-- [ ] Carro e moto amassam e perdem peças; conserto na oficina
+- [x] Pássaros
+- [x] Física nas coisas da rua; árvore e poste caem com batida forte de carro
+- [x] Voo do piloto conforme a velocidade da batida
+- [x] Carro e moto amassam e perdem peças; conserto na oficina
 - [x] Casa do personagem: o jogo começa nela, com a moto do lado de fora
 - [x] Roupas para trocar em casa
+
+## Rodada extra: jogar no celular (pronta, falta aparelho de verdade)
+- [x] Controles de toque para andar, moto, grau e carro, com tamanho, transparência, canhoto e vibração nas opções
+- [x] Telas ajustadas de 320x568 a 1366x1024, com convite para tela cheia e para girar o aparelho
+- [x] Qualidade "Muito baixa" e escolha automática da qualidade no celular
+- [ ] Conferir em celular de verdade: velocidade, sensação do grau no dedo, iPhone
 
 ## Depois da fase 10: visual mais realista, em etapas
 Uma etapa por vez, com fotos de antes e depois e a mesma meta de FPS. A ordem pode mudar.
 - [x] Etapa 1, luz e céu: nuvens, reflexo do céu nos materiais, sombra de contato, cores e exposição por hora do dia
-- [ ] Etapa 2, chão: asfalto gasto com remendos e rachaduras, calçada, meio-fio, poças e sujeira
-- [ ] Etapa 3, casas: reboco, tijolo aparente, telhas, portões, janelas com fundo, fios e caixas-d'água
+- [x] Etapa 2, chão: asfalto gasto com remendos e rachaduras, calçada, meio-fio, poças e sujeira
+- [x] Etapa 3, casas: reboco, tijolo aparente, telhas, portões, janelas com fundo, fios e caixas-d'água
 - [ ] Etapa 4, motos: reflexo na pintura e no metal, desenho do pneu, painel e luzes com mais detalhe
-- [ ] Etapa 5, pessoas: corpo com proporção real, roupa com dobras, rosto e mãos
+- [x] Etapa 5, pessoas: esqueleto com punho e tornozelo, corpo em uma malha só que dobra nas juntas, roupa com dobras, rosto e mãos (falta levar ao piloto das motos do trânsito, que ainda é o simples)
 - [ ] Etapa 6, carros e viaturas: carroceria, vidro, rodas e interior
 - [ ] Etapa 7, natureza: árvores, grama, serra, mar e areia
 - [ ] Etapa 8, clima e efeitos: chuva, neblina, fumaça, poeira e luzes da noite
 
 ## Decisões
+- Chão e paredes: o desgaste é calculado no shader pelo lugar no mundo (`chao-material.ts`, `fachada-material.ts`), sem imagem que se repita. O tipo de cada face vai no atributo `superficie`, e a quadra continua em poucos desenhos.
+- Pessoas: `player/corpo.ts` monta o corpo a partir das medidas de `config/corpo.ts`. Os ossos seguem a ordem de `OSSOS`; a queda usa só os nove maiores.
+- Troca de qualidade: `qualidadeDoChao`, `qualidadeDasFachadas` e `qualidadeDasPessoas` são chamadas juntas em `main.ts`. Pessoas que já estão na rua mudam de detalhe só quando renascem ou trocam de roupa.
 - As pastas seguem a estrutura pedida; `src/vehicles` e `src/gameplay` aparecem quando tiverem código.
 - `src/config/ajustes.ts` guarda os números; `src/config/controles.ts` guarda as teclas.
 - Direções iguais às do protótipo: ângulo 0 aponta para +Z, e a frente é `(sin, cos)`.

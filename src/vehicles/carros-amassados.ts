@@ -30,11 +30,19 @@ function esconderTrecho(pos: Float32Array, t: Pick<Trecho, 'de' | 'quantos'>): v
 /** Empurra cada vértice conforme as marcas, com rugas de chapa dobrada e um limite. */
 export function amassarLataria(pos: Float32Array, quantos: number, marcas: readonly Marca[]): void {
   for (let i = 0; i < quantos * 3; i += 3) {
-    const [x, y, z] = [pos[i]!, pos[i + 1]!, pos[i + 2]!];
-    let [dx, dy, dz] = [0, 0, 0];
+    const x = pos[i]!;
+    const y = pos[i + 1]!;
+    const z = pos[i + 2]!;
+    let dx = 0;
+    let dy = 0;
+    let dz = 0;
     for (const m of marcas) {
-      const w = queda(Math.hypot(x - m.x, (y - m.y) * 0.85, z - m.z), m.raio);
-      if (w === 0) continue;
+      const longeX = x - m.x;
+      const longeY = (y - m.y) * 0.85;
+      const longeZ = z - m.z;
+      const quadrado = longeX * longeX + longeY * longeY + longeZ * longeZ;
+      if (quadrado >= m.raio * m.raio) continue;
+      const w = queda(Math.sqrt(quadrado), m.raio);
       const t = A.tamanhoRuga;
       const ruga = 1 + A.rugas * Math.sin(x / t + y * 2) * Math.sin(y / t + 1) * Math.cos(z / t + x);
       const forca = m.fundo * w * ruga;
@@ -43,7 +51,7 @@ export function amassarLataria(pos: Float32Array, quantos: number, marcas: reado
       // A chapa que não cabe mais sobe, em cima, e desce, embaixo.
       dy += (y - 0.62) * forca * 0.55;
     }
-    const tamanho = Math.hypot(dx, dy, dz);
+    const tamanho = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (tamanho === 0) continue;
     const k = Math.min(1, A.limite / tamanho);
     pos[i] = x + dx * k;
@@ -55,19 +63,31 @@ export function amassarLataria(pos: Float32Array, quantos: number, marcas: reado
 /** Geometria de partida já dividida em pedaços pequenos, que aceitam o amassado. */
 interface Chapa {
   pos: Float32Array;
+  normais: Float32Array;
   cor: Float32Array | null;
   trechos: Trecho[];
 }
 
 function preparar(g: BufferGeometry, trechos: readonly Trecho[], comCor: boolean): Chapa {
   const { pos, cor, inicio } = dividirTriangulos(g.getAttribute('position').array, comCor ? g.getAttribute('color').array : null, A.malha);
+  const normais = new Float32Array(pos.length);
+  normaisRetas(pos, normais, pos.length / 3);
   return {
-    pos, cor,
+    pos, normais, cor,
     trechos: trechos.map((t) => {
       const de = inicio[t.de / 3]!;
       return { ...t, de, quantos: inicio[(t.de + t.quantos) / 3]! - de };
     }),
   };
+}
+
+type Chapas = { lataria: Chapa; detalhes: Chapa };
+const chapasProntas = new WeakMap<Carroceria, Chapas>();
+/** A divisão de cada tipo é feita uma vez; no carregamento, adiantada aos poucos. */
+export function chapasDe(t: Carroceria): Chapas {
+  let c = chapasProntas.get(t);
+  if (!c) chapasProntas.set(t, (c = { lataria: preparar(t.lataria, t.naLataria, false), detalhes: preparar(t.detalhes, t.nosDetalhes, true) }));
+  return c;
 }
 
 interface Vaga {
@@ -87,7 +107,7 @@ interface Vaga {
  */
 export class CarrosAmassados {
   readonly grupo = new Group();
-  private readonly chapas: { lataria: Chapa; detalhes: Chapa }[];
+  private readonly chapas: Chapas[];
   private readonly vagas: Vaga[] = [];
   private quadro = 0;
   /** Material das peças soltas, com a cor em cada vértice. */
@@ -97,7 +117,7 @@ export class CarrosAmassados {
 
   constructor(private readonly tipos: readonly Carroceria[], pintura: MeshStandardMaterial, pecas: MeshStandardMaterial) {
     this.grupo.name = 'carros-amassados';
-    this.chapas = tipos.map((t) => ({ lataria: preparar(t.lataria, t.naLataria, false), detalhes: preparar(t.detalhes, t.nosDetalhes, true) }));
+    this.chapas = tipos.map(chapasDe);
     const maior = (qual: 'lataria' | 'detalhes'): number => Math.max(...this.chapas.map((c) => c[qual].pos.length / 3));
     const tamanhos = { lataria: maior('lataria'), detalhes: maior('detalhes') };
     const criar = (qual: 'lataria' | 'detalhes', material: MeshStandardMaterial): InstancedMesh => {
@@ -212,7 +232,7 @@ export class CarrosAmassados {
     const chapas = this.chapas[tipo]!;
     const { frente } = d.regioes;
     for (const qual of ['lataria', 'detalhes'] as const) {
-      const { pos: origem, cor, trechos } = chapas[qual];
+      const { pos: origem, normais: deFabrica, cor, trechos } = chapas[qual];
       const g = v[qual].geometry;
       const pos = g.getAttribute('position').array as Float32Array;
       const n = origem.length / 3;
@@ -222,7 +242,9 @@ export class CarrosAmassados {
         if (t.peca === TRINCA ? frente < A.trinca : d.caidas.includes(t.peca)) esconderTrecho(pos, t);
         else if (t.peca === 'capo') this.levantarCapo(pos, t, tipo, frente);
       }
-      normaisRetas(pos, g.getAttribute('normal').array as Float32Array, n);
+      const normais = g.getAttribute('normal').array as Float32Array;
+      normais.set(deFabrica);
+      normaisRetas(pos, normais, n, origem);
       if (cor) (g.getAttribute('color').array as Float32Array).set(cor);
       g.setDrawRange(0, n);
       for (const nome of Object.keys(g.attributes)) {
@@ -249,18 +271,31 @@ export class CarrosAmassados {
   }
 }
 
-/** Normais de chapa: cada triângulo reto, como na lataria original. */
-function normaisRetas(pos: Float32Array, normais: Float32Array, vertices: number): void {
+/** Normais de chapa: cada triângulo reto, como na lataria original. Com `antes`, só refaz os triângulos que mudaram. */
+function normaisRetas(pos: Float32Array, normais: Float32Array, vertices: number, antes?: Float32Array): void {
   for (let i = 0; i < vertices * 3; i += 9) {
-    const [ax, ay, az] = [pos[i]!, pos[i + 1]!, pos[i + 2]!];
-    const [bx, by, bz] = [pos[i + 3]! - ax, pos[i + 4]! - ay, pos[i + 5]! - az];
-    const [cx, cy, cz] = [pos[i + 6]! - ax, pos[i + 7]! - ay, pos[i + 8]! - az];
-    const [nx, ny, nz] = [by * cz - bz * cy, bz * cx - bx * cz, bx * cy - by * cx];
-    const l = Math.hypot(nx, ny, nz) || 1;
-    for (let v = 0; v < 9; v += 3) {
-      normais[i + v] = nx / l;
-      normais[i + v + 1] = ny / l;
-      normais[i + v + 2] = nz / l;
+    if (antes) {
+      let k = i;
+      while (k < i + 9 && pos[k] === antes[k]) k++;
+      if (k === i + 9) continue;
+    }
+    const ax = pos[i]!;
+    const ay = pos[i + 1]!;
+    const az = pos[i + 2]!;
+    const bx = pos[i + 3]! - ax;
+    const by = pos[i + 4]! - ay;
+    const bz = pos[i + 5]! - az;
+    const cx = pos[i + 6]! - ax;
+    const cy = pos[i + 7]! - ay;
+    const cz = pos[i + 8]! - az;
+    const nx = by * cz - bz * cy;
+    const ny = bz * cx - bx * cz;
+    const nz = bx * cy - by * cx;
+    const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+    for (let v = i; v < i + 9; v += 3) {
+      normais[v] = nx / l;
+      normais[v + 1] = ny / l;
+      normais[v + 2] = nz / l;
     }
   }
 }

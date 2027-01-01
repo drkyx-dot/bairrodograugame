@@ -4,15 +4,16 @@ import {
 } from '../config/mapa';
 import { CIDADE } from '../config/cidade';
 import { CORES_FORA, ORLA } from '../config/mundo';
+import { ehToque } from '../core/aparelho';
 import { limitar } from '../core/matematica';
 import { guardarFiltrosMapa } from '../core/preferencias';
-import { nomeDaTecla, tecla } from '../core/teclas';
+import { entreParenteses, nomeDaTecla, tecla } from '../core/teclas';
 import { distanciaPelasRuas, metros, ruaPerto, type Gps } from '../gameplay/gps';
 import { prenderNoMundo } from '../world/fora-dados';
 import type { DadosMapa } from './mapa';
 import type { LugarMapa } from './mapa-lugares';
 import { ajustar, contexto, criarTela, desenharMarcador, desenharSeta, riscarRota, type TipoMarca } from './mapa-marcas';
-import { aproximar, arrastar, CANTO, enquadrar, paraMundo, paraTela, prenderVista, vistaInteira, type Janela, type Vista } from './mapa-vista';
+import { aproximar, arrastar, beliscar, CANTO, enquadrar, paraMundo, paraTela, prenderVista, vistaInteira, type Janela, type Vista } from './mapa-vista';
 
 /** O que o teclado e o controle pedem neste quadro. */
 export interface ComandosMapa {
@@ -47,6 +48,8 @@ export class MapaGrande {
   private cursor: { x: number; y: number } | null = null;
   /** Teclado ou controle em uso: a mira do meio da janela faz o papel do cursor. */
   private mira = false;
+  /** Dedos (ou o botão do mouse) encostados no mapa, e onde estão. */
+  private readonly dedos = new Map<number, { x: number; y: number }>();
   private puxando: { id: number; x: number; y: number; andou: number } | null = null;
   private mostrarRota = false;
   private mudou = false;
@@ -54,6 +57,7 @@ export class MapaGrande {
   private setaNaLista = false;
   private espera = 0;
   private textoRecado = '';
+  private readonly toque = ehToque();
 
   constructor(
     pai: HTMLElement, private readonly bairro: HTMLCanvasElement, private readonly fixos: readonly LugarMapa[],
@@ -67,8 +71,10 @@ export class MapaGrande {
       `<label><input type="checkbox" data-filtro="${id}" ${filtros[id as FiltroMapa] ? 'checked' : ''}>${nome}</label>`;
     this.raiz.innerHTML = `
       <div class="folha"><canvas></canvas><div class="rotulo" hidden></div></div>
+      <div class="barra"><div><p role="status"></p><button data-fazer="tirar">Tirar</button></div>
+        <button data-fazer="lugares">Lugares</button><button data-fazer="fechar">Fechar</button></div>
       <aside>
-        <header><h2>Mapa</h2><button data-fazer="fechar"></button></header>
+        <header><h2>Mapa</h2><button data-fazer="fechar"></button><button data-fazer="recolher">Ver o mapa</button></header>
         <div class="destino"><p role="status"></p><button data-fazer="tirar">Tirar destino</button></div>
         <button data-fazer="centralizar" class="largo">Centralizar em mim</button>
         <h3>Ir para</h3>
@@ -77,7 +83,7 @@ export class MapaGrande {
         <div class="filtros">${Object.entries(FILTROS_MAPA).map(filtro).join('')}</div>
         <p class="ajuda"></p>
       </aside>
-      <div class="zoom"><button data-fazer="mais" aria-label="Aproximar">+</button><button data-fazer="menos" aria-label="Afastar">−</button></div>`;
+      <div class="zoom"><button data-fazer="centralizar" class="eu" aria-label="Centralizar em mim"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="5"/></svg></button><button data-fazer="mais" aria-label="Aproximar">+</button><button data-fazer="menos" aria-label="Afastar">−</button></div>`;
     this.folha = this.pegar('.folha');
     this.tela = this.pegar<HTMLCanvasElement>('canvas');
     this.c = contexto(this.tela);
@@ -100,7 +106,8 @@ export class MapaGrande {
     this.distancias.clear();
     this.cursor = null;
     this.mira = false;
-    this.pegar('[data-fazer=fechar]').textContent = `Fechar (${tecla('mapa')})`;
+    this.raiz.classList.remove('com-lista');
+    this.pegar('aside [data-fazer=fechar]').textContent = `Fechar${entreParenteses('mapa')}`;
     this.recado('');
     this.sujar();
   }
@@ -112,6 +119,7 @@ export class MapaGrande {
     this.raiz.hidden = true;
     this.setaNaLista = false;
     this.puxando = null;
+    this.dedos.clear();
     this.folha.classList.remove('puxando');
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     avisar();
@@ -205,11 +213,14 @@ export class MapaGrande {
       const r = tela.getBoundingClientRect();
       return { x: e.clientX - r.left, y: e.clientY - r.top };
     };
+    const folga = (e: PointerEvent): number => (e.pointerType === 'mouse' ? G.folgaClique : G.folgaToque);
     tela.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       this.soltarFoco();
       tela.setPointerCapture(e.pointerId);
-      this.puxando = { id: e.pointerId, ...lugar(e), andou: 0 };
+      // Do segundo dedo em diante é pinça: soltar não marca nada.
+      this.puxando = { id: e.pointerId, ...lugar(e), andou: this.dedos.size ? Infinity : 0 };
+      this.dedos.set(e.pointerId, lugar(e));
       e.preventDefault();
     });
     tela.addEventListener('pointermove', (e) => {
@@ -217,22 +228,37 @@ export class MapaGrande {
       this.cursor = p;
       this.mira = false;
       this.sujar();
-      const { puxando, vista } = this;
+      const { puxando, vista, dedos } = this;
+      if (vista && dedos.size > 1 && dedos.has(e.pointerId)) {
+        const antes = [...dedos.values()];
+        dedos.set(e.pointerId, p);
+        const agora = [...dedos.values()];
+        beliscar(vista, this.janela, [antes[0]!, antes[1]!], [agora[0]!, agora[1]!]);
+        return;
+      }
+      if (dedos.has(e.pointerId)) dedos.set(e.pointerId, p);
       if (!puxando || !vista || puxando.id !== e.pointerId) return;
       const [dx, dy] = [p.x - puxando.x, p.y - puxando.y];
       puxando.andou += Math.hypot(dx, dy);
       puxando.x = p.x;
       puxando.y = p.y;
-      if (puxando.andou <= G.folgaClique) return;
+      if (puxando.andou <= folga(e)) return;
       this.folha.classList.add('puxando');
       arrastar(vista, this.janela, dx, dy);
     });
     const soltar = (e: PointerEvent, valeClique: boolean): void => {
-      const { puxando } = this;
+      const { puxando, dedos } = this;
+      dedos.delete(e.pointerId);
+      const [resta] = dedos;
+      if (resta) {
+        // Levantou um dos dedos da pinça: o outro continua arrastando de onde está.
+        this.puxando = { id: resta[0], ...resta[1], andou: Infinity };
+        return;
+      }
       if (!puxando || puxando.id !== e.pointerId) return;
       this.puxando = null;
       this.folha.classList.remove('puxando');
-      if (valeClique && puxando.andou <= G.folgaClique) {
+      if (valeClique && puxando.andou <= folga(e)) {
         const p = lugar(e);
         this.escolher(p.x, p.y);
       }
@@ -298,11 +324,14 @@ export class MapaGrande {
     if (fazer === 'fechar') this.fechar();
     else if (fazer === 'tirar') this.gps.tirar();
     else if (fazer === 'centralizar') this.centralizar();
+    else if (fazer === 'lugares' || fazer === 'recolher') this.raiz.classList.toggle('com-lista', fazer === 'lugares');
     else if (this.vista && fazer === 'mais') aproximar(this.vista, this.janela, ...meio, G.zoomBotao);
     else if (this.vista && fazer === 'menos') aproximar(this.vista, this.janela, ...meio, 1 / G.zoomBotao);
     else if (lugar) {
       const l = this.lugares.find((o) => o.id === lugar);
       if (l) this.irPara(l);
+      // Na tela pequena a lista cobre o mapa: sai da frente para mostrar o caminho.
+      this.raiz.classList.remove('com-lista');
       this.mostrarRota = true;
     }
     this.sujar();
@@ -356,17 +385,22 @@ export class MapaGrande {
     else this.gps.marcar({ x: l.x, z: l.z, nome: l.nome, id: l.id });
   }
 
+  /** Até onde um toque ou clique ainda acerta um ícone (pixels). */
+  private get raio(): number {
+    return this.toque ? G.raioIconeToque : G.raioIcone;
+  }
+
   private sobreMarcador(px: number, py: number): boolean {
     const { marcado } = this.gps;
     if (!marcado) return false;
     const p = paraTela(this.vista!, this.janela, marcado.x, marcado.z);
     // O alfinete fica acima do ponto.
-    return Math.hypot(p.x - px, p.y - G.icone * 1.3 - py) < G.raioIcone + 3;
+    return Math.hypot(p.x - px, p.y - G.icone * 1.3 - py) < this.raio + 3;
   }
 
   private lugarEm(px: number, py: number): LugarMapa | null {
     let melhor: LugarMapa | null = null;
-    let menor: number = G.raioIcone;
+    let menor: number = this.raio;
     for (const l of this.lugares) {
       if (!this.visivel(l)) continue;
       const p = paraTela(this.vista!, this.janela, l.x, l.z);
@@ -403,8 +437,9 @@ export class MapaGrande {
       li.append(botao);
       return li;
     }));
-    this.pegar('.ajuda').textContent =
-      `Mouse: clique marca, arraste move, a roda aproxima. Teclado: ${tecla('frente')} ${tecla('esquerda')} ${tecla('tras')} ${tecla('direita')} movem, `
+    this.pegar('.ajuda').textContent = this.toque
+      ? 'Um dedo arrasta, dois dedos aproximam e afastam. Toque em um lugar para marcar, e no marcador para tirar.'
+      : `Mouse: clique marca, arraste move, a roda aproxima. Teclado: ${tecla('frente')} ${tecla('esquerda')} ${tecla('tras')} ${tecla('direita')} movem, `
       + `${tecla('umaMao')} e ${tecla('emPe')} aproximam e afastam, ${nomeDaTecla(TECLAS_MAPA.marcar[0])} marca, ${nomeDaTecla(TECLAS_MAPA.tirar[0])} tira. `
       + 'Controle: analógico move, A marca, X tira, Y centraliza.';
   }
@@ -415,11 +450,9 @@ export class MapaGrande {
 
   private mostrarDestino(): void {
     const { destino, marcado, falta } = this.gps;
-    const texto = this.textoRecado || (destino ? `${destino.nome}, a ${metros(falta)}` : 'Sem destino. Clique no mapa ou escolha um lugar.');
-    const p = this.pegar('.destino p');
-    if (p.textContent !== texto) p.textContent = texto;
-    const tirar = this.pegar<HTMLButtonElement>('[data-fazer=tirar]');
-    if (tirar.hidden !== !marcado) {
+    const texto = this.textoRecado || (destino ? `${destino.nome}, a ${metros(falta)}` : `Sem destino. ${this.toque ? 'Toque' : 'Clique'} no mapa ou escolha um lugar.`);
+    for (const p of this.raiz.querySelectorAll('[role=status]')) if (p.textContent !== texto) p.textContent = texto;
+    for (const tirar of this.raiz.querySelectorAll<HTMLButtonElement>('[data-fazer=tirar]')) if (tirar.hidden !== !marcado) {
       // Botão escondido não pode ficar com o foco.
       if (!marcado && document.activeElement === tirar) tirar.blur();
       tirar.hidden = !marcado;
@@ -558,7 +591,7 @@ export class MapaGrande {
     if (!p || dica.hidden) return;
     const lugar = this.lugarEm(p.x, p.y);
     let texto: string;
-    if (this.sobreMarcador(p.x, p.y)) texto = `${this.gps.marcado!.nome}: ${this.mira ? 'aperte de novo' : 'clique'} para tirar`;
+    if (this.sobreMarcador(p.x, p.y)) texto = `${this.gps.marcado!.nome}: ${this.mira ? 'aperte de novo' : this.toque ? 'toque' : 'clique'} para tirar`;
     else if (lugar) texto = `${lugar.nome}, ${metros(this.distancias.get(lugar.id) ?? 0)}`;
     else {
       const m = paraMundo(this.vista!, janela, p.x, p.y);

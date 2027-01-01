@@ -8,11 +8,12 @@ import {
 import { REAIS_POR_PONTO } from '../config/economia';
 import { ATROPELO, DELEGACIA, type TipoCrime } from '../config/policia';
 import { CASA, DESMANCHE, LOCAIS } from '../config/locais';
+import { TOQUE } from '../config/toque';
 import { CARRO as K, FINA } from '../config/vida';
 import type { Audio } from '../core/audio';
 import { SEM_LEVES } from '../core/fisica';
 import { misturar, suavizar } from '../core/matematica';
-import { tecla } from '../core/teclas';
+import { porToque, tecla } from '../core/teclas';
 import type { AlvoMoto, CameraTerceiraPessoa } from '../player/camera';
 import type { ModeloPersonagem } from '../player/modelo';
 import type { ComandoAPe } from '../player/movimento';
@@ -57,6 +58,7 @@ interface MotoNaRua {
   deOutro?: boolean;
 }
 
+const maiuscula = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 const reais = (n: number): string => `R$ ${Math.floor(n).toLocaleString('pt-BR')}`;
 
 /** Tudo o que o jogador pediu neste passo. */
@@ -525,6 +527,7 @@ export class Sessao {
   dadosPainel(): DadosPainel {
     const { moto } = this.ativa;
     const m = manobras(moto.grau, { guidao: moto.guidao, umaMao: this.comando.umaMao });
+    const fazer = this.oQueFazer();
     return {
       dirigindo: this.modo === 'moto' || this.modo === 'carro',
       naMoto: this.modo === 'moto',
@@ -545,7 +548,8 @@ export class Sessao {
       recorde: this.p.carreira.progresso.estatisticas.grauTempo,
       trabalho: this.dadosTrabalho(),
       desafio: this.textoDesafio(),
-      dica: this.dica(),
+      dica: this.dica(fazer),
+      acao: porToque() ? this.acaoDoToque(fazer) : '',
       estrago: this.modo === 'moto' || this.modo === 'carro' ? estadoGeral(this.danoAtual()) : 0,
     };
   }
@@ -863,29 +867,48 @@ export class Sessao {
     }
   }
 
-  private dica(): string {
+  /** O que o botão de ação faz agora, para o texto da tela. `fixo`: só um recado, não há o que apertar. */
+  private oQueFazer(): { nome: string; detalhe?: string; fixo?: boolean } | null {
     const { vida, personagem } = this.p;
-    if (this.podeVender()) return `${tecla('entrar')}: vender no desmanche`;
-    if (this.podeAbrirOficina()) return `${tecla('entrar')}: abrir a oficina`;
+    if (this.podeVender()) return { nome: 'vender no desmanche' };
+    if (this.podeAbrirOficina()) return { nome: 'abrir a oficina' };
     if (this.podeConsertarAqui()) {
       const preco = this.precoAqui();
-      return `${tecla('entrar')}: ${preco <= this.dinheiro ? `consertar tudo (${reais(preco)})` : `desamassar de graça (tudo custa ${reais(preco)})`}`;
+      return preco <= this.dinheiro ? { nome: `consertar tudo (${reais(preco)})` } : { nome: 'desamassar de graça', detalhe: `tudo custa ${reais(preco)}` };
     }
-    if (this.modo !== 'pe') return '';
+    if (this.modo !== 'pe') return null;
     if (this.noLocal('qg')) {
-      if (this.qg.fechado > 0) return `QG lacrado: reabre em ${relogio(this.qg.fechado)}`;
-      return this.qg.quente > 0 ? `${tecla('entrar')}: usar o telefone (quente, esfria em ${relogio(this.qg.quente)})` : `${tecla('entrar')}: usar o telefone do QG`;
+      if (this.qg.fechado > 0) return { nome: `QG lacrado: reabre em ${relogio(this.qg.fechado)}`, fixo: true };
+      return this.qg.quente > 0 ? { nome: 'usar o telefone', detalhe: `quente, esfria em ${relogio(this.qg.quente)}` } : { nome: 'usar o telefone do QG' };
     }
-    if (this.noLocal('delegacia')) return this.p.carreira.progresso.cnh ? 'Sua CNH está em dia' : `${tecla('entrar')}: tirar a CNH (${reais(DELEGACIA.precoCnh)})`;
+    if (this.noLocal('delegacia')) return this.p.carreira.progresso.cnh ? { nome: 'Sua CNH está em dia', fixo: true } : { nome: `tirar a CNH (${reais(DELEGACIA.precoCnh)})` };
     const uso = this.usoDaCasa();
-    if (uso) return `${tecla('entrar')}: ${uso === 'cama' ? 'dormir' : 'trocar de roupa'}`;
+    if (uso) return { nome: uso === 'cama' ? 'dormir' : 'trocar de roupa' };
     const moto = this.motoPerto();
-    if (moto?.deOutro) return moto.policial ? `${tecla('entrar')}: pegar a moto da polícia` : `${tecla('entrar')}: roubar a moto caída`;
-    if (moto) return moto.moto.caida ? `${tecla('entrar')}: levantar a moto e subir` : `${tecla('entrar')}: subir na moto`;
+    if (moto?.deOutro) return { nome: moto.policial ? 'pegar a moto da polícia' : 'roubar a moto caída' };
+    if (moto) return { nome: moto.moto.caida ? 'levantar a moto e subir' : 'subir na moto' };
     const alvo = vida?.procurar(personagem.posicao.x, personagem.posicao.z);
-    if (!alvo) return '';
-    if (alvo.tipo === 'moto') return `${tecla('entrar')}: roubar a moto`;
-    return alvo.tipo === 'largado' ? `${tecla('entrar')}: entrar no carro` : `${tecla('entrar')}: roubar o carro`;
+    if (!alvo) return null;
+    if (alvo.tipo === 'moto') return { nome: 'roubar a moto' };
+    return { nome: alvo.tipo === 'largado' ? 'entrar no carro' : 'roubar o carro' };
+  }
+
+  /** Dica no meio da tela. No toque, o nome do que fazer está no próprio botão: aqui fica só o que sobra dizer. */
+  private dica(f: ReturnType<Sessao['oQueFazer']>): string {
+    if (!f) return '';
+    if (f.fixo) return f.nome;
+    if (porToque()) return f.detalhe ? maiuscula(f.detalhe) : '';
+    return `${tecla('entrar')}: ${f.nome}${f.detalhe ? ` (${f.detalhe})` : ''}`;
+  }
+
+  /** Nome do botão de ação no toque; vazio quando não há o que fazer. */
+  private acaoDoToque(f: ReturnType<Sessao['oQueFazer']>): string {
+    if (f) return f.fixo ? '' : maiuscula(f.nome);
+    if (this.modo !== 'moto' && this.modo !== 'carro') return '';
+    const { moto } = this.ativa;
+    const carro = this.modo === 'carro';
+    const parado = this.jogador().velocidade <= TOQUE.velDescer;
+    return parado && (carro || (moto.grau.th === 0 && moto.noChao)) ? `Descer ${carro ? 'do carro' : 'da moto'}` : '';
   }
 
   private noLocal(tipo: Local['tipo'], folga = 0): boolean {
@@ -1043,7 +1066,7 @@ export class Sessao {
     const resposta = this.qg.tentar();
     if (resposta === 'ligar') this.aoTelefonar();
     else if (resposta === 'fechado') avisar(`QG lacrado pela PF. Reabre em ${relogio(this.qg.fechado)}`);
-    else if (resposta === 'avisar') avisar(`Telefone quente! Aperte ${tecla('entrar')} de novo para arriscar: a PF pode invadir`);
+    else if (resposta === 'avisar') avisar(`Telefone quente! ${porToque() ? 'Toque' : `Aperte ${tecla('entrar')}`} de novo para arriscar: a PF pode invadir`);
     else {
       vida?.invadirQg(this.jogador());
       avisar('A PF invadiu o QG! Corra!');

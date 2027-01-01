@@ -1,13 +1,18 @@
-import { NIVEIS_QUALIDADE, type NivelQualidade } from '../config/qualidade';
+import { AUTOMATICO, NIVEIS_QUALIDADE, OPCOES_RITMO, type NivelQualidade, type Ritmo } from '../config/qualidade';
+import { ehToque } from './aparelho';
 import { AJUSTES, type Ajustes, type NomeAjuste } from '../config/opcoes';
 import { FILTROS_MAPA, type FiltroMapa, type FiltrosMapa } from '../config/mapa';
 import { TECLAS, type Acao, type MapaTeclas } from '../config/controles';
 
 /** Preferências do computador (não é o progresso do jogo): apagar o progresso não mexe nelas. */
 const CHAVE = 'bairro-do-grau:qualidade';
+/** Nível achado pela medição automática; separado do que a pessoa escolheu. */
+const CHAVE_AUTOMATICA = 'bairro-do-grau:qualidade-automatica';
+const CHAVE_RITMO = 'bairro-do-grau:ritmo';
 const CHAVE_AJUSTES = 'bairro-do-grau:ajustes';
 const CHAVE_TECLAS = 'bairro-do-grau:teclas';
 const CHAVE_TUTORIAL = 'bairro-do-grau:tutorial';
+const CHAVE_INSTALAR = 'bairro-do-grau:instalar';
 const CHAVE_MAPA = 'bairro-do-grau:mapa';
 const PADRAO: NivelQualidade = 'media';
 
@@ -41,11 +46,31 @@ function lerObjeto(chave: string, armario?: Armario): Record<string, unknown> {
   }
 }
 
-/** Lê a qualidade guardada; se não houver, ou for inválida, usa a média. */
-export function lerQualidade(armario?: Armario): NivelQualidade {
-  const lida = ler(CHAVE, armario);
-  return NIVEIS_QUALIDADE.find((n) => n === lida) ?? PADRAO;
+const acharNivel = (texto: unknown): NivelQualidade | undefined => NIVEIS_QUALIDADE.find((n) => n === texto);
+
+/** A pessoa escolheu a qualidade nas opções? Se sim, nada a troca sozinho. */
+export const escolheuQualidade = (armario?: Armario): boolean => acharNivel(ler(CHAVE, armario)) !== undefined;
+
+/** Lê a qualidade escolhida. Sem escolha, usa a média no computador e a achada pela medição em celular e tablet. */
+export function lerQualidade(armario?: Armario, toque = ehToque()): NivelQualidade {
+  return acharNivel(ler(CHAVE, armario)) ?? (toque ? lerQualidadeAutomatica(armario).nivel : PADRAO);
 }
+
+/** `decidido`: o aparelho já experimentou um nível acima. */
+export function lerQualidadeAutomatica(armario?: Armario): { nivel: NivelQualidade; decidido: boolean } {
+  const { nivel, decidido } = lerObjeto(CHAVE_AUTOMATICA, armario);
+  return { nivel: acharNivel(nivel) ?? AUTOMATICO.inicial, decidido: decidido === true };
+}
+
+export const guardarQualidadeAutomatica = (a: { nivel: NivelQualidade; decidido: boolean }, armario?: Armario): boolean =>
+  guardar(CHAVE_AUTOMATICA, JSON.stringify({ nivel: a.nivel, decidido: a.decidido }), armario);
+
+/** Quadros por segundo no celular. */
+export const lerRitmo = (armario?: Armario): Ritmo => {
+  const lido = ler(CHAVE_RITMO, armario);
+  return (Object.keys(OPCOES_RITMO) as Ritmo[]).find((r) => r === lido) ?? 'normal';
+};
+export const guardarRitmo = (r: Ritmo, armario?: Armario): boolean => guardar(CHAVE_RITMO, r, armario);
 
 export const guardarQualidade = (nivel: NivelQualidade, armario?: Armario): boolean => guardar(CHAVE, nivel, armario);
 
@@ -79,6 +104,10 @@ export const guardarTeclas = (mapa: MapaTeclas, armario?: Armario): boolean => g
 
 export const tutorialVisto = (armario?: Armario): boolean => ler(CHAVE_TUTORIAL, armario) === 'visto';
 export const guardarTutorialVisto = (armario?: Armario): boolean => guardar(CHAVE_TUTORIAL, 'visto', armario);
+
+/** Já viu como pôr o jogo na tela de início? (navegadores sem tela cheia) */
+export const instalarVisto = (armario?: Armario): boolean => ler(CHAVE_INSTALAR, armario) === 'visto';
+export const guardarInstalarVisto = (armario?: Armario): boolean => guardar(CHAVE_INSTALAR, 'visto', armario);
 
 /** O que aparece no mapa. Sem escolha guardada, tudo. */
 export function lerFiltrosMapa(armario?: Armario): FiltrosMapa {

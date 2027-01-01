@@ -1,6 +1,6 @@
 import {
-  AdditiveBlending, BufferAttribute, CircleGeometry, Color, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion,
-  SphereGeometry, Vector3, type BufferGeometry, type MeshStandardMaterial,
+  AdditiveBlending, BufferAttribute, CircleGeometry, Color, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion,
+  SphereGeometry, Vector3, type BufferGeometry, type Material, type MeshStandardMaterial,
 } from 'three';
 import { CHUVA, LUZES as L } from '../config/clima';
 import { misturar } from '../core/matematica';
@@ -10,7 +10,7 @@ import type { PoseCarro, PoseMotoNpc } from './vida-tipos';
 /** Tudo que acende de noite e tudo que muda com o chão molhado, para trocar de uma vez só. */
 const acesos: { material: MeshStandardMaterial; dia: number; noite: number }[] = [];
 const molhaveis: { material: MeshStandardMaterial; cor: Color; aspereza: number }[] = [];
-const manchas: { material: MeshBasicMaterial; forca: number }[] = [];
+const manchas: { material: Material; forca: number }[] = [];
 let noiteAtual = 0;
 let molhadoAtual = 0;
 
@@ -20,6 +20,9 @@ export function acendeDeNoite<T extends MeshStandardMaterial>(material: T, dia: 
   material.emissiveIntensity = misturar(dia, noite, noiteAtual);
   return material;
 }
+
+/** O quanto o chão está molhado (0 a 1), para os sombreadores que fazem poças. */
+export const UMIDADE = { value: 0 };
 
 /** Chão que escurece e brilha com a chuva. */
 export function molhaComChuva<T extends MeshStandardMaterial>(material: T): T {
@@ -39,6 +42,13 @@ export function materialMancha(cor: string, forca: number, extra: ConstructorPar
   return material;
 }
 
+/** Coisa que de dia está apagada: assim, de dia nem é desenhada. */
+export function soDeNoite<T extends Material>(material: T): T {
+  material.visible = noiteAtual > 0.01;
+  manchas.push({ material, forca: 1 });
+  return material;
+}
+
 export function iluminarNoite(noite: number): void {
   if (Math.abs(noite - noiteAtual) < 0.004 && noite !== 0 && noite !== 1) return;
   if (noite === noiteAtual) return;
@@ -52,7 +62,7 @@ export function iluminarNoite(noite: number): void {
 
 export function molharChao(molhado: number): void {
   if (molhado === molhadoAtual) return;
-  molhadoAtual = molhado;
+  molhadoAtual = UMIDADE.value = molhado;
   for (const m of molhaveis) {
     m.material.roughness = misturar(m.aspereza, CHUVA.aspereza, molhado);
     m.material.color.copy(m.cor).multiplyScalar(1 - CHUVA.escurece * molhado);
@@ -152,5 +162,26 @@ export class FaroisNoChao {
     for (const p of motos) por(p, 0.8, 1.4, 4.4);
     this.malha.count = n;
     this.malha.instanceMatrix.needsUpdate = true;
+  }
+}
+
+/** Clarão do farol de quem joga, para a qualidade sem luz de farol de verdade. Um desenho, e só de noite. */
+export class ClaraoDoFarol {
+  readonly malha = new Mesh(geometriaMancha(), materialMancha(L.corFarol, L.forcaFarolLeve, { side: 2 }));
+
+  constructor() {
+    this.malha.name = 'farol-no-chao';
+    this.malha.visible = false;
+  }
+
+  /** `p`: onde está o veículo e para onde ele aponta; null apaga. */
+  apontar(p: { x: number; y: number; z: number; angulo: number } | null): void {
+    this.malha.visible = p !== null && noiteAtual > 0.01;
+    if (!p) return;
+    const [larg, comp] = L.tamanhoFarolLeve;
+    const d = 0.9 + comp;
+    this.malha.position.set(p.x + Math.sin(p.angulo) * d, p.y + 0.07, p.z + Math.cos(p.angulo) * d);
+    this.malha.rotation.y = p.angulo;
+    this.malha.scale.set(larg, 1, comp);
   }
 }

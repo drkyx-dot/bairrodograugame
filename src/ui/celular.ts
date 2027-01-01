@@ -1,4 +1,4 @@
-import { tecla } from '../core/teclas';
+import { entreParenteses } from '../core/teclas';
 import './celular.css';
 import { MISSAO, MISSOES, PERSONAGENS, type Missao } from '../config/missoes';
 import { MOTOS } from '../config/economia';
@@ -116,7 +116,7 @@ export class CelularUI {
     this.raiz.innerHTML = `
       <div class="cel-aparelho">
         <div class="cel-tela ${this.app ? '' : 'cel-inicio'}">${corpo}</div>
-        <nav><button data-app="inicio" ${this.app ? '' : 'disabled'}>Início</button><button data-fazer="fechar">Guardar (${tecla('celular')})</button></nav>
+        <nav><button data-app="inicio" ${this.app ? '' : 'disabled'}>Início</button><button data-fazer="fechar">Guardar${entreParenteses('celular')}</button></nav>
       </div>`;
     const botao = (seletor: string): HTMLElement | null => this.raiz.querySelector<HTMLElement>(seletor);
     (botao('.principal:not(:disabled)') ?? botao('.cel-tela button:not(:disabled)') ?? botao('nav button'))?.focus({ preventScroll: true });

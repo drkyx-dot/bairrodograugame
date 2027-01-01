@@ -156,13 +156,14 @@ export class ModeloMoto {
     const material = new MaterialPaleta(tintasDe(v));
     const vestir = (m: Molde): Group => {
       const grupo = new Group();
-      const por = (g: BufferGeometry, doQue: MeshStandardMaterial): void => {
+      const por = (g: BufferGeometry, doQue: MeshStandardMaterial, nome = 'moto'): void => {
         const malha = new Mesh(g, doQue);
+        malha.name = nome;
         malha.castShadow = malha.receiveShadow = true;
         grupo.add(malha);
       };
       por(m.opaco, material);
-      if (m.vidro) por(m.vidro, new MeshStandardMaterial({ color: '#9fb6c0', roughness: 0.1, transparent: true, opacity: 0.45 }));
+      if (m.vidro) por(m.vidro, new MeshStandardMaterial({ color: '#9fb6c0', roughness: 0.1, transparent: true, opacity: 0.45 }), 'moto-vidro');
       return grupo;
     };
     const chave = `${v.estilo} ${v.escape}`;

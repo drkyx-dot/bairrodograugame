@@ -37,7 +37,7 @@ export class BoletimUI {
         <button>Sair da delegacia</button>
       </div>`;
     this.raiz.hidden = false;
-    this.raiz.querySelector('button')?.focus();
+    this.raiz.querySelector('button')?.focus({ preventScroll: true });
   }
 
   fechar(): void {

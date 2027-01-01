@@ -89,19 +89,20 @@ describe('juntar a quadra', () => {
 });
 
 describe('bonecos', () => {
-  it('dividem as geometrias, cada um com a sua paleta, e uma só malha por parte do corpo', () => {
+  it('dividem as geometrias, cada um com a sua paleta, e o corpo é uma malha só', () => {
     const [a, b] = [new ModeloPersonagem({ camisa: '#ff0000' }), new ModeloPersonagem({ camisa: '#0000ff', perna: '#111111' })];
     const [ma, mb] = [malhas(a.raiz), malhas(b.raiz)];
-    expect(ma.length).toBeLessThanOrEqual(12);
+    expect(ma.length).toBeLessThanOrEqual(3);
     expect(ma.map((m) => m.geometry)).toEqual(mb.map((m) => m.geometry));
-    expect(new Set(ma.map((m) => m.material)).size).toBe(1);
+    // Um material para o corpo, que dobra, e outro para o chapéu e o capacete, que são duros.
+    expect(new Set(ma.map((m) => m.material)).size).toBe(2);
     expect(ma[0]!.material).toBeInstanceOf(MaterialPaleta);
     expect(ma[0]!.material).not.toBe(mb[0]!.material);
     const apagou = new Set<string>();
     for (const m of ma) m.geometry.addEventListener('dispose', () => apagou.add('geometria'));
-    (ma[0]!.material as MeshStandardMaterial).addEventListener('dispose', () => apagou.add('material'));
+    for (const m of ma) (m.material as MeshStandardMaterial).addEventListener('dispose', () => apagou.add(`material ${m.name}`));
     a.descartar();
-    expect([...apagou]).toEqual(['material']);
+    expect([...apagou].sort()).toEqual(['material corpo', 'material corpo-bone', 'material corpo-capacete']);
     descartar(b.raiz);
   });
 });

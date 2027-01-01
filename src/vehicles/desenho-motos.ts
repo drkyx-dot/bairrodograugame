@@ -4,7 +4,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FORMA_POLICIA, formaDaRua, FORMAS, FORMAS_DA_RUA, raioPneu, type FormaMoto, type FormaRua } from '../config/motos';
-import { FOLGA_DA_VISTA } from '../config/qualidade';
+import { FOLGA_DA_VISTA, LEVEZA } from '../config/qualidade';
 import { ModeloPersonagem } from '../player/modelo';
 import type { PoseMotoNpc } from '../world/vida-tipos';
 import { podeAparecer } from '../world/visao';
@@ -219,6 +219,50 @@ interface Conjunto {
   raioTras: number;
 }
 
+/** Geometrias e medidas de um modelo, antes de virar malha. */
+interface Moldes {
+  pintura: BufferGeometry;
+  mecanica: BufferGeometry;
+  rodas: readonly [BufferGeometry, BufferGeometry];
+  piloto: BufferGeometry;
+  camisa: BufferGeometry | null;
+  cabeca: Vector3;
+  direcao: Direcao;
+}
+const moldes = new Map<string, Moldes>();
+function moldesDe(id: string, f: FormaMoto, policia: boolean): Moldes {
+  const pronto = moldes.get(id);
+  if (pronto) return pronto;
+  const boneco = new ModeloPersonagem();
+  const [tinta1, resto1, tinta2, resto2] = [new Pecas(), new Pecas(), new Pecas(), new Pecas()];
+  const { fixa, frente } = montarMoto(f, 'original', true);
+  separar(fixa, f.detalhe, tinta1, resto1);
+  separar(frente, f.detalhe, tinta2, resto2);
+  const direcao = direcaoDaForma(f);
+  const juntas = juntasDoPiloto(boneco, apoiosDaForma(f));
+  boneco.descartar();
+  const camisa = new Pecas();
+  const civil = new Pecas();
+  if (!policia) {
+    vestirPiloto(juntas, {
+      tronco: camisa, corTronco: COR.branco, corCapacete: COR.branco, resto: civil, calca: COR.calca, sapato: COR.tenis, bracoInteiro: false,
+    });
+  }
+  const corpo = policia ? geometriaPolicial(juntas) : civil.montar();
+  const m: Moldes = {
+    pintura: juntarFrente(tinta1, tinta2, direcao), mecanica: juntarFrente(resto1, resto2, direcao),
+    rodas: [geometriaRoda(f, 0), geometriaRoda(f, 1)], piloto: virarBracos(corpo, juntas, direcao),
+    camisa: policia ? null : virarBracos(camisa.montar(), juntas, direcao), cabeca: lugarDaCabeca(juntas), direcao,
+  };
+  moldes.set(id, m);
+  return m;
+}
+
+/** Passos curtos que adiantam os modelos no carregamento, para a tela não travar quando o trânsito for criado. */
+export const passosDasMotos = (): (() => unknown)[] => [
+  ...FORMAS_DA_RUA.map((id) => () => moldesDe(id, FORMAS[id], false)), () => moldesDe('policia', FORMAS[FORMA_POLICIA], true),
+];
+
 /** Motos do trânsito e da polícia, com piloto, em malhas instanciadas. */
 export class DesenhoMotos {
   readonly grupo = new Group();
@@ -249,35 +293,20 @@ export class DesenhoMotos {
     const luz = (color: string, emissive: string): MeshStandardMaterial =>
       new MeshStandardMaterial({ color, emissive, emissiveIntensity: 2 });
 
-    const boneco = new ModeloPersonagem();
     const montar = (id: string, f: FormaMoto, policia: boolean): Conjunto => {
-      const [tinta1, resto1, tinta2, resto2] = [new Pecas(), new Pecas(), new Pecas(), new Pecas()];
-      const { fixa, frente } = montarMoto(f, 'original', true);
-      separar(fixa, f.detalhe, tinta1, resto1);
-      separar(frente, f.detalhe, tinta2, resto2);
-      const direcao = direcaoDaForma(f);
-      const juntas = juntasDoPiloto(boneco, apoiosDaForma(f));
-      const camisa = new Pecas();
-      const civil = new Pecas();
-      if (!policia) {
-        vestirPiloto(juntas, {
-          tronco: camisa, corTronco: COR.branco, corCapacete: COR.branco, resto: civil, calca: COR.calca, sapato: COR.tenis, bracoInteiro: false,
-        });
-      }
-      const corpo = policia ? geometriaPolicial(juntas) : civil.montar();
+      const g = moldesDe(id, f, policia);
       return {
-        pintura: this.criar(`pintura-${id}`, juntarFrente(tinta1, tinta2, direcao), tinta, maximo, true, true),
-        mecanica: this.criar(`mecanica-${id}`, juntarFrente(resto1, resto2, direcao), cores, maximo, true),
-        rodaFrente: this.criar(`roda-frente-${id}`, geometriaRoda(f, 0), coresRodas, maximo, true),
-        rodaTras: this.criar(`roda-tras-${id}`, geometriaRoda(f, 1), coresRodas, maximo, true),
-        piloto: this.criar(`piloto-${id}`, virarBracos(corpo, juntas, direcao), cores, maximo, true),
-        camisa: policia ? null : this.criar(`camisa-${id}`, virarBracos(camisa.montar(), juntas, direcao), tecido, maximo, true, true),
-        cabeca: lugarDaCabeca(juntas), direcao, eixo: f.entreEixos / 2, raioTras: raioPneu(f.pneus[1]),
+        pintura: this.criar(`pintura-${id}`, g.pintura, tinta, maximo, true, true),
+        mecanica: this.criar(`mecanica-${id}`, g.mecanica, cores, maximo, true),
+        rodaFrente: this.criar(`roda-frente-${id}`, g.rodas[0], coresRodas, maximo, true),
+        rodaTras: this.criar(`roda-tras-${id}`, g.rodas[1], coresRodas, maximo, true),
+        piloto: this.criar(`piloto-${id}`, g.piloto, cores, maximo, true),
+        camisa: g.camisa && this.criar(`camisa-${id}`, g.camisa, tecido, maximo, true, true),
+        cabeca: g.cabeca, direcao: g.direcao, eixo: f.entreEixos / 2, raioTras: raioPneu(f.pneus[1]),
       };
     };
     this.daRua = Object.fromEntries(FORMAS_DA_RUA.map((id) => [id, montar(id, FORMAS[id], false)])) as Record<FormaRua, Conjunto>;
     this.daPolicia = montar('policia', FORMAS[FORMA_POLICIA], true);
-    boneco.descartar();
     this.capacetes = this.criar('capacetes', capaceteNaOrigem(), tintaCapacete, maximo, true, true);
     const lente = new CylinderGeometry(GIROFLEX.lado / 2 + 0.006, GIROFLEX.lado / 2 + 0.006, GIROFLEX.alt + 0.01, 8);
     this.vermelhas = this.criar('sirene-vermelha', lente, luz('#6a0804', '#ff0a04'), maximo, false);
@@ -293,7 +322,7 @@ export class DesenhoMotos {
     const total = Math.min(poses.length, this.maximo);
     for (let i = 0; i < total; i++) {
       const p = poses[i];
-      if (!p || !podeAparecer(p, FOLGA_DA_VISTA)) continue;
+      if (!p || !podeAparecer(p, FOLGA_DA_VISTA, LEVEZA.alcanceMoto)) continue;
       moto.makeRotationY(p.angulo).multiply(m.makeRotationX(-p.ladeira)).multiply(m.makeRotationZ(p.rolagem)).setPosition(p.x, p.y, p.z);
       this.virado.morphTargetInfluences[0] = p.esterco / ESTERCO_REF;
       const c = p.piloto === 'civil' ? this.daRua[formaDaRua(p.cor)] : this.daPolicia;

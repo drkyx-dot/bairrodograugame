@@ -1,0 +1,70 @@
+/* Controles na tela. Lugares e tamanhos vêm de core/toque-disposicao.ts; aqui fica só a aparência. */
+html.toque, html.toque body { overscroll-behavior: none; touch-action: pan-x pan-y; }
+html.toque body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+
+/* Opções que só fazem sentido no toque, e as que só fazem sentido com teclado. */
+html:not(.toque) .so-toque, html.toque [data-abrir="teclas"], html.toque #telefone kbd { display: none; }
+
+/* Passo do tutorial: tecla no computador, botão no toque. */
+html:not(.toque) #tutorial [data-pular-passo], html.toque #tutorial em { display: none; }
+#tutorial [data-pular-passo] { pointer-events: auto; }
+html.toque #tutorial { z-index: 1; }
+
+#toque { position: fixed; inset: 0; touch-action: none; }
+/* Com o menu "Mais" aberto, ele passa por cima das informações do jogo e do tutorial. */
+#toque.menu-aberto { z-index: 2; }
+#toque .sonda {
+  position: absolute; width: 0; height: 0; visibility: hidden;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+#toque svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+
+#toque .botao {
+  position: absolute; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden;
+  border: 2px solid #fff8eca6; border-radius: 50%; background: #0d2f33c4; color: var(--cal); opacity: var(--opaco, .8);
+  font: 400 calc(13px * var(--u)) / 1 "Lilita One", Rubik, sans-serif; pointer-events: none;
+}
+#toque .botao svg { width: calc(28px * var(--u)); height: calc(28px * var(--u)); }
+#toque .botao span { position: relative; margin-top: 1px; white-space: nowrap; }
+#toque .apertado { border-color: #fff; background: var(--sol); color: #2a0c04; opacity: 1; }
+
+/* Acelerador: enche de laranja com o gás, e de azul quando o dedo chega no freio traseiro. */
+#toque .b-acelerar { justify-content: flex-start; padding-top: calc(16px * var(--u)); border-radius: 999px; border-color: var(--sol); }
+#toque .b-acelerar svg { position: relative; width: calc(34px * var(--u)); height: calc(34px * var(--u)); }
+#toque .b-acelerar.apertado { background: #0d2f33c4; color: #fff; }
+#toque u { position: absolute; inset: 0; background: var(--sol); transform: scaleY(0); transform-origin: bottom; }
+#toque u.freando { background: #17a7a0; transform-origin: top; }
+#toque .b-grau { border-color: #ffc531; color: #ffe08a; }
+#toque .b-grau u { display: none; }
+#toque .b-grau.apertado { background: #ffc531; color: #2a0c04; }
+#toque .b-traseiro span, #toque .b-umaMao span { font-size: max(10px, calc(11px * var(--u))); }
+#toque .b-traseiro svg, #toque .b-emPe svg, #toque .b-umaMao svg { width: calc(22px * var(--u)); height: calc(22px * var(--u)); }
+#toque .b-umaMao.apertado, #toque .b-emPe.apertado { background: #ffc531; }
+
+#toque .b-acao {
+  padding: 0 calc(12px * var(--u)); border-color: #fff; border-radius: 12px; background: var(--sol); color: #2a0c04; opacity: 1;
+  font-size: calc(17px * var(--u)); line-height: 1.05; text-align: center;
+}
+#toque .b-acao span { margin: 0; white-space: normal; }
+#toque .b-acao.apertado { background: #ffc531; }
+
+/* Os pequenos da beirada: só o desenho. No menu "Mais", desenho e nome lado a lado, sobre um fundo cheio. */
+#toque .aperta svg, #toque .menu svg { width: 24px; height: 24px; }
+#toque .b-pausa, #toque .b-mais, #toque .b-celular, #toque .b-mapa { border-radius: 12px; }
+#toque .b-pausa span, #toque .b-mais span, #toque .b-celular span, #toque .b-mapa span { display: none; }
+#toque .b-camera, #toque .b-capacete, #toque .b-chamarMoto, #toque .botao.item {
+  flex-direction: row; justify-content: flex-start; gap: 7px; padding: 0 9px; border-radius: 12px; background: #0d2f33; opacity: 1; font-size: 14px; z-index: 2;
+}
+#toque .botao.item span { display: block; }
+
+#toque .base { position: absolute; left: 0; top: 0; border: 2px solid #fff8ec70; border-radius: 50%; background: #0d2f3370; color: var(--cal); opacity: calc(var(--opaco, .8) * .8); pointer-events: none; }
+#toque.pegou .base { opacity: 1; }
+#toque .base > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+#toque .setas { stroke-width: 5; opacity: .6; }
+#toque:not([data-modo=pe]) .aPe { display: none; }
+#toque .base i { position: absolute; left: 50%; top: 50%; width: 56%; height: 56%; margin: -28% 0 0 -28%; border: 2px solid var(--cal); border-radius: 50%; background: #0d2f33e0; }
+#toque .base i svg { width: 100%; height: 100%; stroke-width: 7; }
+#toque[data-modo=pe] .base i svg, #toque[data-modo=queda] .base i svg { display: none; }
+#toque[data-modo=pe] .base i { background: #fff8ecc0; }
+#toque .base.correndo { border-color: var(--sol); }
+#toque .base.correndo i { background: var(--sol); }

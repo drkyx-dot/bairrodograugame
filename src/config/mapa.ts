@@ -2,10 +2,14 @@
 export const MAPA = {
   /** Diâmetro do minimapa na tela (pixels). */
   diametro: 190,
+  /** Ícones e seta encolhem junto com o minimapa do celular, mas não passam deste tamanho (1 = o do computador). */
+  menorIcone: 0.72,
   /** Quantos metros cabem do centro até a borda do minimapa. */
   alcance: 75,
   /** Redesenhos do minimapa por segundo. Menor = mais leve. */
   quadrosPorSegundo: 30,
+  /** O mesmo, no nível de gráficos do celular. */
+  quadrosPorSegundoLeve: 15,
   /** Largura da linha do GPS no minimapa (m). */
   linhaRota: 4.2,
   /** Distância entre os marcadores presos e a borda do minimapa (pixels). */
@@ -91,6 +95,9 @@ export const MAPA_GRANDE = {
   /** Até quantos pixels de movimento ainda contam como clique, e raio para acertar um ícone. */
   folgaClique: 5,
   raioIcone: 17,
+  /** Os mesmos dois, para o dedo, e quanto o dedo precisa andar para contar como arrasto. */
+  folgaToque: 12,
+  raioIconeToque: 26,
   /** Tamanho dos ícones e da seta do jogador (pixels). */
   icone: 12,
   iconePasseio: 9,
