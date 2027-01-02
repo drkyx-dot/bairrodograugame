@@ -1,3 +1,4 @@
+import { RADARES } from '../src/config/radares';
 import { describe, expect, it } from 'vitest';
 import { CIDADE } from '../src/config/cidade';
 import { FILTROS_MAPA, MAPA, MAPA_GRANDE, NOMES_FORA, NOMES_LUGARES, RUAS_HORIZONTAIS, RUAS_VERTICAIS } from '../src/config/mapa';
@@ -89,7 +90,7 @@ describe('mapa grande', () => {
     const planta = criarPlanta();
     const lugares = listarLugares(planta);
     const locais = planta.quadras.flatMap((q) => q.locais);
-    expect(lugares).toHaveLength(locais.length + Object.keys(NOMES_LUGARES).length + NOMES_FORA.length);
+    expect(lugares).toHaveLength(locais.length + Object.keys(NOMES_LUGARES).length + NOMES_FORA.length + RADARES.length);
     expect(new Set(lugares.map((l) => l.id)).size).toBe(lugares.length);
     for (const l of locais) expect(lugares).toContainEqual(expect.objectContaining({ tipo: l.tipo, nome: l.nome, ...l.ponto, filtro: 'locais' }));
     // Um local novo entra sozinho.

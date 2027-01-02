@@ -1,3 +1,5 @@
+import { CONES } from '../config/prova';
+import { MUROS_DO_PATIO } from '../world/cidade-dados';
 import { CIDADE } from '../config/cidade';
 import { CORES_MAPA as COR, MAPA as M } from '../config/mapa';
 import { AVENIDA as AV, CORES_FORA, ESTRADA, FAVELA, FIM, ORLA, PORTAO_NORTE, ROTATORIA } from '../config/mundo';
@@ -189,7 +191,11 @@ function desenharBairro(planta: Planta): HTMLCanvasElement {
   for (const q of planta.quadras) {
     retangulo(c, q.x, q.z, LARGURA_QUADRA, LARGURA_QUADRA, COR.calcada);
     if (q.tipo === 'campo') desenharCampo(c, q);
-    else if (q.tipo === 'praca') desenharPraca(c, q);
+    else if (q.tipo === 'autoescola') {
+      retangulo(c, q.x - 5.5, q.z, 34, 45, COR.rua);
+      for (const [x, z] of CONES) circulo(c, q.x + x, q.z + z, 0.45, COR.faixa);
+      for (const m of MUROS_DO_PATIO) retangulo(c, q.x + m.x, q.z + m.z, m.larg + 0.5, m.prof + 0.5, COR.muro);
+    } else if (q.tipo === 'praca') desenharPraca(c, q);
     else if (q.tipo === 'predios') desenharPredios(c, q);
     else desenharCasas(c, q);
     for (const a of q.arvores) {

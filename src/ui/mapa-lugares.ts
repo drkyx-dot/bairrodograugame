@@ -1,4 +1,5 @@
 import { NOMES_FORA, NOMES_LUGARES, type FiltroMapa } from '../config/mapa';
+import { listarRadares } from '../gameplay/radares';
 import type { Planta } from '../world/cidade-dados';
 import { projetarNaMalha } from '../world/malha';
 import type { TipoMarca } from './mapa-marcas';
@@ -28,5 +29,8 @@ export function listarLugares(planta: Planta): LugarMapa[] {
     const m = projetarNaMalha({ x, z });
     return passeio(`fora-${i}`, nome, m.x, m.z);
   });
-  return [...locais, ...pracas, ...fora];
+  const radares = listarRadares().map((r): LugarMapa => ({
+    id: `radar-${r.id}`, tipo: 'radar', nome: `Radar: ${r.limite} km/h`, filtro: 'passeios', x: r.x, z: r.z,
+  }));
+  return [...locais, ...pracas, ...fora, ...radares];
 }

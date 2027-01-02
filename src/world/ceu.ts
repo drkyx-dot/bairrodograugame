@@ -24,6 +24,8 @@ export const LUZ_DO_DIA = {
 /** Quanto as nuvens já andaram. */
 const vento = { value: 0 };
 const RAIO_CEU = 400;
+/** Relâmpago: para que lado (rad), força e sorteio do desenho. */
+const relampago = { value: new Vector3() };
 
 /** Céu em degradê, com sol ou lua, estrelas e nuvens. `reflexo`: versão que só ilumina os materiais. */
 function materialDoCeu(nuvens: Texture, reflexo: boolean): ShaderMaterial {
@@ -35,7 +37,7 @@ function materialDoCeu(nuvens: Texture, reflexo: boolean): ShaderMaterial {
     uniforms: {
       alto: { value: LUZ_DO_DIA.alto }, meio: { value: LUZ_DO_DIA.meio }, baixo: { value: LUZ_DO_DIA.baixo },
       sol: { value: LUZ_DO_DIA.sol }, corSol: { value: LUZ_DO_DIA.corSol }, chao: { value: LUZ_DO_DIA.chao },
-      noite: LUZ_DO_DIA.noite, nublado: LUZ_DO_DIA.nublado, claro: LUZ_DO_DIA.claro, vento, nuvens: { value: nuvens },
+      noite: LUZ_DO_DIA.noite, nublado: LUZ_DO_DIA.nublado, claro: LUZ_DO_DIA.claro, vento, relampago, nuvens: { value: nuvens },
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -50,6 +52,7 @@ function materialDoCeu(nuvens: Texture, reflexo: boolean): ShaderMaterial {
     fragmentShader: /* glsl */ `
       uniform vec3 alto, meio, baixo, sol, corSol, chao;
       uniform float noite, nublado, claro, vento;
+      uniform vec3 relampago;
       uniform sampler2D nuvens;
       varying vec3 vDir;
       // Estrelas: um ponto sorteado em parte dos quadradinhos do céu.
@@ -89,6 +92,16 @@ function materialDoCeu(nuvens: Texture, reflexo: boolean): ShaderMaterial {
           clara += corSol * pow(s, 10.0) * 0.5 * limpo * (1.0 - noite);
           c = mix(c, mix(sombra, clara, luz), cobre * ${CEU.opacidade.toFixed(3)} * smoothstep(0.02, 0.22, d.y));
         }
+        #ifndef REFLEXO
+          // Raio: uma linha quebrada que desce das nuvens, com um galho, e clareia o céu em volta.
+          if (relampago.y > 0.0 && d.y > 0.0) {
+            float lado = mod(atan(d.x, d.z) - relampago.x + 3.14159, 6.28318) - 3.14159;
+            float torto = (texture2D(nuvens, vec2(d.y * 0.9, relampago.z)).r - 0.5) * 0.34 + (texture2D(nuvens, vec2(d.y * 4.5, relampago.z + 0.3)).r - 0.5) * 0.09;
+            float galho = torto + max(0.0, 0.3 - d.y) * 0.5 + (texture2D(nuvens, vec2(d.y * 3.0, relampago.z + 0.6)).r - 0.5) * 0.12;
+            float linha = smoothstep(0.0035, 0.0008, abs(lado - torto)) + smoothstep(0.002, 0.0004, abs(lado - galho)) * step(d.y, 0.3) * step(0.1, d.y) * 0.6;
+            c += vec3(0.85, 0.9, 1.0) * relampago.y * (linha * 5.0 * smoothstep(0.5, 0.42, d.y) + exp(-abs(lado - torto) * 7.0) * 0.35 * smoothstep(0.75, 0.3, d.y));
+          }
+        #endif
         #ifdef REFLEXO
           // Embaixo está o bairro: o chão iluminado, não mais céu.
           c = mix(c, chao * (0.1 + 0.55 * claro), smoothstep(0.02, -0.12, d.y));
@@ -130,6 +143,17 @@ export class Ceu {
   private repartido = false;
   /** Nível do reflexo a fazer neste quadro; -1 = nada a fazer. Fora do jogo (null), faz todos de uma vez. */
   private vez: number | null = null;
+
+  /** Escolhe onde cai o próximo raio. */
+  sortearRaio(): void {
+    relampago.value.set(Math.random() * Math.PI * 2, 0, Math.random());
+  }
+
+  /** `clarao`: 1 na hora do relâmpago, caindo até 0. Pisca duas vezes antes de sumir. */
+  raio(clarao: number): void {
+    const t = 1 - clarao;
+    relampago.value.y = clarao > 0 && t < 1 ? (t > 0.35 && t < 0.5 ? 0.15 : 1 - t * 0.6) : 0;
+  }
 
   constructor(private readonly renderizador: WebGLRenderer) {
     const nuvens = texturaDeNuvens();

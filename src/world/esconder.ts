@@ -31,6 +31,9 @@ export class Ocultador {
   /** Lugar de cada cópia escondida, por malha. */
   private readonly lugares = new WeakMap<InstancedMesh, Map<number, Matrix4>>();
 
+  /** Avisa quem guarda a coisa de outro jeito, como a luz do poste. */
+  aoMudar: ((chave: string, escondida: boolean) => void) | null = null;
+
   /** Onde procurar. */
   vigiar(raiz: Object3D): void {
     this.raizes.push(raiz);
@@ -40,11 +43,13 @@ export class Ocultador {
     if (this.fora.has(chave)) return;
     this.fora.add(chave);
     for (const r of this.raizes) this.conferir(r, chave);
+    this.aoMudar?.(chave, true);
   }
 
   mostrar(chave: string): void {
     if (!this.fora.delete(chave)) return;
     for (const r of this.raizes) this.conferir(r, chave);
+    this.aoMudar?.(chave, false);
   }
 
   /** Quadra que acabou de ser montada: esconde nela o que já estava fora do lugar. */

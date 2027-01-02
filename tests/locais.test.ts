@@ -23,7 +23,7 @@ function abrir(tipo: string, nivel: Nivel): { malhas: Mesh[]; vertices: Map<stri
   return { malhas, vertices, local: quadra.locais[0]! };
 }
 
-describe.each(['qg', 'desmanche', 'oficina', 'delegacia', 'casa'] as const)('local: %s', (tipo) => {
+describe.each(['qg', 'desmanche', 'oficina', 'delegacia', 'autoescola', 'casa'] as const)('local: %s', (tipo) => {
   const LOCAIS = medidasDoLocal(tipo);
 
   it('respeita os limites de desenhos e triângulos', () => {
@@ -54,7 +54,7 @@ describe.each(['qg', 'desmanche', 'oficina', 'delegacia', 'casa'] as const)('loc
 
   it('deixa livre o caminho da entrada até o ponto de uso', () => {
     const { vertices, local } = abrir(tipo, 'perto');
-    const ate = tipo === 'qg' || tipo === 'delegacia' ? -1.6 : 0;
+    const ate = tipo === 'qg' || tipo === 'delegacia' || tipo === 'autoescola' ? -1.6 : 0;
     for (const [nome, v] of vertices) {
       for (let i = 0; i < v.length; i += 3) {
         const t = [v[i]!, v[i + 1]!, v[i + 2]!];

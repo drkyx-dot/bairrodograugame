@@ -9,6 +9,7 @@ import { marcarDonos } from './esconder';
 import { MATERIAL_CORES, MATERIAL_CORES_INSTANCIADO, Montagem } from './natureza';
 import { fracaoDaTextura } from './leveza';
 import { compartilhar, type Nivel } from './nivel';
+import { MaterialSolo } from './solo-material';
 import { chaveDe } from './soltos-dados';
 
 /** Guarda o que é igual em todas as quadras, criado só na primeira vez. */
@@ -118,9 +119,9 @@ export function criarPostes(quadra: Quadra, nivel: Nivel): Group {
  * Piso pintado em uma textura só: linhas e chão não são superfícies sobrepostas, então nada treme.
  * `desenhar` trabalha em metros, com a origem no centro. Fora do navegador (testes), fica só a cor.
  */
-function materialPiso(nome: string, cor: string, desenhar: (c: CanvasRenderingContext2D, sorteio: () => number) => void): MeshStandardMaterial {
+export function materialPiso(nome: string, cor: string, desenhar: (c: CanvasRenderingContext2D, sorteio: () => number) => void): MeshStandardMaterial {
   return materialPronto(nome, () => {
-    const material = new MeshStandardMaterial({ color: cor, roughness: 0.95 });
+    const material = new MaterialSolo('piso', { color: cor, roughness: 0.95 });
     if (typeof document === 'undefined') return material;
     const tela = document.createElement('canvas');
     const lado = PISO_TEXTURA * fracaoDaTextura();
@@ -140,7 +141,7 @@ function materialPiso(nome: string, cor: string, desenhar: (c: CanvasRenderingCo
 }
 
 /** Manchas e grãos espalhados por uma área. */
-function salpicar(
+export function salpicar(
   c: CanvasRenderingContext2D, sorteio: () => number, quantos: number, tamanho: number, cores: readonly string[],
   larg: number, prof: number,
 ): void {
@@ -256,7 +257,7 @@ function pintarPraca(c: CanvasRenderingContext2D, s: () => number): void {
   c.restore();
 }
 
-function criarPiso(material: MeshStandardMaterial, nivel: Nivel): Mesh {
+export function criarPiso(material: MeshStandardMaterial, nivel: Nivel): Mesh {
   const geometria = geometriaPronta('piso', () => new PlaneGeometry(LARGURA_LOTES, LARGURA_LOTES).rotateX(-Math.PI / 2));
   const piso = malha(geometria, material, 'piso', false);
   piso.position.y = CIDADE.calcada + PISO_FOLGA[nivel];

@@ -161,7 +161,7 @@ export const VOO_LEVE = {
 /** Onde ficam os objetos leves. */
 export const CALCADA_VIVA = {
   /** Tentativas por quadra, para cada tipo de quadra. Nem todas acham lugar livre. */
-  porQuadra: { casas: 13, predios: 9, praca: 7, campo: 8, favela: 0 },
+  porQuadra: { casas: 13, predios: 9, praca: 7, campo: 8, autoescola: 8, favela: 0 },
   /** Distância do centro da quadra até a fila do meio-fio e até a fila da parede (m). A calçada livre vai de 23 a 26. */
   meioFio: 25.45,
   parede: 23.4,

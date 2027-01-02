@@ -97,13 +97,14 @@ export interface Boletim {
   apreendido: string | null;
 }
 
-/** Conta a pagar na delegacia: cada crime, a fuga e a falta de CNH. */
+/** Conta a pagar na delegacia: cada crime, a fuga, a falta de CNH e as multas de radar que ele não pagou. */
 export function fazerBoletim(
-  crimes: readonly TipoCrime[], nivel: number, temCnh: boolean, dinheiro: number, apreendido: string | null,
+  crimes: readonly TipoCrime[], nivel: number, temCnh: boolean, dinheiro: number, apreendido: string | null, multas = 0,
 ): Boletim {
   const linhas = crimes.map((c) => ({ nome: CRIMES[c].nome as string, valor: CRIMES[c].multa as number }));
   linhas.push({ nome: `Fuga com ${nivel} ${nivel === 1 ? 'estrela' : 'estrelas'}`, valor: DELEGACIA.multaFuga * nivel * nivel });
   if (!temCnh) linhas.push({ nome: 'Dirigir sem CNH', valor: DELEGACIA.multaSemCnh });
+  if (multas) linhas.push({ nome: 'Multas de radar atrasadas', valor: multas });
   const total = linhas.reduce((s, l) => s + l.valor, 0);
   return { nivel, linhas, total, pago: Math.min(dinheiro, total), apreendido };
 }

@@ -1,5 +1,5 @@
 import { CIDADE as C } from '../config/cidade';
-import { POLICIA as P } from '../config/policia';
+import { CASSETETE as K, POLICIA as P } from '../config/policia';
 import { diferencaAngulo, limitar, misturar, misturarAngulo } from '../core/matematica';
 import { estercoDoGiro } from '../vehicles/direcao';
 import { naGradeDeRuas, prenderNoMundo } from '../world/fora-dados';
@@ -16,6 +16,10 @@ export interface AlvoPerseguido {
   angulo?: number;
   /** Está de carro: ocupa mais espaço. */
   carro?: boolean;
+  /** Anda colado ao lado dele, na mesma velocidade, em vez de parar antes: 1 = esquerda dele, -1 = direita. */
+  aoLado?: 1 | -1;
+  /** Está caído no chão: ninguém passa por cima. */
+  caido?: boolean;
 }
 
 const naGrade = (v: number): number => limitar(Math.round(v / C.passo), 0, C.quadras);
@@ -60,6 +64,12 @@ export class Perseguidor {
     this.v = velocidade;
   }
 
+  /** Fica onde está (o jogador se rendeu). */
+  parar(): void {
+    this.anterior = { ...this.atual };
+    this.v = this.rolagem = this.esterco = 0;
+  }
+
   get raio(): number {
     return this.ehMoto ? 0.5 : 0.95;
   }
@@ -74,10 +84,11 @@ export class Perseguidor {
     this.anterior = { ...p };
     this.refazer -= dt;
     const mira = this.mirar(alvo, nivel);
+    const colado = alvo.aoLado !== undefined && this.emparelhar(alvo, alvo.aoLado, dt, nivel, solidos);
     const direto = this.caminhoLivre(p, mira, solidos);
     const destino = direto ? mira : this.proximoPonto(p, mira);
     const distancia = Math.hypot(destino.x - p.x, destino.z - p.z);
-    const erro = diferencaAngulo(p.angulo, Math.atan2(destino.x - p.x, destino.z - p.z));
+    const erro = colado ? this.erroColado : diferencaAngulo(p.angulo, Math.atan2(destino.x - p.x, destino.z - p.z));
 
     const maxima = (this.ehMoto ? P.velMoto : P.velCarro)[nivel] ?? 0;
     // Para ao lado do jogador, sem atropelar; longe, vai no limite.
@@ -85,6 +96,7 @@ export class Perseguidor {
     let desejada = direto ? Math.min(maxima, alvo.v + Math.max(0, distancia - parar) * 0.9) : Math.min(maxima, 5 + distancia * 0.6);
     desejada = Math.min(desejada, Math.abs(erro) > 1 ? 4 : misturar(maxima, 7, Math.abs(erro)));
     if (direto && distancia < parar - 0.2) desejada = 0;
+    if (colado) desejada = this.velColado;
 
     // Travou em alguma coisa: dá ré por um instante, virando.
     if (this.re > 0) {
@@ -119,6 +131,17 @@ export class Perseguidor {
         p.z += ((dz / d) * (minimo - d)) / 2;
       }
     }
+    if (alvo.caido) {
+      const [dx, dz] = [p.x - alvo.x, p.z - alvo.z];
+      const d = Math.hypot(dx, dz) || 1;
+      const falta = P.folgaCaido - d;
+      if (falta > 0) {
+        p.x += (dx / d) * Math.min(falta, 5 * dt);
+        p.z += (dz / d) * Math.min(falta, 5 * dt);
+        // Indo para cima dele: freia forte.
+        if (Math.sin(p.angulo) * dx + Math.cos(p.angulo) * dz < 0) this.v = Math.max(0, this.v - 30 * dt);
+      }
+    }
     if (alvo.carro && alvo.v < P.naoEmpurra) this.encostar(alvo);
     prenderNoMundo(p);
 
@@ -133,6 +156,24 @@ export class Perseguidor {
     this.rodas += (this.v * dt) / 0.31;
     this.rolagem += (limitar((-giro * this.v) / 9.8, -0.55, 0.55) - this.rolagem) * Math.min(1, 7 * dt);
     this.esterco += (estercoDoGiro(-giro, this.v) - this.esterco) * Math.min(1, 7 * dt);
+  }
+
+  private erroColado = 0;
+  private velColado = 0;
+  /** Calcula para onde virar e a que velocidade andar para ficar do lado do jogador. False se não dá para chegar lá. */
+  private emparelhar(alvo: AlvoPerseguido, lado: 1 | -1, dt: number, nivel: number, solidos: Solidos): boolean {
+    const p = this.atual;
+    const rumo = alvo.angulo ?? p.angulo;
+    const [s, k] = [Math.sin(rumo), Math.cos(rumo)];
+    const vaga = { x: alvo.x + k * K.lado * lado, z: alvo.z - s * K.lado * lado };
+    const longe = Math.hypot(vaga.x - p.x, vaga.z - p.z);
+    if (longe > K.chega || solidos.empurrar({ ...vaga }, this.raio) || !solidos.linhaLivre(p.x, p.z, vaga.x, vaga.z, false)) return false;
+    // Mira um pouco à frente da vaga: assim ele chega paralelo, sem entrar na frente do jogador.
+    const frente = 2.5 + alvo.v * 0.45;
+    this.erroColado = diferencaAngulo(p.angulo, Math.atan2(vaga.x + s * frente - p.x, vaga.z + k * frente - p.z));
+    const falta = (vaga.x - p.x) * s + (vaga.z - p.z) * k;
+    this.velColado = limitar(alvo.v + falta * 1.1, 0, (P.velMoto[nivel] ?? 0) + dt);
+    return true;
   }
 
   /** Não entra no carro do jogador: cada carro vale dois círculos, na frente e atrás. */

@@ -65,7 +65,7 @@ export interface Missao {
   requer: number;
   premio: number;
   /** Prêmio extra, só na primeira vez. */
-  cnh?: true;
+  provaGratis?: true;
   moto?: string;
   etapas: readonly EtapaMissao[];
 }
@@ -94,12 +94,12 @@ export const MISSOES: readonly Missao[] = [
     ],
   },
   {
-    id: 'aula', nome: 'Aula de equilíbrio', quem: 'neide', requer: 0, premio: 300, cnh: true,
-    recado: ['Vi você passando de moto. Eu chorei, e não foi de emoção.', 'Venha fazer uma aula comigo. Se passar, a carteira sai de graça.'],
+    id: 'aula', nome: 'Aula de equilíbrio', quem: 'neide', requer: 0, premio: 300, provaGratis: true,
+    recado: ['Vi você passando de moto. Eu chorei, e não foi de emoção.', 'Venha fazer uma aula comigo. Se passar, a prova da CNH sai de graça.'],
     etapas: [
-      { tipo: 'falar', quem: 'neide', onde: AUTOESCOLA, texto: 'Encontre Tia Neide ao lado da delegacia', falas: ['A prova é simples: equilíbrio.', '> É para andar devagar entre os cones?', 'Eu vendi os cones. Me mostra um grau de 2 segundos e meio.', 'Acelere, puxe o grau e solte quando o ponteiro chegar no verde.'] },
+      { tipo: 'falar', quem: 'neide', onde: AUTOESCOLA, texto: 'Encontre Tia Neide em frente à autoescola', falas: ['A aula é simples: equilíbrio.', '> É para andar devagar entre os cones?', 'Cone é só na prova. Aqui você me mostra um grau de 2 segundos e meio.', 'Acelere, puxe o grau e solte quando o ponteiro chegar no verde.'] },
       { tipo: 'contar', o: 'grauTempo', meta: 2.5, texto: 'Segure um grau de 2,5 s e pouse sem cair' },
-      { tipo: 'falar', quem: 'neide', onde: AUTOESCOLA, texto: 'Volte para falar com Tia Neide', falas: ['Aprovado! Fechei os olhos na metade, mas ouvi que deu certo.', 'Sua CNH está aqui. A foto ficou horrível, como manda a lei.'] },
+      { tipo: 'falar', quem: 'neide', onde: AUTOESCOLA, texto: 'Volte para falar com Tia Neide', falas: ['Aprovado! Fechei os olhos na metade, mas ouvi que deu certo.', 'A taxa da prova é por minha conta: o balcão é ali em frente. E lá dentro, nada de grau!'] },
     ],
   },
   {

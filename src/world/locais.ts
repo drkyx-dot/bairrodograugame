@@ -48,9 +48,12 @@ const RECORTES = {
   relogio: [896, 1536, 128, 128],
   tropa: [0, 1792, 704, 256],
   ranking: [704, 1792, 320, 256],
+  letreiroAutoescola: [0, 2048, 1024, 128],
+  placas: [0, 2176, 512, 256],
+  prova: [512, 2176, 512, 256],
 } as const;
 /** Altura do desenho dos cartazes, em pixels (a largura é 1024). */
-const ALTURA_ATLAS = 2048;
+const ALTURA_ATLAS = 2432;
 type Recorte = keyof typeof RECORTES;
 
 function circulo(c: CanvasRenderingContext2D, x: number, y: number, raio: number, cor: string): void {
@@ -109,8 +112,41 @@ function desenharAtlas(c: CanvasRenderingContext2D): void {
   });
   em('cnh', '#1f8a4c', (l) => {
     texto('TIRE SUA CNH', l / 2, 62, 58, '#fff8ec', l - 30);
-    texto('AQUI NO BALCÃO', l / 2, 122, 42, '#ffe08a', l - 30);
+    texto('NA AUTOESCOLA', l / 2, 122, 42, '#ffe08a', l - 30);
     texto('sem ela, multa de R$ 800', l / 2, 196, 27, '#fff8ec', l - 30, 'Rubik');
+  });
+  em('letreiroAutoescola', '#f2b705', (l, a) => {
+    for (let x = -a; x < l + a; x += 64) {
+      linha('#22262a', 20, x, a + 4, x + 22, a - 22);
+      linha('#22262a', 20, x, 22, x + 22, -4);
+    }
+    texto('AUTOESCOLA PRIMEIRA MARCHA', l / 2, a / 2 + 3, 66, '#22262a', l - 50);
+  });
+  em('placas', '#f4f4f0', (l) => {
+    texto('PLACAS DO BAIRRO', l / 2, 34, 34, '#22262a', l - 20);
+    const placa = (x: number, cor: string, legenda: string, miolo: () => void): void => {
+      circulo(c, x, 124, 54, cor);
+      circulo(c, x, 124, 42, '#fff');
+      miolo();
+      texto(legenda, x, 212, 21, '#22262a', 160, 'Rubik');
+    };
+    placa(90, '#d4241c', 'limite de verdade', () => texto('60', 90, 128, 44, '#22262a', 70));
+    placa(256, '#d4241c', 'proibido moleza', () => {
+      linha('#22262a', 9, 234, 142, 278, 142);
+      linha('#d4241c', 10, 226, 94, 286, 154);
+    });
+    placa(422, '#1769d2', 'capivara na pista', () => {
+      c.fillStyle = '#7a4630';
+      c.fillRect(398, 112, 44, 24);
+      c.fillRect(434, 102, 16, 18);
+      for (const x of [402, 412, 428, 436]) c.fillRect(x, 134, 5, 12);
+    });
+  });
+  em('prova', '#12305c', (l) => {
+    texto('PROVA PRÁTICA', l / 2, 42, 46, '#ffd34d', l - 24);
+    ['1. Ziguezague nos cones', '2. Corredor estreito', '3. Volta na rotatória', '4. Pare na vaga'].forEach((t, i) =>
+      texto(t, l / 2, 90 + i * 32, 26, '#fff8ec', l - 30, 'Rubik'));
+    texto('Grau reprova na hora!', l / 2, 226, 32, '#ff9d86', l - 24);
   });
   em('procura', '#efe3c4', (l) => {
     texto('PROCURA-SE', l / 2, 36, 38, '#7a2a1c', l - 20);
@@ -955,6 +991,80 @@ function montarDelegacia(o: Obra): void {
   for (let i = 0; i < 9; i++) o.caixa(m, i % 2 ? '#1b2f66' : '#f4f4f0', 0.02, 0.2, 0.26, -DX + 0.03, 3.2, -3.4 + i * 0.5);
 }
 
+/** Autoescola: balcão da matrícula, sala de espera e carteiras de aula. */
+function montarAutoescola(o: Obra): void {
+  const s = criarSorteio(29);
+  const m = o.dentro;
+  const y0 = V.piso;
+  const f = L.prof / 2;
+  const { entrada } = L.autoescola;
+  const aba = (L.larg - entrada) / 2;
+  casca(o, { fora: '#f3ead6', dentro: '#f1ead9', barra: '#c2590c', piso: '#c7b493', teto: '#f4f1e8' }, entrada, V.vaoAutoescola);
+  o.caixa(o.fora, '#22262a', L.larg + 0.02, 0.3, 0.05, 0, L.alt - 0.05, f + 0.03);
+  o.caixa(o.fora, '#22262a', 8.8, 1.18, 0.12, 0, 4.2, f + 0.2);
+  o.cartaz('letreiroAutoescola', 8.5, 0, 4.2, f + 0.27);
+  for (const lado of [-1, 1]) {
+    for (const x of [-2, 2]) {
+      const cx = (lado * (entrada + aba)) / 2 + x;
+      o.caixa(o.fora, '#35606e', 2.6, 1.5, 0.04, cx, 2, f + 0.015);
+      for (const d of [-1.33, 0, 1.33]) o.caixa(o.fora, '#f7f3e8', 0.07, 1.6, 0.08, cx + d, 2, f + 0.05);
+      for (const y of [1.22, 2.78]) o.caixa(o.fora, '#f7f3e8', 2.74, 0.08, 0.1, cx, y, f + 0.05);
+    }
+    // Cones gigantes de gesso guardam a porta.
+    o.fora.por(new CylinderGeometry(0.06, 0.34, 1.25, 16), '#f26a1b', lado * (entrada / 2 + 0.5), 0.68, f + 0.07)
+      .por(new CylinderGeometry(0.155, 0.235, 0.3, 16), '#fff8ec', lado * (entrada / 2 + 0.5), 0.8, f + 0.07);
+    o.caixa(o.fora, '#22262a', 0.8, 0.07, 0.8, lado * (entrada / 2 + 0.5), 0.035, f + 0.07);
+  }
+  for (const x of [-7.4, -2.6, 2.6, 7.4]) for (const z of [-2.2, 1.8]) {
+    o.caixa(m, '#f2f4f4', 1.6, 0.05, 0.3, x, 4.12, z);
+    o.luz(new CylinderGeometry(0.03, 0.03, 1.5, 8).rotateZ(PI / 2), x, 4.07, z);
+  }
+  const b = MOVEIS.autoescola[0]!;
+  o.caixa(m, '#c2590c', b.larg - 0.06, b.alt - 0.06, b.prof - 0.06, b.x, (b.alt - 0.06) / 2, b.z);
+  for (let i = 0; i < 11; i++) o.caixa(m, i % 2 ? '#22262a' : '#ffd34d', 0.4, 0.14, 0.02, -2 + i * 0.4, 0.86, b.z + b.prof / 2 - 0.02);
+  o.caixa(m, '#e8d2a6', b.larg, 0.06, b.prof, b.x, b.alt - 0.03, b.z);
+  telefone(o, '#c92f2a', -1.7, b.alt, b.z, 0.2);
+  for (let i = 0; i < 9; i++) o.caixa(m, i % 2 ? '#fffaf0' : '#cfe3ee', 0.24, 0.022, 0.31, 1.3, b.alt + 0.012 + i * 0.022, b.z, (s() - 0.5) * 0.3);
+  for (const [x, a] of [[0.3, 0.26], [0.6, 0.2], [0.85, 0.15]] as const) {
+    m.por(new CylinderGeometry(0.015, a * 0.28, a, 10), '#f26a1b', x, b.alt + a / 2, b.z);
+  }
+  // Sala de aula à esquerda: carteiras viradas para o quadro.
+  for (const x of [-8.6, -6.4]) for (const z of [-2.4, -0.7, 1]) {
+    o.caixa(m, '#e8d2a6', 0.7, 0.04, 0.5, x, 0.74, z);
+    for (const d of [-0.3, 0.3]) o.caixa(m, '#5d6b70', 0.04, 0.72, 0.44, x + d, 0.38, z);
+    cadeiraPlastica(o, '#2a7fe0', x, z + 0.62, PI);
+  }
+  // Moto de treino, parafusada no estrado, à direita.
+  o.caixa(m, '#8a5a35', 2.6, 0.16, 1.5, 7.4, y0 + 0.08, -1.6);
+  for (const dx of [-0.66, 0.66]) m.por(new TorusGeometry(0.28, 0.07, 8, 20), '#1b1d1f', 7.4 + dx, 0.55, -1.6).por(new CylinderGeometry(0.06, 0.06, 0.16, 8).rotateX(PI / 2), '#b4bcc0', 7.4 + dx, 0.55, -1.6);
+  m.cano('#5a6167', [6.74, 0.55, -1.6], [7.3, 0.6, -1.6], 0.05).cano('#b4bcc0', [8.06, 0.55, -1.6], [7.84, 1.12, -1.6], 0.035).cano('#24282c', [7.82, 1.14, -1.95], [7.82, 1.14, -1.25], 0.022);
+  m.por(new SphereGeometry(0.24, 14, 10).scale(1.15, 0.7, 0.75), '#c92f2a', 7.56, 0.98, -1.6);
+  o.caixa(m, '#24282c', 0.72, 0.1, 0.26, 7.02, 0.94, -1.6);
+  o.caixa(m, '#5a6167', 0.4, 0.34, 0.24, 7.4, 0.62, -1.6);
+  // Guarda-corpo das carteiras e cordão em volta da moto: marcam o que é sólido.
+  for (const q of MOVEIS.autoescola.slice(1)) {
+    const [cor, lx, lz] = [q.larg > 2 ? '#c92f2a' : '#8a5a35', q.larg / 2, q.prof / 2];
+    for (const a of [-1, 1]) for (const c of [-1, 1]) o.caixa(m, cor, 0.05, q.alt, 0.05, q.x + a * (lx - 0.025), q.alt / 2, q.z + c * (lz - 0.025));
+    for (const a of [-1, 1]) o.caixa(m, cor, 0.04, 0.05, q.prof - 0.1, q.x + a * (lx - 0.025), q.alt - 0.06, q.z);
+    if (q.larg > 2) for (const c of [-1, 1]) o.caixa(m, cor, q.larg - 0.1, 0.05, 0.04, q.x, q.alt - 0.06, q.z + c * (lz - 0.025));
+  }
+  // Bancos de espera e capacetes de empréstimo.
+  for (const x of [5.2, 6.8, 8.4]) {
+    o.caixa(m, '#22262a', 1.3, 0.06, 0.46, x, 0.46, DZ - 0.45);
+    o.caixa(m, '#c2590c', 1.3, 0.46, 0.05, x, 0.78, DZ - 0.19);
+    o.caixa(m, '#5d6b70', 1.1, 0.42, 0.06, x, 0.22, DZ - 0.45);
+  }
+  o.caixa(m, '#8a5a35', 3.2, 0.05, 0.36, 7.4, 1.75, -DZ + 0.2);
+  ['#f2b705', '#1769d2', '#e5322d', '#f4f4f0', '#17a7a0'].forEach((cor, i) =>
+    m.por(new SphereGeometry(0.16, 14, 10).scale(0.95, 1, 1.1), cor, 6.2 + i * 0.6, 1.92, -DZ + 0.22));
+  const fundo = -DZ + 0.02;
+  o.cartaz('cnh', 2.5, 0, 2.6, fundo);
+  o.cartaz('prova', 2.9, -3.6, 2.5, fundo);
+  o.cartaz('placas', 2.9, -7.5, 2.4, fundo);
+  o.cartaz('capacete', 2, 3.4, 2.6, fundo);
+  o.cartaz('poster', 0.95, 4.95, 2.5, fundo);
+}
+
 // ---------- Versões prontas, reaproveitadas ----------
 
 interface Pronto {
@@ -968,13 +1078,13 @@ const prontos = new Map<string, readonly Pronto[]>();
 function montarPerto(tipo: TipoLocal): Pronto[] {
   const o = new Obra();
   ({
-    qg: montarQg, desmanche: montarDesmanche, oficina: montarOficina, delegacia: montarDelegacia,
+    qg: montarQg, desmanche: montarDesmanche, oficina: montarOficina, delegacia: montarDelegacia, autoescola: montarAutoescola,
     casa: (obra: Obra) => montarCasa(obra, L.casa.entrada),
   })[tipo](o);
   const dentro = o.dentro.montar();
   const chao = o.chao.montar();
   for (const g of [dentro, chao]) {
-    pintarLuz(g, o.lampadas, { qg: V.corLampadaQg, desmanche: V.corLampadaDesmanche, oficina: V.corLampadaOficina, delegacia: V.corLampadaDelegacia, casa: V.corLampadaCasa }[tipo]);
+    pintarLuz(g, o.lampadas, { qg: V.corLampadaQg, desmanche: V.corLampadaDesmanche, oficina: V.corLampadaOficina, delegacia: V.corLampadaDelegacia, autoescola: V.corLampadaAutoescola, casa: V.corLampadaCasa }[tipo]);
   }
   const juntar = (lista: BufferGeometry[]): BufferGeometry => mergeGeometries(lista.map((g) => (g.index ? g.toNonIndexed() : g)));
   const m = pegarMateriais();
@@ -999,10 +1109,10 @@ function montarLonge(tipo: TipoLocal): Pronto[] {
   }
   const qg = tipo === 'qg';
   const alto = L.alt + 0.25;
-  const vao = { qg: V.vaoQg, desmanche: V.vaoDesmanche, oficina: V.vaoOficina, delegacia: V.vaoDelegacia }[tipo];
+  const vao = { qg: V.vaoQg, desmanche: V.vaoDesmanche, oficina: V.vaoOficina, delegacia: V.vaoDelegacia, autoescola: V.vaoAutoescola }[tipo];
   const cor = {
     qg: ['#d9c7a0', '#b08a5c', '#8a5a3c'], desmanche: ['#b5593f', '#8a6455', '#6b6f70'], oficina: ['#e9e4d6', '#8fa0a5', '#1f4f8f'],
-    delegacia: ['#eef0ee', '#8b98a2', '#1b2f66'],
+    delegacia: ['#eef0ee', '#8b98a2', '#1b2f66'], autoescola: ['#f3ead6', '#a3947a', '#c2590c'],
   }[tipo] as [string, string, string];
   const { entrada } = L[tipo];
   m.por(new BoxGeometry(L.larg, alto, L.prof), cor[0], 0, alto / 2, 0);
@@ -1020,6 +1130,10 @@ function montarLonge(tipo: TipoLocal): Pronto[] {
     m.por(new BoxGeometry(L.larg + 0.02, 0.32, 0.05), '#1b2f66', 0, L.alt - 0.05, L.prof / 2 + 0.03);
     m.por(new BoxGeometry(8.4, 1.1, 0.1), '#b9c2d6', 0, 4.2, L.prof / 2 + 0.2);
     for (const x of [-7.6, -3.6, 3.6, 7.6]) m.por(new BoxGeometry(1.7, 1.4, 0.05), '#2b4a5a', x, 2.1, L.prof / 2 + 0.03);
+  } else if (tipo === 'autoescola') {
+    m.por(new BoxGeometry(L.larg + 0.02, 0.3, 0.05), '#22262a', 0, L.alt - 0.05, L.prof / 2 + 0.03);
+    m.por(new BoxGeometry(8.8, 1.18, 0.1), '#d9a80c', 0, 4.2, L.prof / 2 + 0.2);
+    for (const x of [-8.85, -4.85, 4.85, 8.85]) m.por(new BoxGeometry(2.6, 1.5, 0.05), '#35606e', x, 2, L.prof / 2 + 0.03);
   } else if (tipo === 'oficina') {
     m.por(new BoxGeometry(L.larg + 0.02, 0.5, 0.06), '#1f4f8f', 0, L.alt - 0.1, L.prof / 2 + 0.04);
     m.por(new BoxGeometry(7.4, 1.05, 0.1), '#24477a', 0, 4.35, L.prof / 2 + 0.2);
@@ -1047,7 +1161,7 @@ function pegarPecas(tipo: TipoLocal, nivel: Nivel): readonly Pronto[] {
 
 /** Monta um dos locais que ainda não foram montados. Chame quando houver folga. Devolve false se não falta nenhum. */
 export function prepararLocais(): boolean {
-  const falta = (['casa', 'qg', 'oficina', 'desmanche', 'delegacia'] as const).find((tipo) => !prontos.has(`${tipo}-perto`));
+  const falta = (['casa', 'qg', 'oficina', 'desmanche', 'delegacia', 'autoescola'] as const).find((tipo) => !prontos.has(`${tipo}-perto`));
   if (falta) pegarPecas(falta, 'perto');
   return falta !== undefined;
 }

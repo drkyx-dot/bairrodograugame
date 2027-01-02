@@ -1,5 +1,6 @@
 import { PRACA_MOVEIS as PM } from '../config/natureza';
 import { CASA, LOCAIS, medidasDoLocal } from '../config/locais';
+import { PROVA } from '../config/prova';
 import { CAMPOS, CIDADE as C, CORES_CIDADE as CORES, PRACAS, PREDIOS } from '../config/cidade';
 import { CORES_FORA } from '../config/mundo';
 import { alturaFora, criarFora, murosDoBairro, naGradeDeRuas, type Fora, type Predio } from './fora-dados';
@@ -13,7 +14,7 @@ import { naSerra } from './relevo';
  */
 export const LADO = C.quadras * C.passo;
 
-export type TipoQuadra = 'casas' | 'campo' | 'praca' | 'predios' | 'favela';
+export type TipoQuadra = 'casas' | 'campo' | 'praca' | 'predios' | 'favela' | 'autoescola';
 export type Especie = 'comum' | 'ipe-amarelo' | 'ipe-rosa' | 'palmeira';
 
 export interface Casa {
@@ -63,7 +64,7 @@ export interface Caixa {
   prof: number;
 }
 
-export type TipoLocal = 'qg' | 'desmanche' | 'oficina' | 'delegacia' | 'casa';
+export type TipoLocal = 'qg' | 'desmanche' | 'oficina' | 'delegacia' | 'autoescola' | 'casa';
 
 /** Construção especial: um salão aberto na frente. A frente é o +Z local, girado por `giro`. */
 export interface Local {
@@ -91,6 +92,12 @@ export const MOVEIS: Readonly<Record<TipoLocal, readonly Caixa[]>> = {
   oficina: [{ x: 0, y: 0, z: -4.4, larg: 6, alt: 1, prof: 0.8 }],
   // Balcão de atendimento e a cela.
   delegacia: [{ x: 0, y: 0, z: -2.7, larg: 4.4, alt: 1.05, prof: 0.7 }, { x: 8.2, y: 0, z: -3.2, larg: 5, alt: 2.6, prof: 3.3 }],
+  // Balcão da matrícula, duas fileiras de carteiras e a moto de treino.
+  autoescola: [
+    { x: 0, y: 0, z: -2.7, larg: 4.4, alt: 1.05, prof: 0.7 },
+    { x: -8.6, y: 0, z: -0.4, larg: 0.8, alt: 0.95, prof: 4.6 }, { x: -6.4, y: 0, z: -0.4, larg: 0.8, alt: 0.95, prof: 4.6 },
+    { x: 7.4, y: 0, z: -1.6, larg: 2.6, alt: 1.2, prof: 1.5 },
+  ],
   casa: [
     { x: -4.1, y: 0, z: -1.85, larg: 2.1, alt: 0.55, prof: 1.5 }, // cama
     { x: 2.2, y: 0, z: -4.58, larg: 2.2, alt: 2.2, prof: 0.6 }, // guarda-roupa
@@ -102,7 +109,7 @@ export const MOVEIS: Readonly<Record<TipoLocal, readonly Caixa[]>> = {
     { x: -3.7, y: 0, z: 1.105, larg: 2, alt: 0.86, prof: 0.26 }, // encosto do sofá
   ],
 };
-const PONTOS: Readonly<Record<TipoLocal, readonly [number, number]>> = { qg: [0, -1.5], desmanche: [0, 0.4], oficina: [0, 0.2], delegacia: [0, -1.4], casa: [0, 2.6] };
+const PONTOS: Readonly<Record<TipoLocal, readonly [number, number]>> = { qg: [0, -1.5], desmanche: [0, 0.4], oficina: [0, 0.2], delegacia: [0, -1.4], autoescola: [0, -1.4], casa: [0, 2.6] };
 
 /** Leva um ponto do espaço de um local para o mundo. */
 export const doLocal = (l: { x: number; z: number; giro: number }, x: number, z: number): { x: number; z: number } => ({
@@ -163,6 +170,23 @@ export const INICIO_CIDADE = {
   angulo: MINHA_CASA.giro + Math.atan2(-CASA.inicio.x, LOCAIS.prof / 2 - CASA.inicio.z),
 };
 export const INICIO_MOTO_CIDADE = { ...doLocal(MINHA_CASA, CASA.moto.x, CASA.moto.z), y: C.calcada, angulo: MINHA_CASA.giro };
+
+/** Muro em volta do pátio da prova, a partir do centro da quadra. O prédio fecha o meio do lado leste. */
+export const MUROS_DO_PATIO: readonly { x: number; z: number; larg: number; prof: number }[] = (() => {
+  const { patio: p, portao, x1, grossura: g } = { ...PROVA, x1: 11.95, grossura: 0.2 };
+  const predio = LOCAIS.larg / 2;
+  const entre = (a: number, b: number, z: number): { x: number; z: number; larg: number; prof: number } => ({ x: (a + b) / 2, z, larg: b - a, prof: g });
+  return [
+    { x: -p + g / 2, z: 0, larg: g, prof: p * 2 }, entre(-p, x1, p - g / 2),
+    entre(-p, portao.x - portao.meio, -p + g / 2), entre(portao.x + portao.meio, x1, -p + g / 2),
+    ...[-1, 1].map((s) => ({ x: x1, z: (s * (p + predio)) / 2, larg: g, prof: p - predio })),
+  ];
+})();
+/** Rua em frente ao portão do pátio e à porta do prédio: ninguém estaciona ali. */
+export const ENTRADAS_AUTOESCOLA = (() => {
+  const [x, z] = [(PROVA.quadra[0] + 0.5) * C.passo, (PROVA.quadra[1] + 0.5) * C.passo];
+  return [{ x: x + PROVA.portao.x, z: z - C.passo / 2 + C.meiaRua }, { x: x + C.passo / 2 - C.meiaRua, z }];
+})();
 
 /** Meio da mão certa na rua mais próxima, virado para o sentido mais parecido com o atual. */
 export function ruaMaisProxima(p: { x: number; z: number; angulo: number }): { x: number; y: number; z: number; angulo: number } {
@@ -246,7 +270,7 @@ function criarQuadra(i: number, j: number): Quadra {
   const sorteio = criarSorteio(C.semente * 1000 + i * 31 + j * 577);
   const x = (i + 0.5) * C.passo;
   const z = (j + 0.5) * C.passo;
-  const tipo: TipoQuadra = contem(CAMPOS, i, j) ? 'campo' : contem(PRACAS, i, j) ? 'praca' : contem(PREDIOS, i, j) ? 'predios' : 'casas';
+  const tipo: TipoQuadra = contem([PROVA.quadra], i, j) ? 'autoescola' : contem(CAMPOS, i, j) ? 'campo' : contem(PRACAS, i, j) ? 'praca' : contem(PREDIOS, i, j) ? 'predios' : 'casas';
   const casas: Casa[] = [];
   const arvores: Arvore[] = [];
   const postes: Poste[] = [];
@@ -261,7 +285,7 @@ function criarQuadra(i: number, j: number): Quadra {
   const ipe = (): Especie => (sorteio() < 0.65 ? 'ipe-amarelo' : 'ipe-rosa');
 
   const locais: Local[] = [];
-  for (const t of ['qg', 'desmanche', 'oficina', 'delegacia', 'casa'] as const) {
+  for (const t of ['qg', 'desmanche', 'oficina', 'delegacia', 'autoescola', 'casa'] as const) {
     const [a, b] = LOCAIS[t].quadra;
     if (a !== i || b !== j) continue;
     const novo = criarLocal(t, x, z);
@@ -341,6 +365,11 @@ function criarQuadra(i: number, j: number): Quadra {
         });
       }
     }
+  }
+
+  if (tipo === 'autoescola') {
+    for (const m of MUROS_DO_PATIO) colisores.push({ x: x + m.x, y: C.calcada, z: z + m.z, larg: m.larg, alt: PROVA.muro, prof: m.prof });
+    for (const s of [-1, 1]) plantar(x + 17.5, z + s * 17, s > 0 ? 'ipe-amarelo' : 'comum');
   }
 
   if (tipo === 'praca') {

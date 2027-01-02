@@ -4,7 +4,7 @@ import {
 } from 'three';
 import { donosDe, marcarPedacos, type PedacoDeMalha } from './esconder';
 import { novoFosco } from './fachada-material';
-import { MATERIAL_CORES_INSTANCIADO, MATERIAL_FOLHAS } from './natureza';
+import { MATERIAL_CORES_INSTANCIADO, MATERIAL_FOLHAS_LONGE } from './natureza';
 import { compartilhar } from './nivel';
 
 interface Pedaco {
@@ -23,7 +23,7 @@ const ehFosco = (m: MeshStandardMaterial): boolean =>
 
 /** Malhas instanciadas que vale a pena copiar. Árvores de perto (as que fazem sombra) têm faces demais. */
 const daParaCopiar = (malha: InstancedMesh): boolean =>
-  malha.material === MATERIAL_CORES_INSTANCIADO || (malha.material === MATERIAL_FOLHAS && !malha.castShadow);
+  malha.material === MATERIAL_CORES_INSTANCIADO || malha.material === MATERIAL_FOLHAS_LONGE;
 
 const v = new Vector3();
 const giro = new Matrix3();

@@ -93,7 +93,6 @@ export const ALTURA_BARREIRA = 45;
 /** Cores do cenário novo. */
 export const CORES_FORA = {
   areia: '#ecd49b',
-  areiaMolhada: '#c9a96f',
   concreto: '#b5ab9b',
   arrimo: '#a39582',
   grama: '#76a653',

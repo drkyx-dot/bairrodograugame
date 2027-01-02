@@ -28,6 +28,8 @@ export const POLICIA = {
   /** Bloqueios de rua ao mesmo tempo. */
   bloqueios: [0, 0, 0, 1, 1, 2, 3],
   freada: 14,
+  /** Distância que a polícia guarda de quem está caído no chão (m). */
+  folgaCaido: 2.2,
   giro: 2.4,
   /** Reforços aparecem fora da vista, entre estas distâncias. */
   reforcoMin: 70,
@@ -42,6 +44,50 @@ export const POLICIA = {
   prenderTempo: 2.2,
   /** Depois de preso ou de despistar, a polícia não implica com nada por este tempo. */
   tregua: 6,
+} as const;
+
+/** Policial de moto com cassetete: emparelha, ergue o braço (dá tempo de fugir) e bate. Quem leva, cai. */
+export const CASSETETE = {
+  /** Tempo mínimo entre duas tentativas do mesmo policial, por estrela. */
+  espera: [Infinity, 9, 8, 7, 6, 5, 4.5],
+  /** Depois que alguém acertou, todos esperam isto: dá tempo de levantar e correr. */
+  descanso: 12,
+  /** Começa a emparelhar a esta distância, e fica a esta distância do lado (m). */
+  chega: 18,
+  lado: 1.35,
+  /** Ergue o braço se estiver a menos disto do lado e ao longo; acerta se, no fim, ainda estiver a menos de `acerta`. */
+  ergue: 2.1,
+  acerta: 2.35,
+  /** Diferença de velocidade máxima para erguer o braço (m/s). */
+  diferenca: 7,
+  /** Braço erguido (o aviso) e o golpe (s). */
+  aviso: 0.55,
+  golpe: 0.42,
+  /** Da descida do braço até acertar (s). */
+  impacto: 0.08,
+  /** Parado, ele só é preso, sem bater (m/s). */
+  velMinima: 1.5,
+  /** Empurrão em quem leva (m/s) e força da batida na moto, que risca de um lado. */
+  empurra: 2.6,
+  sobe: 1.9,
+  forca: 5,
+} as const;
+
+/** A prisão em câmera lenta: ele se ajoelha com as mãos na cabeça. */
+export const RENDICAO = {
+  /** Duração para quem joga (s) e velocidade do tempo (1 = normal). */
+  duracao: 5.2,
+  lentidao: 0.26,
+  /** Parte da cena em que ele ainda está se ajoelhando (fração). */
+  ajoelha: 0.72,
+  /** O policial chega andando: de onde e até onde (m), e a que velocidade (m/s). */
+  policialDe: 3.4,
+  policialAte: 1.5,
+  policialAnda: 1.7,
+  /** Câmera: distância no começo e no fim (m), altura, para onde olha e quanto gira (rad). */
+  camera: { de: 3.3, ate: 2, altura: 0.8, mira: 0.95, giro: 0.75,
+    /** Parte da cena em que a frase aparece (0 a 1). */
+    frase: 0.3 },
 } as const;
 
 /** Gravidade: com quantas estrelas cada crime começa. Se já há perseguição, soma pelo menos uma. */
@@ -62,7 +108,6 @@ export const DELEGACIA = {
   multaSemCnh: 800,
   /** Multa pela fuga: este valor vezes o quadrado das estrelas. */
   multaFuga: 60,
-  precoCnh: 1500,
 } as const;
 
 export const BLOQUEIO = {

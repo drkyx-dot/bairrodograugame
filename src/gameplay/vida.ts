@@ -5,7 +5,7 @@ import { CARROS, TIPO_VIATURA, type FichaCarro } from '../config/carros';
 import { ATROPELADO, DANO_CARRO, PECAS_CARRO } from '../config/dano';
 import { CIDADE as C } from '../config/cidade';
 import { LOCAIS } from '../config/locais';
-import { ATROPELO, BLOQUEIO, PATRULHA, POLICIA as P, type TipoCrime } from '../config/policia';
+import { ATROPELO, BLOQUEIO, CASSETETE, PATRULHA, POLICIA as P, RENDICAO, type TipoCrime } from '../config/policia';
 import type { NivelQualidade } from '../config/qualidade';
 import { CARRO as K, ESTACIONADOS, QUANTIDADE } from '../config/vida';
 import type { Audio } from '../core/audio';
@@ -16,9 +16,10 @@ import type { Pose } from '../player/personagem';
 import { Carro, CARRO_SOLTO } from '../vehicles/carro';
 import { DesenhoCarros } from '../vehicles/desenho-carros';
 import { DesenhoMotos } from '../vehicles/desenho-motos';
-import { criarSorteio, doLocal, INICIO_MOTO_CIDADE, LADO, sortearItem, type Planta } from '../world/cidade-dados';
+import { criarSorteio, doLocal, ENTRADAS_AUTOESCOLA, INICIO_MOTO_CIDADE, LADO, sortearItem, type Planta } from '../world/cidade-dados';
 import { alturaFora, naGradeDeRuas } from '../world/fora-dados';
 import { projetarNaMalha } from '../world/malha';
+import { criarFachosDeFarol } from '../world/brilhos';
 import { FaroisNoChao } from '../world/luzes';
 import { SombrasNoChao } from '../world/sombra-chao';
 import { Solidos } from '../world/solidos';
@@ -30,6 +31,7 @@ import { MOTOS } from '../config/economia';
 import { formaDaRua } from '../config/motos';
 import { bater, carroInteiro, estrago, marcar, type DanoCarro } from './dano';
 import { Bloqueio, lugarDoBloqueio, ReservaDePoliciais } from './bloqueio';
+import { Cassetete } from './cassetete';
 import { Motoqueiro, type MotoSolta } from './motoqueiro';
 import { enxerga, Procurado, type EventoPolicia } from './procurado';
 
@@ -44,6 +46,8 @@ export interface Jogador {
   semCapacete: boolean;
   /** O carro que está dirigindo. */
   ficha?: FichaCarro;
+  /** No chão ou se levantando: ninguém bate nele. */
+  caido?: boolean;
 }
 
 /** Um veículo que o jogador pode pegar. */
@@ -65,6 +69,8 @@ interface EmPerseguicao {
   corpo: RAPIER.RigidBody;
   /** Tempo tentando voltar ao trânsito depois que a perseguição acabou. */
   sobrando: number;
+  /** Só os de moto. */
+  cassetete: Cassetete | null;
 }
 
 /** Frações repetidas em ordem: de cada 10 unidades, quais interceptam. */
@@ -149,6 +155,12 @@ export class Vida {
   aoDerrubar: (forca: number) => void = () => undefined;
   /** Chamado quando uma peça de um carro se solta. */
   aoSoltarPeca: (p: PecaDoCarro) => void = () => undefined;
+  /** Um policial acertou o jogador com o cassetete: para que lado ele é empurrado. */
+  aoErguerCassetete: () => void = () => undefined;
+  aoBaterComCassetete: (dir: { x: number; z: number }) => void = () => undefined;
+  /** O jogador se rendeu: a polícia espera parada, e um policial chega andando. */
+  private rendido: { modelo: ModeloPersonagem; x: number; z: number; angulo: number; falta: number; v: number; t: number } | null = null;
+  private avisouCassetete = false;
   /** Dano dos carros que não são do jogador: trânsito, vagas, viaturas. Some junto com eles. */
   private readonly danos = new WeakMap<object, DanoCarro>();
   private proximoBloqueio = 0;
@@ -157,7 +169,7 @@ export class Vida {
   private readonly corpos = new Map<Unidade, RAPIER.RigidBody[]>();
   private readonly desenhoCarros = new DesenhoCarros(QUANTIDADE.alta.carros + ESTACIONADOS.quantidade + 34);
   private readonly desenhoMotos = new DesenhoMotos(QUANTIDADE.alta.motos + 24);
-  private readonly farois = new FaroisNoChao(70);
+  private readonly farois = new FaroisNoChao(70, criarFachosDeFarol(70));
   private readonly sombras = new SombrasNoChao(140);
   private readonly posesCarros: PoseCarro[] = [];
   private readonly posesMotos: PoseMotoNpc[] = [];
@@ -196,6 +208,10 @@ export class Vida {
     for (const c of this.largados) c.passo(CARRO_SOLTO, dt);
     this.passoVitimas(j, dt);
     this.passoMotoqueiros(j, dt);
+    if (this.rendido) {
+      this.passoRendicao(j, dt);
+      return null;
+    }
     this.passoPolicia(j, dt);
     this.passoBloqueios(j, dt);
     return this.reagirPolicia(j, dt);
@@ -367,6 +383,14 @@ export class Vida {
     return null;
   }
 
+  /** Carro apreendido: some da rua. */
+  recolherCarro(c: Carro): void {
+    const k = this.largados.indexOf(c);
+    if (k < 0) return;
+    this.largados.splice(k, 1);
+    c.remover();
+  }
+
   largarCarro(c: Carro): void {
     this.largados.push(c);
   }
@@ -463,6 +487,7 @@ export class Vida {
           m.camisa = u.camisa;
           m.piloto = u.classe === 'patrulha' ? 'policial' : 'civil';
           m.sirene = false;
+          m.golpe = null;
         }
         continue;
       }
@@ -488,11 +513,11 @@ export class Vida {
     }
     for (const e of this.perseguidores) {
       const { p, classe } = e;
-      const sirene = this.procurado.nivel > 0;
+      const sirene = this.procurado.nivel > 0 || this.rendido !== null;
       if (classe === 'patrulha') {
         const m = moto();
         Object.assign(m, p.pose(alfa));
-        Object.assign(m, { rolagem: p.rolagem, rodas: p.rodas, cor: '#f1f1ec', piloto: 'policial', sirene, esterco: p.esterco });
+        Object.assign(m, { rolagem: p.rolagem, rodas: p.rodas, cor: '#f1f1ec', piloto: 'policial', sirene, esterco: p.esterco, golpe: e.cassetete?.braco ?? null });
       } else {
         const c = carro();
         Object.assign(c, p.pose(alfa));
@@ -534,6 +559,16 @@ export class Vida {
     this.farois.atualizar(this.cortar(this.posesCarros, nc), this.cortar(this.posesMotos, nm));
     this.sombras.atualizar(this.cortar(this.posesCarros, nc), this.cortar(this.posesMotos, nm));
 
+    if (this.rendido) {
+      const { modelo, x, z, angulo, v, t } = this.rendido;
+      modelo.raiz.position.set(x, this.alturaChao(x, z), z);
+      modelo.raiz.rotation.y = angulo;
+      if (animar) {
+        modelo.animar(v, true, dt);
+        modelo.mandarParar(t);
+      }
+    }
+
     for (const v of this.vitimas) {
       v.modelo.raiz.position.set(v.x, this.alturaChao(v.x, v.z), v.z);
       v.modelo.raiz.rotation.y = v.angulo;
@@ -546,7 +581,74 @@ export class Vida {
   /** Fim de perseguição por prisão: todos voltam à patrulha. */
   encerrarPerseguicao(): void {
     this.procurado.encerrar();
+    if (this.rendido) this.reserva.devolver(this.rendido.modelo);
+    this.rendido = null;
     for (const v of [...this.vitimas, ...this.motoqueiros]) v.ligacao = 0;
+  }
+
+  /**
+   * Começa a prisão: quem está mais perto desce e chega a pé por trás. `longeDe`: coisas em que ele não pode pisar.
+   * Devolve para onde o jogador fica virado (de costas para o policial).
+   */
+  renderJogador(em: { x: number; z: number }, longeDe: readonly { x: number; z: number }[]): number {
+    const perto = this.perseguidores.map((e) => e.p.atual).sort((a, b) => Math.hypot(a.x - em.x, a.z - em.z) - Math.hypot(b.x - em.x, b.z - em.z))[0];
+    const preferido = perto ? Math.atan2(perto.x - em.x, perto.z - em.z) : 0;
+    const livre = (a: number, d: number): boolean => {
+      const p = { x: em.x + Math.sin(a) * d, z: em.z + Math.cos(a) * d };
+      return longeDe.every((o) => Math.hypot(o.x - p.x, o.z - p.z) > 1.1) && !this.solidos.empurrar(p, 0.35);
+    };
+    const lado = [0, 1, -1, 2, -2, 3, -3, 4].map((k) => preferido + (k * Math.PI) / 4)
+      .find((a) => [RENDICAO.policialAte, 2.4, RENDICAO.policialDe].every((d) => livre(a, d))) ?? preferido;
+    const modelo = this.reserva.pegar();
+    modelo.reiniciarPose();
+    this.d.cena.add(modelo.raiz);
+    this.rendido = {
+      modelo, x: em.x + Math.sin(lado) * RENDICAO.policialDe, z: em.z + Math.cos(lado) * RENDICAO.policialDe, angulo: lado + Math.PI,
+      falta: RENDICAO.policialDe - RENDICAO.policialAte, v: 0, t: 0,
+    };
+    for (const e of this.perseguidores) e.cassetete?.cancelar();
+    return lado + Math.PI;
+  }
+
+  private passoRendicao(j: Jogador, dt: number): void {
+    const r = this.rendido!;
+    r.t += dt;
+    r.v = r.falta > 0 ? RENDICAO.policialAnda : 0;
+    const anda = Math.min(r.falta, r.v * dt);
+    r.falta -= anda;
+    r.x += Math.sin(r.angulo) * anda;
+    r.z += Math.cos(r.angulo) * anda;
+    for (const { p } of this.perseguidores) p.parar();
+    this.d.audio.sirene(Math.max(0, 1 - this.distanciaPolicia(j) / 110) ** 2 * 0.5);
+  }
+
+  /** Um policial de moto por vez tenta emparelhar com o jogador e bater. */
+  private escolherCassetete(j: Jogador, nivel: number): { e: EmPerseguicao; lado: 1 | -1 } | null {
+    if (nivel === 0 || j.caido || j.modo === 'carro' || j.velocidade < CASSETETE.velMinima) return null;
+    const ativo = this.perseguidores.find((e) => e.cassetete?.golpe);
+    const longe = (e: EmPerseguicao): number => Math.hypot(e.p.atual.x - j.x, e.p.atual.z - j.z);
+    const e = ativo ?? this.perseguidores.filter((o) => o.cassetete?.pronto && longe(o) < CASSETETE.chega).sort((a, b) => longe(a) - longe(b))[0];
+    if (!e) return null;
+    const lateral = (e.p.atual.x - j.x) * Math.cos(j.angulo) - (e.p.atual.z - j.z) * Math.sin(j.angulo);
+    return { e, lado: lateral >= 0 ? 1 : -1 };
+  }
+
+  private baterNoJogador(e: EmPerseguicao, j: Jogador, nivel: number, dt: number): void {
+    const { p, cassetete: k } = e;
+    if (!k) return;
+    const liberado = nivel > 0 && !j.caido && j.modo !== 'carro' && j.velocidade >= CASSETETE.velMinima;
+    const r = k.passo(dt, { ...p.atual, v: p.v }, { x: j.x, z: j.z, angulo: j.angulo, v: j.velocidade }, nivel, liberado);
+    if (r === 'ergueu') this.aoErguerCassetete();
+    if (r === 'ergueu' && !this.avisouCassetete) {
+      this.avisouCassetete = true;
+      this.d.avisar('Cassetete! Acelere ou desvie');
+    }
+    if (r !== 'acertou') return;
+    for (const o of this.perseguidores) o.cassetete?.cancelar(CASSETETE.descanso);
+    // `cancelar` interrompe o braço de todos; o de quem bateu termina o movimento.
+    k.golpe = { lado: k.lado, t: CASSETETE.aviso + CASSETETE.impacto, bateu: true };
+    const d = Math.hypot(j.x - p.atual.x, j.z - p.atual.z) || 1;
+    this.aoBaterComCassetete({ x: (j.x - p.atual.x) / d, z: (j.z - p.atual.z) / d });
   }
 
   // ---------- por dentro ----------
@@ -659,7 +761,7 @@ export class Vida {
   private criarVagas(): void {
     const sorteio = criarSorteio(C.semente + 90);
     const locais = this.d.planta.quadras.flatMap((q) => q.locais);
-    const entradas = locais.filter((l) => l.tipo !== 'casa').map((l) => doLocal(l, 0, LOCAIS.prof / 2 + 5));
+    const entradas = locais.filter((l) => l.tipo !== 'casa' && l.tipo !== 'autoescola').map((l) => doLocal(l, 0, LOCAIS.prof / 2 + 5));
     // Trecho reservado ao lado do campinho: mudá-lo sortearia outros carros no bairro todo.
     entradas.push({ x: C.passo * 3 - 5.1, z: C.passo * 2 + 26.6 });
     for (let t = 0; t < 600 && this.vagas.length < ESTACIONADOS.quantidade; t++) {
@@ -674,8 +776,16 @@ export class Vida {
       if (!this.vagas.every((v) => longe(v, 7)) || !entradas.every((e, i) => longe(e, i < entradas.length - 1 ? 13 : 9))) continue;
       let r = sorteio() * CARROS.reduce((s, c) => s + c.peso, 0);
       const tipo = Math.max(0, CARROS.findIndex((c) => (r -= c.peso) < 0));
-      this.vagas.push({ ...p, tipo, cor: sortearItem(sorteio, CARROS[tipo]!.cores), corpo: this.criarCorpo(p, false, tipo, true) });
+      const cor = sortearItem(sorteio, CARROS[tipo]!.cores);
+      this.vagas.push({ ...p, tipo, cor, corpo: this.criarCorpo(p, false, tipo, true) });
     }
+    // A autoescola chegou depois: só tira quem ficaria na frente dela, sem sortear os outros de novo.
+    const livres = ENTRADAS_AUTOESCOLA;
+    this.vagas = this.vagas.filter((v) => {
+      if (livres.every((e) => Math.hypot(e.x - v.x, e.z - v.z) > 11)) return true;
+      this.d.mundo.removeRigidBody(v.corpo);
+      return false;
+    });
   }
 
   private criarVitima(p: Pose, camisa: string, lado: number, crime: TipoCrime): void {
@@ -737,11 +847,13 @@ export class Vida {
       if (!this.chamarMaisProxima(j, 110)) this.chegarReforco(j, P.reforcoMin, P.reforcoMax, false);
     }
     const lista = this.perseguidores.map((e) => e.p);
+    const ataque = this.escolherCassetete(j, nivel);
     for (const e of [...this.perseguidores]) {
       if (nivel > 0) {
         e.sobrando = 0;
         e.p.intercepta = (ORDEM[this.perseguidores.indexOf(e) % ORDEM.length] ?? 1) < (P.interceptam[nivel] ?? 0);
-        e.p.passo(dt, { x: j.x, z: j.z, v: j.velocidade, angulo: j.angulo, carro: j.modo === 'carro' }, nivel, this.solidos, lista);
+        e.p.passo(dt, { x: j.x, z: j.z, v: j.velocidade, angulo: j.angulo, carro: j.modo === 'carro', caido: j.caido, ...(ataque?.e === e ? { aoLado: ataque.lado } : {}) }, nivel, this.solidos, lista);
+        this.baterNoJogador(e, j, nivel, dt);
       } else this.dispensar(e, j, dt, lista);
       // Quem foi dispensado agora já não tem corpo.
       if (this.perseguidores.includes(e)) this.levarCorpo(e.corpo, e.p.atual);
@@ -780,7 +892,7 @@ export class Vida {
 
   private porPerseguidor(pose: Ponto2, classe: 'viatura' | 'patrulha', v: number): void {
     const corpo = this.criarCorpo(pose, classe === 'patrulha', TIPO_VIATURA);
-    this.perseguidores.push({ p: new Perseguidor(classe === 'patrulha', pose, v), classe, corpo, sobrando: 0 });
+    this.perseguidores.push({ p: new Perseguidor(classe === 'patrulha', pose, v), classe, corpo, sobrando: 0, cassetete: classe === 'patrulha' ? new Cassetete() : null });
   }
 
   /** Uma viatura ou duas motos surgem em uma rua a esta distância do jogador. */

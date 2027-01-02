@@ -36,10 +36,52 @@ export const CHUVA = {
   volumeTrovao: 0.55,
 } as const;
 
+/** Neblina com altura: a de longe, que já existia, mais uma bruma rasteira que aparece de manhã cedo e depois da chuva. */
+export const NEVOA = {
+  /** Quanto o ar tapa por metro, com a bruma cheia, e altura em que ela rareia (m). */
+  densidade: 0.022,
+  altura: 7,
+  /** Clarão em volta do sol (maior = mais fechado) e força. É o mesmo desenho do céu. */
+  brilhoDoSol: 14,
+  forcaDoSol: 0.35,
+  /** De noite, a bruma cheia acende com as luzes da rua: cor e força. */
+  corDaNoite: '#ffb879',
+  forcaDaNoite: 0.1,
+  /** Horas em que a bruma nasce, fica cheia, começa a sumir e some. */
+  manha: [4.4, 5.6, 7, 9],
+  /** Cada manhã sorteia a sua, entre estes limites (0 a 1). */
+  sorteio: [0.15, 0.9],
+  /** O que fica à noite, com a chuva caindo e com o chão ainda molhado depois dela. */
+  noite: 0.1,
+  chovendo: 0.35,
+  molhado: 0.3,
+  /** Com "Sempre neblina" no menu. */
+  fixa: 1,
+} as const;
+
+/** Gotas, respingos no chão e anéis nas poças. */
+export const PINGOS = {
+  /** Meia largura do risco (m) e, de longe, a menor em relação à distância. */
+  largura: 0.0045,
+  larguraLonge: 0.0009,
+  comprimento: 0.75,
+  /** Inclinação do vento (m/s) e quanto ela varia nas rajadas. */
+  vento: 2.2,
+  rajada: 2.4,
+  /** Respingos no chão: quantos ao mesmo tempo por qualidade, até onde (m), quanto duram (s) e tamanho (m). */
+  respingos: { celular: 0, baixa: 40, media: 150, alta: 280 },
+  raioRespingo: 13,
+  vidaRespingo: 0.22,
+  tamanhoRespingo: 0.15,
+  /** Anéis das gotas nas poças: quantos por metro e quanto mexem no reflexo. */
+  aneis: 3.2,
+  forcaAnel: 0.35,
+} as const;
+
 /** Escolhas do menu. */
 export const OPCOES_HORA = { passa: 'Passa sozinha', manha: 'Manhã', tarde: 'Tarde', noite: 'Noite' } as const;
 export const HORA_FIXA = { manha: 9, tarde: 16, noite: 21.5 } as const;
-export const OPCOES_CLIMA = { varia: 'Varia sozinho', sol: 'Sempre seco', chuva: 'Sempre chuva' } as const;
+export const OPCOES_CLIMA = { varia: 'Varia sozinho', sol: 'Sempre seco', chuva: 'Sempre chuva', neblina: 'Sempre neblina' } as const;
 export type OpcaoHora = keyof typeof OPCOES_HORA;
 export type OpcaoClima = keyof typeof OPCOES_CLIMA;
 
@@ -140,8 +182,22 @@ export const NUVENS = { alto: '#5b6670', meio: '#7f8b93', horizonte: '#a3abae' }
 export const LUZES = {
   corPoste: '#ffc978',
   /** Raio (m) e força da mancha de luz no chão embaixo de cada poste. */
-  raioPoste: 8.5,
-  forcaPoste: 0.6,
+  raioPoste: 9.5,
+  forcaPoste: 3.8,
+  /**
+   * Mapa com a luz de todos os postes visto de cima: lado (pontos), até onde cada luz vai (em raios), altura de chão
+   * que ele guarda (m) e entre que alturas acima do chão a luz acaba, porque a lâmpada aponta para baixo (m).
+   */
+  mapa: { pontos: 768, alcance: 1.7, altura: 32, topo: [4.5, 8] },
+  /** Vitrine acesa: distância da fachada (m), alcance (m) e força em relação a um poste. */
+  vitrine: { frente: 1.6, raio: 3.6, forca: 0.24 },
+  /** Facho visível embaixo da lâmpada e na frente dos faróis: força no ar limpo e com neblina ou chuva. */
+  facho: [0.035, 0.16],
+  fachoFarol: [0.03, 0.17],
+  /** Halo em volta de cada lâmpada: tamanho (m) e força, no ar limpo e com neblina ou chuva. */
+  halo: { tamanho: [1.5, 4.2], forca: [0.5, 0.6] },
+  /** Reflexo comprido de cada lâmpada no chão molhado: força e meia largura (m). */
+  reflexo: { forca: 0.62, largura: 0.42 },
   raioViela: 4.6,
   corFarol: '#fff0cc',
   forcaFarolChao: 0.28,

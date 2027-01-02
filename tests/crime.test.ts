@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { MOTO_DA_RUA, MOTO_INICIAL } from '../src/config/ajustes';
 import { CIDADE as C } from '../src/config/cidade';
 import { DESMANCHE } from '../src/config/locais';
-import { DELEGACIA, POLICIA } from '../src/config/policia';
+import { PROVA } from '../src/config/prova';
+import { CASSETETE, POLICIA, RENDICAO } from '../src/config/policia';
 import { criarMundoFisico } from '../src/core/fisica';
 import { progressoInicial } from '../src/core/save';
 import { Carreira } from '../src/gameplay/carreira';
+import { Prova } from '../src/gameplay/prova';
 import { Sessao, type Comandos } from '../src/gameplay/sessao';
 import { Vida } from '../src/gameplay/vida';
 import { CameraTerceiraPessoa } from '../src/player/camera';
@@ -39,9 +41,10 @@ async function montar() {
     audio: { buzina: () => undefined, sirene: () => undefined },
   });
   vida.preencher(INICIO_CIDADE.x, INICIO_CIDADE.z);
+  const prova = new Prova(planta.quadras.find((q) => q.tipo === 'autoescola')!);
   const locais = planta.quadras.flatMap((q) => q.locais);
   const sessao = new Sessao({
-    mundo, casasDePerto, cena, personagem, moto, modeloPersonagem, modeloMoto, avisar, vida, locais, entregas: null,
+    mundo, casasDePerto, cena, personagem, moto, modeloPersonagem, modeloMoto, avisar, vida, locais, entregas: null, prova,
     carreira: new Carreira(progressoInicial(), avisar),
     camera: new CameraTerceiraPessoa(new PerspectiveCamera(), mundo, personagem.colisor, 0),
     audio: { pancada: () => undefined },
@@ -69,7 +72,7 @@ async function montar() {
     }
     return false;
   };
-  const ponto = (tipo: 'qg' | 'desmanche' | 'delegacia' | 'oficina') => ({ ...locais.find((l) => l.tipo === tipo)!.ponto, y: C.calcada, angulo: 0 });
+  const ponto = (tipo: 'qg' | 'desmanche' | 'delegacia' | 'oficina' | 'autoescola') => ({ ...locais.find((l) => l.tipo === tipo)!.ponto, y: C.calcada, angulo: 0 });
   /** Para uma moto do trânsito e põe o jogador ao lado dela. */
   const roubarMoto = (): void => {
     const dono = vida.trafego.unidades.find((u) => u.classe === 'moto' && !u.cruzando)!;
@@ -80,7 +83,7 @@ async function montar() {
     rodar(0.3);
     rodar(DT, {}, { entrar: true });
   };
-  return { mundo, vida, sessao, personagem, moto, avisos, rodar, ponto, roubarMoto };
+  return { mundo, prova, vida, sessao, personagem, moto, avisos, rodar, ponto, roubarMoto };
 }
 
 describe('roubo, polícia e desmanche', () => {
@@ -257,15 +260,71 @@ describe('roubo, polícia e desmanche', () => {
     expect(u.susto).toBeGreaterThan(0);
   });
 
-  it('CNH: compra uma vez no balcão e some a multa de R$ 800', async () => {
+  it('CNH: o balcão da autoescola cobra a taxa uma vez e leva ele e a moto para a largada', async () => {
     const j = await montar();
     j.sessao.dinheiro = 2000;
-    j.personagem.teleportar(j.ponto('delegacia'));
+    j.personagem.teleportar(j.ponto('autoescola'));
     j.rodar(0.3);
     j.rodar(DT, {}, { entrar: true });
+    expect(j.sessao.dinheiro).toBe(2000 - PROVA.taxa);
+    expect([j.prova.ativa, j.sessao.modo, j.sessao.capacete]).toEqual([true, 'moto', true]);
+    expect(Math.hypot(j.moto.posicao.x - j.prova.largada.x, j.moto.posicao.z - j.prova.largada.z)).toBeLessThan(0.3);
+    // Descer no meio reprova, e a moto continua sendo dele.
     j.rodar(DT, {}, { entrar: true });
-    expect(j.sessao.dinheiro).toBe(2000 - DELEGACIA.precoCnh);
+    j.rodar(0.1);
+    expect(j.prova.ativa).toBe(false);
+    expect(j.avisos.some((a) => a.startsWith('Reprovado!'))).toBe(true);
   });
+
+  it('na prisão ele se ajoelha ao lado da moto, com um policial em pé, e só depois vai para a delegacia', async () => {
+    const j = await montar();
+    j.roubarMoto();
+    j.vida.procurado.denunciar('rouboMoto');
+    expect(j.rodar(90, {}, {}, () => j.sessao.rendendo !== null)).toBe(true);
+    const { lugar } = j.sessao.rendendo!;
+    expect(j.avisos).not.toContain('PRESO');
+    expect(j.sessao.ritmo).toBe(RENDICAO.lentidao);
+    expect(Math.hypot(lugar.x - j.sessao.ativa.moto.posicao.x, lugar.z - j.sessao.ativa.moto.posicao.z)).toBeGreaterThan(0.8);
+    // No meio da cena, comandos não fazem nada e a polícia não sai do lugar.
+    const onde = j.vida.perseguidores.map((e) => ({ ...e.p.atual }));
+    j.rodar(RENDICAO.duracao * RENDICAO.lentidao * 0.8, { gas: 1 }, { entrar: true, chamarMoto: true });
+    expect(j.sessao.rendendo!.lugar).toEqual(lugar);
+    expect(j.vida.perseguidores.map((e) => ({ ...e.p.atual }))).toEqual(onde);
+    expect(j.rodar(1, {}, {}, () => j.avisos.includes('PRESO'))).toBe(true);
+    expect(j.sessao.rendendo).toBeNull();
+    expect(j.sessao.motos).toHaveLength(1);
+    expect(j.sessao.ritmo).toBe(1);
+  }, 20_000);
+
+  it('o cassetete acerta quem anda ao lado, na rua de verdade', async () => {
+    const j = await montar();
+    const avenida = { x: 195, z: 30 };
+    j.moto.colocar({ ...avenida, y: 0, angulo: 0 });
+    j.personagem.teleportar({ x: avenida.x + 1.1, y: 0, z: avenida.z, angulo: 0 });
+    j.rodar(0.2);
+    j.rodar(DT, {}, { entrar: true });
+    for (const u of [...j.vida.trafego.unidades]) j.vida.trafego.remover(u);
+    j.vida.procurado.denunciar('rouboMoto');
+    const por = (j.vida as unknown as { porPerseguidor: (p: object, c: string, v: number) => void }).porPerseguidor.bind(j.vida);
+    por({ x: avenida.x - 2, z: avenida.z - 8, angulo: 0 }, 'patrulha', 6);
+    let passo = 0;
+    for (; passo < 60 * 12 && j.sessao.modo === 'moto'; passo++) {
+      j.rodar(DT, { gas: j.moto.velocidade < 8 ? 0.7 : 0 });
+    }
+    expect(j.avisos).toContain('Levou uma cassetada!');
+    expect(j.sessao.modo).toBe('queda');
+    // Caído, ninguém bate de novo nem prende, e a moto da polícia não para em cima dele.
+    j.rodar(1);
+    for (const e of j.vida.perseguidores) {
+      const eu = j.sessao.jogador();
+      expect(Math.hypot(e.p.atual.x - eu.x, e.p.atual.z - eu.z)).toBeGreaterThan(1.6);
+    }
+    expect(j.sessao.jogador().caido).toBe(true);
+    expect(j.vida.perseguidores.every((e) => !e.cassetete?.pronto)).toBe(true);
+    // Levanta e, parado, é preso.
+    expect(j.rodar(40, {}, {}, () => j.avisos.includes('PRESO'))).toBe(true);
+    expect(CASSETETE.aviso).toBeGreaterThan(0.4);
+  }, 20_000);
 
   /** Põe o jogador em um carro logo atrás de uma moto da rua. */
   const mirar = (j: Awaited<ReturnType<typeof montar>>, classe: 'moto' | 'patrulha', recuo: number): void => {

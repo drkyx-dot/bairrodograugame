@@ -201,10 +201,7 @@ export function premiar(c: Carreira, m: Missao): string {
   let dinheiro = primeira ? m.premio : Math.round(m.premio * K.repetir);
   if (primeira) {
     p.missoes.push(m.id);
-    if (m.cnh && !p.cnh) {
-      p.cnh = true;
-      ganhos.push('CNH');
-    }
+    if (m.provaGratis && !p.cnh) ganhos.push('prova da CNH de graça');
     const moto = MOTOS.find((o) => o.id === m.moto);
     if (moto && p.garagem[moto.id]) dinheiro += Math.round(moto.preco / 2); // já tinha: vale metade em dinheiro
     else if (moto) {

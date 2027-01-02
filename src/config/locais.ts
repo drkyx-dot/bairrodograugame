@@ -10,6 +10,8 @@ export const LOCAIS = {
   desmanche: { nome: 'Desmanche', quadra: [5, 4], lado: 1, entrada: 9 },
   oficina: { nome: 'Oficina', quadra: [2, 3], lado: 1, entrada: 7 },
   delegacia: { nome: 'Delegacia', quadra: [1, 1], lado: 1, entrada: 5 },
+  /** O pátio da prova ocupa o resto da quadra (ver config/prova.ts). */
+  autoescola: { nome: 'Autoescola', quadra: [1, 2], lado: 1, entrada: 5 },
   /** A casa do jogador tem medidas próprias. `lote`: 1 ou 2, contando do norte, entre os dois do meio da quadra. */
   casa: { nome: 'Sua casa', quadra: [2, 1], lado: 1, entrada: 2.2, larg: 10.8, alt: 3.5, lote: 1 },
   /** Distância do ponto para poder usar o local. */
@@ -17,7 +19,7 @@ export const LOCAIS = {
 } as const;
 
 /** Tamanho de cada local: a casa é menor que os outros. */
-export function medidasDoLocal(tipo: 'qg' | 'desmanche' | 'oficina' | 'delegacia' | 'casa'): { larg: number; prof: number; alt: number; parede: number } {
+export function medidasDoLocal(tipo: 'qg' | 'desmanche' | 'oficina' | 'delegacia' | 'autoescola' | 'casa'): { larg: number; prof: number; alt: number; parede: number } {
   const { larg, prof, alt, parede } = LOCAIS;
   return tipo === 'casa' ? { larg: LOCAIS.casa.larg, prof, alt: LOCAIS.casa.alt, parede } : { larg, prof, alt, parede };
 }

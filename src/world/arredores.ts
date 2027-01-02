@@ -12,7 +12,10 @@ import { FUNDO_MORRO, murosDoBairro } from './fora-dados';
 import { comModeloLeve, leve } from './leveza';
 import { soDeNoite } from './luzes';
 import { instanciarArvores, MATERIAL_CORES, Montagem } from './natureza';
+import { corDoMato } from './grama';
+import { COR_DA_NOITE, LUZ_E_BRUMA } from './nevoa';
 import { alturaTerreno, suave } from './relevo';
+import { MATERIAL_MATO, texturaDeManchas } from './solo-material';
 
 /** Linha do meio do muro, a mesma dos colisores. */
 const BORDA = CIDADE.meiaRua + 0.3;
@@ -29,9 +32,6 @@ const BURACOS = [
 ] as const;
 const noBuraco = (x: number, z: number, folga = 0): boolean =>
   BURACOS.some((b) => x > b.x0 - folga && x < b.x1 + folga && z > b.z0 - folga && z < b.z1 + folga);
-
-const onda = (x: number, z: number): number =>
-  Math.sin(x * 0.031 + 1.3) * Math.cos(z * 0.027) * 0.6 + Math.sin(x * 0.083 + z * 0.061) * 0.4;
 
 function criarMuro(): Mesh {
   const m = new Montagem();
@@ -72,24 +72,33 @@ function malhaDePontos(posicoes: number[], cores: number[], indices: number[], n
  * cena: a sombra de cada face fica guardada na cor, e a hora do dia e a bruma entram no shader.
  */
 const pintarDistante: MeshBasicMaterial['onBeforeCompile'] = (shader) => {
-  Object.assign(shader.uniforms, { luzDia: LUZ_DO_DIA.claro, corLuz: { value: LUZ_DO_DIA.corSol }, ceuBaixo: { value: LUZ_DO_DIA.baixo }, nublado: LUZ_DO_DIA.nublado });
-  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vAltura;').replace(
+  Object.assign(shader.uniforms, { luzDia: LUZ_DO_DIA.claro, corLuz: { value: LUZ_DO_DIA.corSol }, ceuBaixo: { value: LUZ_DO_DIA.baixo }, nublado: LUZ_DO_DIA.nublado, manchas: { value: texturaDeManchas() }, nevoaSol: LUZ_E_BRUMA.nevoaSol, nevoaBruma: LUZ_E_BRUMA.nevoaBruma });
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vAltura;\nvarying vec3 vMorro;').replace(
     '#include <project_vertex>',
     `#include <project_vertex>
     vec4 noMundo = vec4(transformed, 1.0);
     #ifdef USE_INSTANCING
       noMundo = instanceMatrix * noMundo;
     #endif
-    vAltura = (modelMatrix * noMundo).y;`,
+    vMorro = (modelMatrix * noMundo).xyz;
+    vAltura = vMorro.y;`,
   );
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying float vAltura;\nuniform float luzDia, nublado;\nuniform vec3 corLuz, ceuBaixo;')
+    .replace('#include <common>', '#include <common>\nvarying float vAltura;\nvarying vec3 vMorro;\nuniform sampler2D manchas;\nuniform float luzDia, nublado;\nuniform vec3 corLuz, ceuBaixo;\nuniform vec4 nevoaSol;\nuniform vec3 nevoaBruma;')
     .replace(
       '#include <color_fragment>',
       `#include <color_fragment>
+      // Copas da mata: só no que é verde.
+      float mata = texture2D(manchas, vMorro.xz * 0.021 + vMorro.y * 0.011).r * 0.5 + texture2D(manchas, vMorro.xz * 0.083 - vMorro.y * 0.05).r * 0.5;
+      float verdeDaMata = smoothstep(0.0, 0.08, diffuseColor.g - diffuseColor.r) * step(diffuseColor.b, diffuseColor.g);
+      diffuseColor.rgb *= mix(0.8 + 0.4 * mata, mix(0.35, 1.45, smoothstep(0.25, 0.75, mata)), verdeDaMata);
       diffuseColor.rgb *= luzDia * mix(vec3(1.0), corLuz, 0.4);
       float bruma = mix(${A.brumaPe.toFixed(2)}, ${A.brumaTopo.toFixed(2)}, smoothstep(0.0, ${A.brumaAltura.toFixed(1)}, vAltura));
-      diffuseColor.rgb = mix(diffuseColor.rgb, ceuBaixo, mix(bruma, 1.0, min(1.0, nublado * 1.12)));`,
+      vec3 fundoDaNevoa = ceuBaixo + vec3(1.0, 0.6, 0.3) * pow(max(dot(normalize(vMorro - cameraPosition), nevoaSol.xyz), 0.0), 14.0) * nevoaSol.w;
+      diffuseColor.rgb = mix(diffuseColor.rgb, fundoDaNevoa, mix(bruma, 1.0, min(1.0, nublado * 1.12)));
+      // A bruma rasteira do bairro cobre o pé do morro e deixa o topo de fora.
+      float rasteira = (1.0 - exp(-nevoaBruma.x * 90.0)) * mix(1.0, 0.45, smoothstep(5.0, 60.0, vAltura));
+      diffuseColor.rgb = mix(diffuseColor.rgb, fundoDaNevoa + ${COR_DA_NOITE} * nevoaBruma.z, rasteira);`,
     );
 };
 function criarMaterialDistante(): MeshBasicMaterial {
@@ -139,14 +148,12 @@ function criarTerreno(): Mesh {
   const posicoes: number[] = [];
   const cores: number[] = [];
   const indices: number[] = [];
-  const claro = new Color('#93b865');
-  const escuro = new Color('#5f9a55');
   const areia = new Color('#e3cd98');
   const c = new Color();
   for (const x of xs) {
     for (const z of zs) {
       posicoes.push(x, alturaTerreno(x, z) - (noBuraco(x, z, 0.5) ? 0.12 : 0), z);
-      c.copy(escuro).lerp(claro, 0.5 + 0.5 * onda(x * 2.3 + 40, z * 2.1)).lerp(areia, suave(FIM - 10, FIM + 12, z));
+      corDoMato(x, z, c).lerp(areia, suave(FIM - 10, FIM + 12, z));
       cores.push(c.r, c.g, c.b);
     }
   }
@@ -158,6 +165,7 @@ function criarTerreno(): Mesh {
     }
   }
   const malha = malhaDePontos(posicoes, cores, indices, 'terreno');
+  malha.material = MATERIAL_MATO;
   malha.receiveShadow = true;
   return malha;
 }
@@ -192,16 +200,18 @@ function sortearMorros(sorteio: () => number): Morro[] {
 const alturaMorro = (m: Morro, a: number, f: number): number =>
   -8 + m.altura * Math.pow(Math.max(0, 1 - f * f), 1.25) *
     (1 + 0.13 * Math.sin(a * 3 + m.fase) * f + 0.07 * Math.sin(a * 7 + m.fase * 2) * f) +
-  f * (1 - f) * 9 * Math.sin(a * 5 + m.fase);
+  f * (1 - f) * (9 * Math.sin(a * 5 + m.fase) + 5 * Math.sin(a * 11 + m.fase * 4 + f * 5));
 
 function criarMorros(morros: readonly Morro[]): Mesh {
   const posicoes: number[] = [];
   const cores: number[] = [];
   const indices: number[] = [];
-  const aneis = 9;
-  const lados = 28;
+  const aneis = 13;
+  const lados = 36;
   const c = new Color();
-  const topo = new Color('#8fbf72');
+  const topo = new Color('#8fb56a');
+  const pedra = new Color('#9a938c');
+  const baseDaPedra = A.pedraNoMorro;
   for (const m of morros) {
     const base = posicoes.length / 3;
     const cor = new Color(m.cor);
@@ -211,7 +221,10 @@ function criarMorros(morros: readonly Morro[]): Mesh {
         const a = (k / lados) * Math.PI * 2;
         const y = alturaMorro(m, a, f);
         posicoes.push(m.x + Math.cos(a) * f * m.raio, y, m.z + Math.sin(a) * f * m.raio);
-        c.copy(cor).lerp(topo, suave(0, m.altura, y) * 0.5 + 0.12 * Math.sin(k * 2.7 + i * 1.9));
+        c.copy(cor).lerp(topo, suave(0, m.altura, y) * 0.5);
+        // Paredão de pedra num dos lados, como nos morros do Rio.
+        const paredao = Math.sin(a * 2 + m.fase * 3) * 0.6 + Math.sin(a * 5 + m.fase) * 0.4;
+        c.lerp(pedra, suave(baseDaPedra, baseDaPedra + 0.3, paredao) * suave(0.2, 0.42, f) * (1 - suave(0.6, 0.82, f)));
         cores.push(c.r, c.g, c.b);
         if (i === aneis) continue;
         const p = base + i * lados + k;
@@ -355,7 +368,7 @@ export function criarArredores(): Group {
   const arvores = sortearArvores(sorteio);
   for (const especie of ['comum', 'palmeira'] as const) {
     const lista = arvores.filter((a) => a.especie === especie);
-    const malha = instanciarArvores(especie, lista, 'longe', { x: 0, z: 0 }, 0);
+    const malha = instanciarArvores(especie, lista, 'medio', { x: 0, z: 0 }, 0);
     // Cada árvore desce ou sobe até o terreno.
     const m = new Matrix4();
     lista.forEach((a, i) => {

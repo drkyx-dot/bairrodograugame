@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BufferAttribute, CircleGeometry, Color, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion,
+  AdditiveBlending, BufferAttribute, CircleGeometry, Color, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion,
   SphereGeometry, Vector3, type BufferGeometry, type Material, type MeshStandardMaterial,
 } from 'three';
 import { CHUVA, LUZES as L } from '../config/clima';
@@ -108,27 +108,24 @@ export interface Lampada {
   raio: number;
   /** Poste que segura a lâmpada: se ele cair, ela apaga. */
   dono?: string;
+  /** Em relação a um poste comum (1). */
+  forca?: number;
+  /** Luz que sai de uma loja: clareia a calçada, mas não tem lâmpada para mostrar. */
+  vitrine?: boolean;
 }
 
-/** Todas as lâmpadas de rua do mundo em 2 desenhos: o brilho de cada uma e a mancha no chão. */
-export function criarLampadas(lampadas: readonly Lampada[]): Group {
-  const grupo = new Group();
-  grupo.name = 'lampadas';
-  const chao = new InstancedMesh(geometriaMancha(), materialMancha(L.corPoste, L.forcaPoste, { side: 2 }), lampadas.length);
+/** As lâmpadas de rua em um desenho só. A luz que elas jogam nas coisas é do `MapaDeLuz`; o resto, de brilhos.ts. */
+export function criarLampadas(todas: readonly Lampada[]): InstancedMesh {
+  const lampadas = todas.filter((l) => !l.vitrine);
   const bola = new SphereGeometry(0.2, 8, 6);
   bola.setAttribute('color', new BufferAttribute(new Float32Array(bola.getAttribute('position').count * 3).fill(1), 3));
   const luz = new InstancedMesh(bola, materialMancha(L.corPoste, 1), lampadas.length);
   const m = new Matrix4();
-  lampadas.forEach((l, i) => {
-    chao.setMatrixAt(i, m.makeScale(l.raio, 1, l.raio).setPosition(l.x, l.chao + 0.05, l.z));
-    luz.setMatrixAt(i, m.makeScale(1.6, 0.6, 1).setPosition(l.x, l.y, l.z));
-  });
-  for (const malha of [chao, luz]) {
-    malha.computeBoundingSphere();
-    marcarDonos(malha, lampadas.map((l) => (l.dono ? [l.dono] : [])));
-    grupo.add(malha);
-  }
-  return grupo;
+  lampadas.forEach((l, i) => luz.setMatrixAt(i, m.makeScale(1.6, 0.6, 1).setPosition(l.x, l.y, l.z)));
+  luz.computeBoundingSphere();
+  luz.name = 'lampadas';
+  marcarDonos(luz, lampadas.map((l) => (l.dono ? [l.dono] : [])));
+  return luz;
 }
 
 /** Clarão dos faróis no chão, na frente de cada veículo do trânsito. */
@@ -140,8 +137,10 @@ export class FaroisNoChao {
   private readonly euler = new Euler(0, 0, 0, 'YXZ');
   private readonly escala = new Vector3();
 
-  constructor(private readonly maximo: number) {
+  /** `fachos`: a luz no ar, desenhada com as mesmas poses. */
+  constructor(private readonly maximo: number, private readonly fachos: InstancedMesh | null = null) {
     this.malha = new InstancedMesh(geometriaMancha(), materialMancha(L.corFarol, L.forcaFarolChao, { side: 2 }), maximo);
+    if (fachos) this.malha.add(fachos);
     this.malha.instanceMatrix.setUsage(DynamicDrawUsage);
     this.malha.frustumCulled = false;
     this.malha.count = 0;
@@ -156,12 +155,18 @@ export class FaroisNoChao {
       const d = frente + comp * 0.8;
       this.euler.set(-p.ladeira, p.angulo, 0);
       this.pos.set(p.x + Math.sin(p.angulo) * d, p.y + Math.tan(p.ladeira) * d + 0.06, p.z + Math.cos(p.angulo) * d);
-      this.malha.setMatrixAt(n++, this.m.compose(this.pos, this.giro.setFromEuler(this.euler), this.escala.set(larg, 1, comp)));
+      this.malha.setMatrixAt(n, this.m.compose(this.pos, this.giro.setFromEuler(this.euler), this.escala.set(larg, 1, comp)));
+      this.pos.set(p.x + Math.sin(p.angulo) * frente, p.y + 0.72, p.z + Math.cos(p.angulo) * frente);
+      this.fachos?.setMatrixAt(n, this.m.compose(this.pos, this.giro, this.escala.set(larg * 0.7, larg * 0.4, comp * 1.6)));
+      n++;
     };
     for (const p of carros) if (p.motorista || p.sirene) por(p, 2, 2.3, 5.5);
     for (const p of motos) por(p, 0.8, 1.4, 4.4);
     this.malha.count = n;
     this.malha.instanceMatrix.needsUpdate = true;
+    if (!this.fachos) return;
+    this.fachos.count = n;
+    this.fachos.instanceMatrix.needsUpdate = true;
   }
 }
 

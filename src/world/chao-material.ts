@@ -1,14 +1,17 @@
 import {
-  Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshStandardMaterial, RedFormat, RepeatWrapping, RGBAFormat, SRGBColorSpace,
+  Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshStandardMaterial, RepeatWrapping, RGBAFormat, SRGBColorSpace,
   Vector2, type Texture, type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { CHAO as K } from '../config/chao';
 import { CIDADE as C } from '../config/cidade';
+import { PINGOS as G } from '../config/clima';
 import type { NivelQualidade } from '../config/qualidade';
+import { LUZ_DO_DIA } from './ceu';
 import { superficieDaCalcada, superficieDoAsfalto, type Superficie } from './chao-texturas';
 import { molhaComChuva, UMIDADE } from './luzes';
 import { compartilhar } from './nivel';
-import { mapaDeNuvens } from './ruido-nuvens';
+import { TEMPO } from './vento';
+import { texturaDeGraos, texturaDeManchas } from './solo-material';
 
 export type TipoDeChao = 'asfalto' | 'tinta' | 'meioFio' | 'calcada' | 'terra' | 'detalhe';
 
@@ -17,18 +20,6 @@ const cor = (c: string): string => {
   const { r, g, b } = new Color(c);
   return `vec3(${n1(r)}, ${n1(g)}, ${n1(b)})`;
 };
-
-let manchas: DataTexture | null = null;
-function texturaDeManchas(): DataTexture {
-  if (manchas) return manchas;
-  const t = new DataTexture(mapaDeNuvens(128), 128, 128, RedFormat);
-  t.wrapS = t.wrapT = RepeatWrapping;
-  t.magFilter = LinearFilter;
-  t.minFilter = LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  t.needsUpdate = true;
-  return (manchas = t);
-}
 
 /** O que cada tipo de chão faz com a própria cor, depois das contas comuns a todos. */
 const COR_POR_TIPO: Readonly<Record<TipoDeChao, string>> = {
@@ -44,7 +35,8 @@ const COR_POR_TIPO: Readonly<Record<TipoDeChao, string>> = {
   calcada: `
     diffuseColor.rgb *= mix(0.72, 1.14, tom);`,
   terra: `
-    diffuseColor.rgb = mix(diffuseColor.rgb * (0.75 + 0.5 * miudo), vec3(0.16, 0.25, 0.08) * (0.7 + 0.6 * miudo), smoothstep(0.5, 0.66, tom));`,
+    vec2 graos = texture2D(graosDoChao, vChao.xz * 0.43).rg * 0.6 + texture2D(graosDoChao, mat2(0.45, 0.89, -0.89, 0.45) * vChao.xz * 0.19).rg * 0.4;
+    diffuseColor.rgb = mix(diffuseColor.rgb * (0.75 + 0.5 * miudo) * (0.5 + graos.g), vec3(0.16, 0.25, 0.08) * (0.7 + 0.6 * miudo) * mix(0.35, 1.65, graos.r), smoothstep(0.5, 0.66, tom + (graos.r - 0.5) * 0.2));`,
   detalhe: '',
 };
 const TEM_POCA: readonly TipoDeChao[] = ['asfalto', 'tinta', 'calcada', 'detalhe'];
@@ -59,7 +51,7 @@ export class MaterialChao extends MeshStandardMaterial {
   }
 
   override onBeforeCompile(shader: WebGLProgramParametersWithUniforms): void {
-    Object.assign(shader.uniforms, { manchas: { value: texturaDeManchas() }, umidade: UMIDADE });
+    Object.assign(shader.uniforms, { manchas: { value: texturaDeManchas() }, umidade: UMIDADE, graosDoChao: { value: texturaDeGraos() }, tempo: TEMPO, chuvaAgora: LUZ_DO_DIA.nublado });
     const depois = (codigo: string, trecho: string, extra: string): string => codigo.replace(`#include <${trecho}>`, `#include <${trecho}>\n${extra}`);
     const detalhe = this.tipo === 'detalhe';
     let v = depois(shader.vertexShader, 'common', `varying highp vec3 vChao;${detalhe ? '\nattribute vec4 recorte;' : ''}`);
@@ -70,7 +62,7 @@ export class MaterialChao extends MeshStandardMaterial {
         chaoNoMundo = instanceMatrix * chaoNoMundo;
       #endif
       vChao = (modelMatrix * chaoNoMundo).xyz;`);
-    let f = depois(shader.fragmentShader, 'common', 'varying highp vec3 vChao;\nuniform sampler2D manchas;\nuniform float umidade;');
+    let f = depois(shader.fragmentShader, 'common', 'varying highp vec3 vChao;\nuniform sampler2D manchas, graosDoChao;\nuniform float umidade, chuvaAgora;\nuniform highp float tempo;');
     f = depois(f, 'color_fragment', `
       float grande = texture2D(manchas, vChao.xz * ${n1(K.manchaGrande)}).r;
       float miudo = texture2D(manchas, vChao.xz * ${n1(K.manchaPequena)} + 0.37).r;
@@ -95,7 +87,22 @@ export class MaterialChao extends MeshStandardMaterial {
         radiance *= mix(1.0, ${n1(K.pocaCeu)}, poca);
       #endif`);
     // A água é lisa: o relevo do chão some embaixo dela.
-    shader.fragmentShader = depois(f, 'normal_fragment_maps', 'normal = normalize(mix(normal, nonPerturbedNormal, max(poca, umidade * 0.5)));');
+    shader.fragmentShader = depois(f, 'normal_fragment_maps', `
+      normal = normalize(mix(normal, nonPerturbedNormal, max(poca, umidade * 0.5)));
+      // Cada gota abre um anel na poça. Duas grades deslocadas, para não parecerem enfileiradas.
+      if (poca > 0.05 && chuvaAgora > 0.05 && length(vViewPosition) < 30.0) {
+        vec2 anel = vec2(0.0);
+        for (int i = 0; i < 2; i++) {
+          highp vec2 g = vChao.xz * ${n1(G.aneis)} * (1.0 + float(i) * 0.37) + float(i) * 7.3;
+          highp vec2 casa = floor(g);
+          float sorte = fract(sin(dot(casa, vec2(12.9898, 78.233))) * 43758.5453);
+          float t = fract(tempo * 1.3 + sorte);
+          vec2 d = fract(g) - 0.5 - (vec2(fract(sorte * 17.0), fract(sorte * 31.0)) - 0.5) * 0.4;
+          float r = length(d), onda = r - t * 0.45;
+          anel += d / max(r, 0.01) * sin(onda * 55.0) * smoothstep(0.1, 0.0, abs(onda)) * (1.0 - t) * step(sorte, chuvaAgora);
+        }
+        normal = normalize(normal + (viewMatrix * vec4(anel.x, 0.0, anel.y, 0.0)).xyz * poca * ${n1(G.forcaAnel)} * smoothstep(30.0, 12.0, length(vViewPosition)));
+      }`);
   }
 
   override customProgramCacheKey(): string {

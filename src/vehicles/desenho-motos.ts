@@ -1,6 +1,6 @@
 import {
   BufferAttribute, BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial,
-  SphereGeometry, Vector3,
+  Quaternion, SphereGeometry, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FORMA_POLICIA, formaDaRua, FORMAS, FORMAS_DA_RUA, raioPneu, type FormaMoto, type FormaRua } from '../config/motos';
@@ -93,43 +93,61 @@ interface Juntas {
   /** Corpo do piloto com a moto reta e quanto cada ponto anda com o guidão virado (`ESTERCO_REF`). */
   corpo: BufferGeometry;
   desvio: Float32Array;
+  /** Só do policial: quanto cada ponto anda com o braço do cassetete em cada posição de `GOLPES`. */
+  golpes: readonly Float32Array[];
 }
 
+/** Posições do braço do cassetete: lado, mão e para onde ele aponta (no espaço da moto; +X é a esquerda de quem pilota). */
+const GOLPES = ([1, -1] as const).flatMap((s) => [
+  { s, mao: [s * 0.4, 1.78, -0.12], aponta: [s * 0.3, 0.85, -0.45] },
+  { s, mao: [s * 0.7, 1.28, 0.16], aponta: [s * 0.94, -0.22, 0.2] },
+] as const);
+/** Cassetete guardado: preso no baú da direita. */
+const GUARDADO = { mao: [-0.385, 0.6, -0.5], aponta: [0, 0.35, -0.94] } as const;
+const CASSETETE = { raio: 0.019, comp: 0.58, punho: 0.1 } as const;
+
 /** Usa o corpo e a pose do piloto do jogador, para mãos e pés caírem no guidão e nas pedaleiras. */
-function juntasDoPiloto(modelo: ModeloPersonagem, apoios: Apoios, roupa: Aparencia): Juntas {
-  const posar = (esterco: number): BufferGeometry => {
-    modelo.posarNaMoto({ assento: apoios.assento, mao: (lado) => apoios.mao(lado, esterco), pe: apoios.pedaleira, emPe: 0, maoSolta: 0, grau: 0 });
+function juntasDoPiloto(modelo: ModeloPersonagem, apoios: Apoios, roupa: Aparencia, comGolpes = false): Juntas {
+  const posar = (esterco: number, g?: (typeof GOLPES)[number]): BufferGeometry => {
+    modelo.posarNaMoto({ assento: apoios.assento, mao: (lado) => (g && lado === g.s ? g.mao : apoios.mao(lado, esterco)), pe: apoios.pedaleira, emPe: 0, maoSolta: 0, grau: 0 });
     return modelo.copiarPose(roupa);
   };
+  const golpes = comGolpes ? GOLPES.map((g) => posar(0, g)) : [];
   const [direita, esquerda, corpo] = [posar(ESTERCO_REF), posar(-ESTERCO_REF), posar(0)];
+  const reto = corpo.getAttribute('position').array;
+  const aoBater = golpes.map((g) => Float32Array.from(g.getAttribute('position').array, (v, i) => v - reto[i]!));
   const [a, b] = [direita.getAttribute('position').array, esquerda.getAttribute('position').array];
   // Metade da diferença entre os dois lados, como nas peças do guidão.
   const desvio = Float32Array.from(a, (v, i) => (v - b[i]!) / 2);
-  for (const g of [direita, esquerda]) g.dispose();
-  return { apoios, tronco: modelo.partes[0]?.grupo.matrixWorld.clone() ?? new Matrix4(), corpo, desvio };
+  for (const g of [direita, esquerda, ...golpes]) g.dispose();
+  return { apoios, tronco: modelo.partes[0]?.grupo.matrixWorld.clone() ?? new Matrix4(), corpo, desvio, golpes: aoBater };
 }
 
 /** Geometria pronta do piloto: as peças do corpo que interessam, mais as que não se mexem com o guidão. */
-function comDesvio(pecas: { g: BufferGeometry; desvio: Float32Array | null }[]): BufferGeometry {
+function comDesvio(pecas: { g: BufferGeometry; desvio: Float32Array | null; golpes?: readonly Float32Array[] }[]): BufferGeometry {
   const unida = mergeGeometries(pecas.map((p) => p.g));
-  const todos = new Float32Array(unida.getAttribute('position').count * 3);
-  let de = 0;
-  for (const { g, desvio } of pecas) {
-    if (desvio) todos.set(desvio, de);
-    de += g.getAttribute('position').count * 3;
-  }
-  unida.morphAttributes['position'] = [new BufferAttribute(todos, 3)];
+  const formas = 1 + Math.max(0, ...pecas.map((p) => p.golpes?.length ?? 0));
+  unida.morphAttributes['position'] = Array.from({ length: formas }, (_, f) => {
+    const todos = new Float32Array(unida.getAttribute('position').count * 3);
+    let de = 0;
+    for (const { g, desvio, golpes } of pecas) {
+      const meu = f === 0 ? desvio : golpes?.[f - 1];
+      if (meu) todos.set(meu, de);
+      de += g.getAttribute('position').count * 3;
+    }
+    return new BufferAttribute(todos, 3);
+  });
   unida.morphTargetsRelative = true;
   return unida;
 }
 
 /** Recorta do corpo os triângulos das tintas pedidas e pinta cada um. Sem cor na lista, a tinta fica de fora. */
-function vestir(j: Juntas, cores: Partial<Record<NomeTinta, string>>): { g: BufferGeometry; desvio: Float32Array } {
-  const { corpo, desvio } = j;
+function vestir(j: Juntas, cores: Partial<Record<NomeTinta, string>>): { g: BufferGeometry; desvio: Float32Array; golpes: Float32Array[] } {
+  const { corpo, desvio, golpes } = j;
   const [pos, normal, tinta, sombra] = ['position', 'normal', 'tinta', 'sombra'].map((n) => corpo.getAttribute(n)) as
     [BufferAttribute, BufferAttribute, BufferAttribute, BufferAttribute];
   const porNumero = new Map(Object.entries(cores).map(([nome, c]) => [numeroDaTinta(nome as NomeTinta), new Color(c)]));
-  const saida = { pos: [] as number[], normal: [] as number[], cor: [] as number[], desvio: [] as number[] };
+  const saida = { pos: [] as number[], normal: [] as number[], cor: [] as number[], desvio: [] as number[], golpes: golpes.map(() => [] as number[]) };
   const indice = corpo.index!;
   for (let k = 0; k < indice.count; k++) {
     const i = indice.getX(k);
@@ -140,12 +158,30 @@ function vestir(j: Juntas, cores: Partial<Record<NomeTinta, string>>): { g: Buff
     const s = sombra.getX(i);
     saida.cor.push(c.r * s, c.g * s, c.b * s, 0.9);
     saida.desvio.push(desvio[i * 3]!, desvio[i * 3 + 1]!, desvio[i * 3 + 2]!);
+    golpes.forEach((d, n) => saida.golpes[n]!.push(d[i * 3]!, d[i * 3 + 1]!, d[i * 3 + 2]!));
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(saida.pos), 3));
   g.setAttribute('normal', new BufferAttribute(new Float32Array(saida.normal), 3));
   g.setAttribute('color', new BufferAttribute(new Float32Array(saida.cor), 4));
-  return { g, desvio: new Float32Array(saida.desvio) };
+  return { g, desvio: new Float32Array(saida.desvio), golpes: saida.golpes.map((d) => new Float32Array(d)) };
+}
+
+/** O cassetete: nasce preso no baú e vai para a mão quando o braço sobe. */
+function cassetete(): { g: BufferGeometry; desvio: null; golpes: Float32Array[] } {
+  const { raio, comp, punho } = CASSETETE;
+  const em = (mao: readonly number[], aponta: readonly number[]): BufferGeometry => {
+    const gira = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(...(aponta as [number, number, number])).normalize());
+    const lugar = new Matrix4().compose(new Vector3(...(mao as [number, number, number])), gira, new Vector3(1, 1, 1));
+    const p = new Pecas();
+    p.por(new CylinderGeometry(raio, raio * 0.85, comp, 7).translate(0, comp / 2 - punho, 0).applyMatrix4(lugar), COR.preto);
+    p.por(new CylinderGeometry(raio * 1.5, raio * 1.5, 0.02, 7).translate(0, 0.06, 0).applyMatrix4(lugar), COR.metal);
+    return p.montar();
+  };
+  const g = em(GUARDADO.mao, GUARDADO.aponta);
+  const base = g.getAttribute('position').array;
+  const golpes = GOLPES.map(({ mao, aponta }) => Float32Array.from(em(mao, aponta).getAttribute('position').array, (v, i) => v - base[i]!));
+  return { g, desvio: null, golpes };
 }
 
 const ROUPA_CIVIL: Aparencia = { molde: 'camiseta', barra: 'jeans', calcado: 'tenis' };
@@ -214,7 +250,7 @@ function geometriaPolicial(j: Juntas): BufferGeometry {
   const corpo = vestir(j, {
     camisa: COR.farda, faixa: COR.farda, pele: COR.pele, braco: COR.farda, bermuda: COR.fardaEscura, perna: COR.fardaEscura, tenis: COR.bota, sola: COR.bota,
   });
-  return comDesvio([{ g: p.montar(), desvio: null }, corpo]);
+  return comDesvio([{ g: p.montar(), desvio: null }, corpo, cassetete()]);
 }
 
 /** Malhas de um modelo, com o piloto na medida dele. */
@@ -253,7 +289,7 @@ function moldesDe(id: string, f: FormaMoto, policia: boolean): Moldes {
   separar(fixa, f.detalhe, tinta1, resto1);
   separar(frente, f.detalhe, tinta2, resto2);
   const direcao = direcaoDaForma(f);
-  const juntas = juntasDoPiloto(boneco, apoiosDaForma(f), policia ? ROUPA_POLICIAL : ROUPA_CIVIL);
+  const juntas = juntasDoPiloto(boneco, apoiosDaForma(f), policia ? ROUPA_POLICIAL : ROUPA_CIVIL, policia);
   boneco.descartar();
   const doCivil = (): BufferGeometry => {
     const fixo = new Pecas();
@@ -289,6 +325,8 @@ export class DesenhoMotos {
 
   /** Leva o esterço da moto sendo desenhada para `setMorphAt`. */
   private readonly virado = Object.assign(new Mesh(), { morphTargetInfluences: [0] });
+  /** O mesmo para o policial, que também tem as posições do cassetete. */
+  private readonly batendo = Object.assign(new Mesh(), { morphTargetInfluences: [0, ...GOLPES.map(() => 0)] });
   // Reaproveitados a cada quadro, para não criar lixo de memória.
   private readonly moto = new Matrix4();
   private readonly m = new Matrix4();
@@ -301,6 +339,8 @@ export class DesenhoMotos {
     // Rodas e capacetes não viram com o guidão. Com material próprio, o Three.js não troca de shader no meio do quadro.
     const coresRodas = new MaterialTransito();
     const tintaCapacete = tinta.clone();
+    // O policial tem mais formas que o resto: outro shader, outro material.
+    const coresPolicial = new MaterialTransito();
     const tecido = new MeshStandardMaterial({ roughness: 0.85, vertexColors: true });
     const luz = (color: string, emissive: string): MeshStandardMaterial =>
       new MeshStandardMaterial({ color, emissive, emissiveIntensity: 2 });
@@ -312,7 +352,7 @@ export class DesenhoMotos {
         mecanica: this.criar(`mecanica-${id}`, g.mecanica, cores, maximo, true),
         rodaFrente: this.criar(`roda-frente-${id}`, g.rodas[0], coresRodas, maximo, true),
         rodaTras: this.criar(`roda-tras-${id}`, g.rodas[1], coresRodas, maximo, true),
-        piloto: this.criar(`piloto-${id}`, g.piloto, cores, maximo, true),
+        piloto: this.criar(`piloto-${id}`, g.piloto, policia ? coresPolicial : cores, maximo, true),
         camisa: g.camisa && this.criar(`camisa-${id}`, g.camisa, tecido, maximo, true, true),
         cabeca: g.cabeca, direcao: g.direcao, eixo: f.entreEixos / 2, raioTras: raioPneu(f.pneus[1]),
       };
@@ -345,7 +385,8 @@ export class DesenhoMotos {
       // A da frente rola no próprio eixo e vira em volta do garfo.
       n.makeRotationAxis(c.direcao.eixo, -p.esterco).multiply(m.makeRotationX(p.rodas)).setPosition(c.direcao.pivo).premultiply(moto);
       this.por(c.rodaFrente, n);
-      this.por(c.piloto, moto);
+      if (c === this.daPolicia) this.porPolicial(moto, p);
+      else this.por(c.piloto, moto);
       if (c.camisa) {
         this.por(c.camisa, moto, this.cor(p.camisa));
         this.por(this.capacetes, n.makeTranslation(c.cabeca).premultiply(moto), this.corCapacete(p.camisa));
@@ -370,6 +411,21 @@ export class DesenhoMotos {
     }
   }
 
+  private porPolicial(moto: Matrix4, p: PoseMotoNpc): void {
+    const { piloto } = this.daPolicia;
+    const formas = this.batendo.morphTargetInfluences;
+    formas.fill(0);
+    formas[0] = p.esterco / ESTERCO_REF;
+    if (p.golpe) {
+      const de = p.golpe.lado > 0 ? 1 : 3;
+      formas[de] = p.golpe.erguido;
+      formas[de + 1] = p.golpe.batendo;
+    }
+    piloto.setMatrixAt(piloto.count, moto);
+    piloto.setMorphAt(piloto.count, this.batendo);
+    piloto.count++;
+  }
+
   private por(malha: InstancedMesh, matriz: Matrix4, cor?: Color): void {
     malha.setMatrixAt(malha.count, matriz);
     if (malha.morphTexture) malha.setMorphAt(malha.count, this.virado);
@@ -383,7 +439,8 @@ export class DesenhoMotos {
     const malha = new InstancedMesh(g, material, n);
     malha.name = nome;
     // Cria a tabela de esterços com espaço para todas, antes de zerar a contagem.
-    if (g.morphAttributes['position']) malha.setMorphAt(0, this.virado);
+    const formas = g.morphAttributes['position']?.length ?? 0;
+    if (formas) malha.setMorphAt(0, formas > 1 ? this.batendo : this.virado);
     malha.count = 0;
     malha.visible = false;
     malha.castShadow = sombra;

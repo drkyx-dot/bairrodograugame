@@ -5,6 +5,7 @@ export const LOCAIS_VISUAL = {
   vaoDesmanche: 3.6,
   vaoOficina: 3.4,
   vaoDelegacia: 3,
+  vaoAutoescola: 3,
   /** O piso fica este tanto acima da calçada, para não piscar. */
   piso: 0.04,
   /** Claridade do salão sem lâmpada, força e alcance (m) de cada lâmpada. */
@@ -15,6 +16,7 @@ export const LOCAIS_VISUAL = {
   corLampadaDesmanche: '#dcecff',
   corLampadaOficina: '#fff4e0',
   corLampadaDelegacia: '#eef4ff',
+  corLampadaAutoescola: '#fff6e4',
   corLampadaCasa: '#ffe2b0',
   brilhoLampada: 1.6,
   /** De noite, quanto as lâmpadas clareiam o salão e quem está dentro dele. */

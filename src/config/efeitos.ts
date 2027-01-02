@@ -13,7 +13,7 @@ export const TUTORIAL = {
   comemorar: 0.9,
 } as const;
 
-export type TipoParticula = 'poeira' | 'areia' | 'fumaca' | 'escape' | 'faisca' | 'respingo' | 'folha' | 'florAmarela' | 'florRosa' | 'lasca';
+export type TipoParticula = 'poeira' | 'areia' | 'fumaca' | 'escape' | 'faisca' | 'respingo' | 'borrifo' | 'folha' | 'florAmarela' | 'florRosa' | 'lasca';
 
 interface FichaParticula {
   cor: string;
@@ -29,12 +29,14 @@ interface FichaParticula {
 }
 
 export const PARTICULAS: Readonly<Record<TipoParticula, FichaParticula>> = {
-  poeira: { cor: '#c98f5c', tamanho: [0.25, 1.3], vida: 1.1, forca: 0.42, peso: 0.25, freio: 2.2 },
-  areia: { cor: '#ecd6a4', tamanho: [0.2, 0.9], vida: 0.8, forca: 0.5, peso: -2, freio: 1.8 },
-  fumaca: { cor: '#e6e3de', tamanho: [0.25, 1.5], vida: 1.3, forca: 0.36, peso: 0.7, freio: 2 },
-  escape: { cor: '#b9bcbf', tamanho: [0.05, 0.24], vida: 0.5, forca: 0.14, peso: 0.5, freio: 1.5 },
+  poeira: { cor: '#bf9468', tamanho: [0.35, 2.3], vida: 1.7, forca: 0.26, peso: 0.25, freio: 2.2 },
+  areia: { cor: '#e6d2a4', tamanho: [0.3, 1.3], vida: 0.95, forca: 0.55, peso: -2, freio: 1.8 },
+  fumaca: { cor: '#e6e3de', tamanho: [0.35, 2.6], vida: 1.9, forca: 0.24, peso: 0.7, freio: 2 },
+  escape: { cor: '#b9bcbf', tamanho: [0.07, 0.42], vida: 0.7, forca: 0.2, peso: 0.5, freio: 1.5 },
   faisca: { cor: '#ffc04a', tamanho: [0.07, 0.03], vida: 0.45, forca: 1, peso: -9, freio: 0.6 },
   respingo: { cor: '#c9d8e2', tamanho: [0.05, 0.22], vida: 0.45, forca: 0.45, peso: -8, freio: 0.8 },
+  // Névoa de água que o pneu levanta no chão encharcado.
+  borrifo: { cor: '#c3ced6', tamanho: [0.3, 1.9], vida: 0.9, forca: 0.22, peso: -0.6, freio: 1.9 },
   // Folhas e pétalas caem devagar; lascas de madeira e concreto, depressa.
   folha: { cor: '#5b9a45', tamanho: [0.17, 0.14], vida: 2.6, forca: 1, peso: -1.9, freio: 1.5 },
   florAmarela: { cor: '#f5c62a', tamanho: [0.17, 0.14], vida: 2.8, forca: 1, peso: -1.7, freio: 1.5 },
@@ -46,7 +48,7 @@ export const EFEITOS = {
   /** Quantas partículas existem ao mesmo tempo, por qualidade. */
   maximo: { celular: 70, baixa: 140, media: 320, alta: 600 },
   /** Partículas por segundo de cada efeito com força total. */
-  porSegundo: { poeira: 32, areia: 38, fumaca: 42, escape: 9, faisca: 90, respingo: 60, folha: 0, florAmarela: 0, florRosa: 0, lasca: 0 },
+  porSegundo: { poeira: 32, areia: 38, fumaca: 42, escape: 9, faisca: 90, respingo: 60, borrifo: 30, folha: 0, florAmarela: 0, florRosa: 0, lasca: 0 },
   /** Marcas de pneu no asfalto: quantas ficam, largura (m), distância entre elas (m) e quanto duram (s). */
   marcas: 260,
   larguraMarca: 0.1,
@@ -76,6 +78,8 @@ export const SONS = {
   dinheiro: 0.12,
   aviso: 0.07,
   estrela: 0.12,
+  preso: 0.3,
+  radar: 0.3,
   clique: 0.05,
   capacete: 0.14,
   passarinho: 0.035,

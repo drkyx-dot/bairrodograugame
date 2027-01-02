@@ -1,17 +1,17 @@
 import {
-  BoxGeometry, BufferAttribute, ConeGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, RepeatWrapping,
-  ShaderMaterial, Color,
+  BoxGeometry, Color, ConeGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, RepeatWrapping,
 } from 'three';
 import { AVENIDA as A, CORES_FORA as COR, FIM, ORLA as O } from '../config/mundo';
 import { CIDADE as C } from '../config/cidade';
-import { LUZ_DO_DIA } from './cenario';
 import { criarSorteio } from './cidade-dados';
 import { marcarDonos } from './esconder';
 import { alturaFora, type Fora } from './fora-dados';
 import { molhaComChuva, type Lampada } from './luzes';
 import { BLOCO_PALMEIRAS } from '../config/natureza';
+import { criarMar } from './mar';
 import { instanciarArvores, MATERIAL_CORES, Montagem, repartir } from './natureza';
 import { desenharTextura } from './pista-visual';
+import { MATERIAL_AREIA } from './solo-material';
 import { chaveDe, corDoGuardaSol, guardaSois } from './soltos-dados';
 import { partesDoModelo } from './soltos-modelos';
 
@@ -46,98 +46,18 @@ function criarCalcadao(): Mesh {
   return piso;
 }
 
-/** Areia em descida, mais escura onde a água alcança. */
+/** Areia em descida. A parte molhada, as ondinhas do vento e as conchas são do material. */
 function criarAreia(): Mesh {
-  const larg = 760;
   const prof = O.areiaFim - O.calcadaoFim;
-  const g = new PlaneGeometry(larg, prof, 95, 24).rotateX(-Math.PI / 2);
+  const g = new PlaneGeometry(760, prof, 8, 1).rotateX(-Math.PI / 2);
   const pos = g.getAttribute('position');
-  const cores = new Float32Array(pos.count * 3);
-  const seca = new Color(COR.areia);
-  const molhada = new Color(COR.areiaMolhada);
-  const c = new Color();
-  for (let i = 0; i < pos.count; i++) {
-    const t = pos.getZ(i) / prof + 0.5;
-    const x = pos.getX(i);
-    pos.setY(i, t * O.fundo);
-    const agua = Math.min(1, Math.max(0, (O.mar + 0.32 - t * O.fundo) / -0.3 + 1));
-    c.copy(seca).multiplyScalar(0.96 + 0.06 * Math.sin(x * 0.31 + t * 19) * Math.sin(t * 40 + x * 0.12)).lerp(molhada, agua);
-    cores.set([c.r, c.g, c.b], i * 3);
-  }
-  g.setAttribute('color', new BufferAttribute(cores, 3));
+  for (let i = 0; i < pos.count; i++) pos.setY(i, (pos.getZ(i) / prof + 0.5) * O.fundo);
   g.computeVertexNormals();
-  const areia = new Mesh(g, MATERIAL_CORES);
+  const areia = new Mesh(g, MATERIAL_AREIA);
   areia.position.set(FIM / 2, 0, (O.calcadaoFim + O.areiaFim) / 2);
   areia.receiveShadow = true;
   areia.name = 'areia';
   return areia;
-}
-
-/** Mar até o horizonte: ondas, brilho do sol e espuma na beira, tudo na placa de vídeo. */
-export class Mar {
-  readonly malha: Mesh;
-  private readonly tempo = { value: 0 };
-
-  constructor() {
-    const material = new ShaderMaterial({
-      transparent: true,
-      uniforms: {
-        tempo: this.tempo, alto: { value: LUZ_DO_DIA.meio }, baixo: { value: LUZ_DO_DIA.baixo }, sol: { value: LUZ_DO_DIA.sol },
-        corSol: { value: LUZ_DO_DIA.corSol }, claro: LUZ_DO_DIA.claro, nublado: LUZ_DO_DIA.nublado,
-        beira: { value: O.calcadaoFim + (O.mar / O.fundo) * (O.areiaFim - O.calcadaoFim) },
-      },
-      vertexShader: /* glsl */ `
-        varying vec3 vP;
-        void main() {
-          vP = (modelMatrix * vec4(position, 1.0)).xyz;
-          gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform vec3 alto, baixo, sol, corSol;
-        uniform float tempo, claro, beira, nublado;
-        varying vec3 vP;
-        void main() {
-          vec3 olhar = vP - cameraPosition;
-          float d = length(olhar);
-          olhar /= d;
-          // Inclinação da água: soma de ondas em direções diferentes, mais lisa ao longe.
-          vec2 p = vP.xz;
-          float perto = 1.0 / (1.0 + d * 0.02);
-          vec2 n = vec2(0.0, 0.10) * cos(p.y * 0.42 + tempo * 1.3 + sin(p.x * 0.05) * 1.5);
-          n += vec2(0.07, 0.05) * cos(dot(p, vec2(0.9, 0.6)) + tempo * 1.7);
-          n += vec2(-0.06, 0.05) * cos(dot(p, vec2(-1.4, 1.1)) + tempo * 2.3) * perto;
-          n += vec2(0.05, 0.05) * cos(dot(p, vec2(2.9, 2.3)) - tempo * 3.1) * perto;
-          vec3 normal = normalize(vec3(-n.x, 1.0, -n.y));
-          float espelho = 0.05 + 0.95 * pow(1.0 - max(dot(-olhar, normal), 0.0), 4.0);
-          float dentro = p.y - beira;
-          vec3 raso = vec3(0.16, 0.62, 0.60), fundo = vec3(0.02, 0.22, 0.34);
-          vec3 cor = mix(raso, fundo, smoothstep(0.0, 34.0, dentro)) * claro;
-          vec3 r = reflect(olhar, normal);
-          cor = mix(cor, mix(baixo, alto, smoothstep(0.0, 0.5, r.y)), min(espelho, 0.5));
-          cor += corSol * pow(max(dot(r, sol), 0.0), 260.0) * 2.2 * claro * (1.0 - nublado);
-          // Espuma: três linhas que chegam e somem na areia.
-          float vai = sin(tempo * 0.7 + p.x * 0.03) * 1.6 + sin(p.x * 0.21 + tempo * 0.4) * 0.5;
-          float espuma = smoothstep(1.3, 0.0, abs(dentro - 1.0 - vai));
-          float linha = fract((dentro + vai * 0.5 + sin(p.x * 0.09) * 1.2) / 9.0 + tempo * 0.09);
-          espuma += smoothstep(0.93, 1.0, linha) * smoothstep(30.0, 6.0, dentro) * (0.55 + 0.45 * sin(p.x * 1.3 + p.y * 2.0));
-          cor = mix(cor, vec3(0.95, 0.98, 1.0) * (0.25 + 0.75 * claro), clamp(espuma, 0.0, 1.0) * 0.8);
-          // O horizonte engole o mar, como a neblina faz com o resto.
-          cor = mix(cor, baixo, smoothstep(170.0, 520.0, d) * 0.85);
-          float a = smoothstep(vai - 1.6, vai + 5.0, dentro + 1.0) * 0.35 + 0.62;
-          gl_FragColor = vec4(cor, dentro < vai - 1.0 ? 0.0 : a);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    });
-    this.malha = new Mesh(new PlaneGeometry(1500, 620).rotateX(-Math.PI / 2), material);
-    this.malha.position.set(FIM / 2, O.mar, O.calcadaoFim + 310);
-    this.malha.name = 'mar';
-    this.malha.renderOrder = 1;
-  }
-
-  atualizar(dt: number): void {
-    this.tempo.value = (this.tempo.value + dt) % 3600;
-  }
 }
 
 function criarQuiosques(): Mesh {
@@ -194,7 +114,7 @@ function criarBarcos(): Mesh {
   return malha;
 }
 
-export function criarOrla(fora: Fora): { grupo: Group; mar: Mar } {
+export function criarOrla(fora: Fora): Group {
   const grupo = new Group();
   grupo.name = 'orla';
   const meioFio = new Mesh(
@@ -202,14 +122,13 @@ export function criarOrla(fora: Fora): { grupo: Group; mar: Mar } {
   );
   meioFio.position.set((A.calcadaFim - 6) / 2, C.calcada - 0.2, (O.calcadaoInicio + O.calcadaoFim) / 2);
   meioFio.receiveShadow = true;
-  const mar = new Mar();
-  grupo.add(meioFio, criarCalcadao(), criarAreia(), criarQuiosques(), criarGuardaSois(), criarBarcos(), mar.malha);
+  grupo.add(meioFio, criarCalcadao(), criarAreia(), criarQuiosques(), criarGuardaSois(), criarBarcos(), criarMar());
   for (const bloco of repartir(fora.palmeiras.filter((p) => p.z > FIM), (p) => p.x, BLOCO_PALMEIRAS)) {
     const palmeiras = instanciarArvores('palmeira', bloco, 'perto', { x: 0, z: 0 }, C.calcada);
     palmeiras.castShadow = true;
     grupo.add(palmeiras);
   }
-  return { grupo, mar };
+  return grupo;
 }
 
 /** Luzes do calçadão e dos quiosques. */

@@ -5,6 +5,7 @@ import { RELOGIO } from '../config/clima';
 import { PECAS_MOTO } from '../config/dano';
 import { MISSOES } from '../config/missoes';
 import { lerDano, semDano, type Dano } from '../gameplay/dano';
+import { lerMultas, type Multa } from '../gameplay/radares';
 import { guardaRoupaInicial, lerGuardaRoupa, type GuardaRoupa } from '../gameplay/guarda-roupa';
 
 /** Aumente ao mudar o formato, e ensine a conversão em `CONVERSOES`. */
@@ -31,6 +32,8 @@ export interface Progresso {
   missoes: string[];
   /** Tem carteira de motorista. */
   cnh: boolean;
+  /** Multas de radar a pagar, da mais velha para a mais nova. Save antigo começa sem nenhuma. */
+  multas: Multa[];
   /** O que ele veste e as roupas que comprou. Save antigo começa com o visual de fábrica. */
   roupas: GuardaRoupa;
   /** Hora em que ele acordou da última vez: é quando o jogo começa ao continuar. */
@@ -53,6 +56,7 @@ export const progressoInicial = (): Progresso => ({
   desafios: [],
   missoes: [],
   cnh: false,
+  multas: [],
   roupas: guardaRoupaInicial(),
   acordou: RELOGIO.inicio,
   estatisticas: {
@@ -95,6 +99,7 @@ export function interpretar(texto: string, conversoes = CONVERSOES, versaoAtual 
 
   const p = progressoInicial();
   p.cnh = bruto['cnh'] === true;
+  p.multas = lerMultas(bruto['multas']);
   p.roupas = lerGuardaRoupa(bruto['roupas']);
   if (typeof bruto['acordou'] === 'number') p.acordou = numero(bruto['acordou'], 23.99);
   p.dinheiro = Math.floor(numero(bruto['dinheiro']));

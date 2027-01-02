@@ -2,8 +2,10 @@ import { BoxGeometry, BufferGeometry, Color, Float32BufferAttribute, Group, Inst
 import { AVENIDA as A, ESTRADA as E, PORTAO_NORTE, ROTATORIA } from '../config/mundo';
 import type { Fora } from './fora-dados';
 import { materialTinta } from './chao-material';
-import { instanciarArvores, MATERIAL_CORES, MATERIAL_CORES_INSTANCIADO, Montagem } from './natureza';
+import { instanciarArvores, MATERIAL_CORES_INSTANCIADO, Montagem } from './natureza';
 import { alturaNaSerra, alturasDaSerra, cantos, COLUNAS, FIM_ESTRADA, LINHAS, pertoDaEstrada, TRACADO } from './relevo';
+import { corDoMato } from './grama';
+import { MATERIAL_MATO } from './solo-material';
 
 /** O asfalto fica este tanto acima do chão da física, e o mato desce embaixo dele. */
 const ACIMA = 0.04;
@@ -27,8 +29,6 @@ function criarTerreno(): Group {
   const grupo = new Group();
   const a = alturasDaSerra();
   const n = COLUNAS + 1;
-  const claro = new Color('#93b865');
-  const escuro = new Color('#5f9a55');
   const terra = new Color('#b08b5c');
   const c = new Color();
   const BLOCO = 27;
@@ -37,7 +37,7 @@ function criarTerreno(): Group {
     const x = E.x0 + (k % n) * E.celula;
     const z = E.z0 + Math.floor(k / n) * E.celula;
     const { distancia } = pertoDaEstrada(x, z);
-    c.copy(escuro).lerp(claro, 0.5 + 0.5 * Math.sin(x * 0.11 + 2) * Math.cos(z * 0.09) + 0.2 * Math.sin(x * 0.7) * Math.sin(z * 0.6));
+    corDoMato(x, z, c);
     if (distancia < 12) c.lerp(terra, 0.75 * (1 - Math.max(0, distancia - 8) / 4));
     const inclina = Math.abs((a[k + 1] ?? y) - y) + Math.abs((a[k + n] ?? y) - y);
     c.lerp(terra, Math.min(0.8, Math.max(0, inclina - 1.6) * 0.5));
@@ -64,7 +64,7 @@ function criarTerreno(): Group {
           }
         }
       }
-      grupo.add(malha(posicoes, indices, MATERIAL_CORES, 'serra', { cor }));
+      grupo.add(malha(posicoes, indices, MATERIAL_MATO, 'serra', { cor }));
     }
   }
   return grupo;
@@ -171,7 +171,7 @@ export function criarSerra(fora: Fora, asfalto: MeshStandardMaterial): Group {
     for (const lado of [0, 1]) {
       const lista = fora.arvores.filter((a) => a.especie === especie && a.z < -6 && Number(a.x > A.centro / 2) === lado);
       if (!lista.length) continue;
-      const im = instanciarArvores(especie, lista, 'longe', { x: 0, z: 0 }, 0);
+      const im = instanciarArvores(especie, lista, 'medio', { x: 0, z: 0 }, 0);
       const m = new Matrix4();
       lista.forEach((a, i) => {
         im.getMatrixAt(i, m);

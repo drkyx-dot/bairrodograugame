@@ -1,5 +1,5 @@
 import {
-  CHUVA, HORA_FIXA, MOMENTOS, RELOGIO as R, type MomentoDoDia, type OpcaoClima, type OpcaoHora,
+  CHUVA, HORA_FIXA, MOMENTOS, NEVOA as N, RELOGIO as R, type MomentoDoDia, type OpcaoClima, type OpcaoHora,
 } from '../config/clima';
 import { SONO } from '../config/locais';
 import { limitar, misturar } from '../core/matematica';
@@ -36,6 +36,15 @@ export function momento(hora: number): { de: MomentoDoDia; ate: MomentoDoDia; t:
   return { de, ate, t: limitar((hora - de.hora) / (ate.hora - de.hora), 0, 1) };
 }
 
+/** Bruma rasteira de 0 a 1. `manha` é a sorteada para hoje. */
+export function brumaDaHora(hora: number, manha: number, chuva: number, molhado: number): number {
+  const [nasce, cheia, mingua, some] = N.manha;
+  const cedo = manha * suave(nasce, cheia, hora) * (1 - suave(mingua, some, hora));
+  // Com a chuva parando, a água do chão vira vapor.
+  const vapor = Math.max(N.chovendo * chuva, N.molhado * molhado);
+  return Math.min(1, Math.max(cedo, N.noite * quantoNoite(hora)) + vapor * (1 - cedo));
+}
+
 /** Relógio do bairro e tempo: decide a hora, a chuva e o quanto o chão está molhado. */
 export class Clima {
   hora: number = R.inicio;
@@ -46,11 +55,25 @@ export class Clima {
   opcaoHora: OpcaoHora = 'passa';
   opcaoClima: OpcaoClima = 'varia';
   private chovendo = false;
+  /** Bruma sorteada para a manhã de hoje. */
+  private manha: number;
+  private brumaAgora = 0;
   private falta: number;
   private proximoTrovao = 8;
 
   constructor(private readonly sorteio: () => number) {
     this.falta = this.entre(CHUVA.seco);
+    this.manha = this.entre(N.sorteio);
+    this.brumaAgora = this.alvoDaBruma;
+  }
+
+  /** Bruma rasteira agora, de 0 a 1. */
+  get bruma(): number {
+    return this.brumaAgora;
+  }
+
+  private get alvoDaBruma(): number {
+    return this.opcaoClima === 'neblina' ? N.fixa : brumaDaHora(this.hora, this.manha, this.chuva, this.molhado);
   }
 
   escolherHora(o: OpcaoHora): void {
@@ -83,7 +106,11 @@ export class Clima {
 
   /** Devolve o que mudou agora, para avisar e tocar. */
   passo(dt: number): 'comecou' | 'parou' | 'trovao' | null {
-    if (this.opcaoHora === 'passa') this.hora = (this.hora + dt / R.segundosPorHora) % 24;
+    if (this.opcaoHora === 'passa') {
+      const antes = this.hora;
+      this.hora = (this.hora + dt / R.segundosPorHora) % 24;
+      if (this.hora < antes) this.manha = this.entre(N.sorteio);
+    }
     let evento: 'comecou' | 'parou' | 'trovao' | null = null;
     let quer = this.opcaoClima === 'chuva';
     if (this.opcaoClima === 'varia') {
@@ -99,6 +126,8 @@ export class Clima {
     }
     this.chuva = limitar(this.chuva + (quer ? dt : -dt) / CHUVA.virar, 0, 1);
     this.molhado = limitar(this.molhado + (this.chuva > 0.25 ? dt / CHUVA.molhar : -dt / CHUVA.secar), 0, 1);
+    // Muda devagar mesmo quando a hora ou o tempo é trocado no menu.
+    this.brumaAgora += (this.alvoDaBruma - this.brumaAgora) * Math.min(1, dt / 4);
     if (this.chuva > 0.7 && (this.proximoTrovao -= dt) <= 0) {
       this.proximoTrovao = this.entre(CHUVA.trovao);
       evento ??= 'trovao';

@@ -114,6 +114,15 @@ const DE_COSTAS: readonly Quadro[] = [
   { t: 0.84, cintura: [0.7, -0.1], tronco: 0.5, maos: [[-0.24, 0.55, 0.2], [0.24, 0.55, 0.2]], pes: [[-0.12, 0.02, 0.01], [0.12, 0.02, 0.01]] },
   EM_PE,
 ];
+/** Rendição: mãos para cima, um joelho, o outro, e mãos na nuca. */
+const RENDIDO: readonly Quadro[] = [
+  { ...EM_PE, t: 0 },
+  { t: 0.24, cintura: [0.91, 0], tronco: -0.04, maos: [[-0.34, 1.72, 0.12], [0.34, 1.72, 0.12]], pes: [[-0.11, 0.02, 0], [0.11, 0.02, 0]] },
+  { t: 0.46, cintura: [0.6, -0.04], tronco: 0.16, maos: [[-0.36, 1.4, 0.16], [0.36, 1.4, 0.16]], pes: [[-0.12, 0.02, 0.3], [0.12, 0.1, -0.42]] },
+  { t: 0.68, cintura: [0.47, 0], tronco: 0.05, maos: [[-0.32, 1.24, 0.1], [0.32, 1.24, 0.1]], pes: [[-0.12, 0.07, -0.42], [0.12, 0.07, -0.42]] },
+  { t: 0.86, cintura: [0.45, -0.02], tronco: 0.12, maos: [[-0.1, 1.14, -0.1], [0.1, 1.14, -0.1]], pes: [[-0.12, 0.07, -0.43], [0.12, 0.07, -0.43]] },
+  { t: 1, cintura: [0.45, -0.02], tronco: 0.16, maos: [[-0.1, 1.13, -0.08], [0.1, 1.13, -0.08]], pes: [[-0.12, 0.07, -0.43], [0.12, 0.07, -0.43]] },
+];
 const suave = (t: number): number => t * t * (3 - 2 * t);
 const misturar3 = (a: P3, b: P3, t: number): Vector3 => new Vector3(...a).lerp(new Vector3(...b), t);
 
@@ -283,6 +292,25 @@ function alcancar(base: Object3D, dobra: Object3D, alvo: Vector3, tamanhos: read
   const ponta = new Vector3(0, -a - b * Math.cos(angulo), -b * Math.sin(angulo)).normalize();
   base.quaternion.copy(new Quaternion().setFromUnitVectors(ponta, direcao.normalize()));
   dobra.rotation.set(angulo, 0, 0);
+}
+
+/**
+ * Como `alcancar`, mas com o cotovelo apontado para `fora`: para mãos perto da cabeça. `peso` mistura com a pose atual.
+ */
+function alcancarAberto(base: Object3D, dobra: Object3D, alvo: Vector3, tamanhos: readonly [number, number], fora: Vector3, peso: number): void {
+  const [a, b] = tamanhos;
+  const direcao = alvo.clone().sub(base.position);
+  const d = limitar(direcao.length(), Math.abs(a - b) + 0.01, (a + b) * 0.998);
+  direcao.normalize();
+  const lado = fora.clone().addScaledVector(direcao, -fora.dot(direcao)).normalize();
+  const noOmbro = Math.acos(limitar((a * a + d * d - b * b) / (2 * a * d), -1, 1));
+  const cima = direcao.clone().multiplyScalar(Math.cos(noOmbro)).addScaledVector(lado, Math.sin(noOmbro));
+  const baixo = direcao.multiplyScalar(d).addScaledVector(cima, -a).normalize();
+  const y = cima.clone().negate();
+  const z = baixo.clone().addScaledVector(cima, -baixo.dot(cima)).normalize();
+  const giro = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(y.clone().cross(z), y, z));
+  base.quaternion.slerp(giro, peso);
+  dobra.rotation.x = misturar(dobra.rotation.x, -Math.acos(limitar(baixo.dot(cima), -1, 1)), peso);
 }
 
 /** Até onde o corpo pode ir em volta da cintura (m): usado para saber se ele aparece na tela. */
@@ -486,6 +514,30 @@ export class ModeloPersonagem {
   levantar(t: number): void {
     if (!this.caido) return;
     const { roteiro, partes } = this.caido;
+    this.interpretar(roteiro, t);
+    // No começo, sai de como o corpo caiu até a primeira pose.
+    const resto = 1 - suave(limitar(t / roteiro[0]!.t, 0, 1));
+    if (resto <= 0) return;
+    this.partes.forEach(({ grupo }, i) => {
+      grupo.position.lerp(partes[i]!.pos, resto);
+      grupo.quaternion.slerp(partes[i]!.rot, resto);
+    });
+  }
+
+  /** Ajoelha com as mãos na cabeça, com `t` de 0 (de pé) a 1 (rendido). */
+  render(t: number): void {
+    this.interpretar(RENDIDO, t);
+    // Com as mãos na nuca, olha para o chão.
+    const k = suave(limitar((t - 0.55) / 0.4, 0, 1));
+    this.cabeca.rotation.set(0.42 * k, 0, 0);
+    if (k <= 0) return;
+    for (const { ombro, cotovelo, lado } of this.bracos) {
+      alcancarAberto(ombro, cotovelo, new Vector3(lado * 0.1, 0.7, -0.07), BRACO, new Vector3(lado, 0.15, 0.25), k);
+    }
+  }
+
+  /** Põe o corpo em um momento de um roteiro de quadros. */
+  private interpretar(roteiro: readonly Quadro[], t: number): void {
     const k = Math.max(1, roteiro.findIndex((q) => q.t >= t));
     const a = roteiro[k - 1]!;
     const b = roteiro[k]!;
@@ -509,13 +561,6 @@ export class ModeloPersonagem {
     }
     for (const { mao } of this.bracos) mao.rotation.set(0, 0, 0);
     for (const perna of this.pernas) this.assentarPe(perna);
-    // No começo, sai de como o corpo caiu até a primeira pose.
-    const resto = 1 - suave(limitar(t / roteiro[0]!.t, 0, 1));
-    if (resto <= 0) return;
-    this.partes.forEach(({ grupo }, i) => {
-      grupo.position.lerp(partes[i]!.pos, resto);
-      grupo.quaternion.slerp(partes[i]!.rot, resto);
-    });
   }
 
   /** Pose sobre a moto. As coordenadas são as da moto, com a raiz do modelo na origem dela. */

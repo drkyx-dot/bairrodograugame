@@ -7,21 +7,25 @@ import { respirar } from '../core/loop';
 import type { Ponto, Pose } from '../player/personagem';
 import { criarArredores } from './arredores';
 import { criarAvenida } from './avenida-visual';
+import { criarBrilhosDasLampadas } from './brilhos';
 import { CarregadorQuadras, type Parte } from './carregador';
 import { criarCasas } from './casas';
 import type { Cenario } from './cenario';
 import { criarColisoresCidade, type ColisoresDePerto } from './cidade-colisao';
 import { criarPlanta, INICIO_CIDADE, INICIO_MOTO_CIDADE, ruaMaisProxima, type Planta, type Quadra } from './cidade-dados';
+import { Grama, ondeNasceCapim } from './grama';
 import { juntarQuadra } from './juntar';
 import { criarLocais, prepararLocais } from './locais';
 import { criarLampadas, type Lampada } from './luzes';
+import { criarPatio } from './autoescola-visual';
 import { criarCampo, criarPostes, criarPraca } from './mobiliario';
 import { criarMorro, lampadasDoMorro } from './morro-visual';
 import { criarArvores } from './natureza';
 import { Ocultador } from './esconder';
 import { AlemDaNeblina, leve } from './leveza';
 import { congelar, type Nivel } from './nivel';
-import { criarOrla, criarPostesDaOrla, lampadasDaOrla, type Mar } from './orla-visual';
+import { LUZ_DOS_POSTES } from './nevoa';
+import { criarOrla, criarPostesDaOrla, lampadasDaOrla } from './orla-visual';
 import { criarColisoresPista } from './pista-colisao';
 import { INICIO, INICIO_MOTO } from './pista-dados';
 import { criarVisualPista } from './pista-visual';
@@ -30,6 +34,7 @@ import { criarRuas, materialAsfalto } from './ruas';
 import { criarSerra } from './serra-visual';
 import { chaveDe, listarCoisas, MapaDeCoisas, objetosDaQuadra } from './soltos-dados';
 import { criarObjetos } from './soltos-modelos';
+import { passarTempo } from './vento';
 
 /** Um lugar jogável: o bairro ou a pista de testes. */
 export interface Lugar {
@@ -77,6 +82,7 @@ function partesDaQuadra(quadra: Quadra & { base?: number }, nivel: Nivel): Parte
   for (const p of quadra.predios ?? []) partes.push(() => criarPredio(p, quadra, nivel));
   if (quadra.locais.length) partes.push(() => criarLocais(quadra, nivel));
   if (quadra.tipo === 'campo') partes.push(() => criarCampo(quadra, nivel));
+  if (quadra.tipo === 'autoescola') partes.push(() => criarPatio(quadra, nivel));
   if (quadra.tipo === 'praca') partes.push(() => criarPraca(quadra, nivel));
   // De longe a geometria é simples: a quadra toda vai em um desenho só.
   const tamanho = nivel === 'perto' ? CASAS_POR_PARTE : quadra.casas.length;
@@ -91,21 +97,28 @@ function partesDaQuadra(quadra: Quadra & { base?: number }, nivel: Nivel): Parte
   return partes;
 }
 
-/** Uma lâmpada na ponta do braço de cada poste, mais as do morro e da orla. */
+/** Uma lâmpada na ponta do braço de cada poste, as do morro, as da orla e a luz que sai de cada loja. */
 function listarLampadas(planta: Planta): Lampada[] {
   const postes = [...planta.quadras.flatMap((q) => q.postes), ...planta.fora.postes];
   return [
     ...postes.map((p) => ({ x: p.x + p.lado * 1.8, y: 6.8, z: p.z, chao: CIDADE.calcada, raio: LUZES.raioPoste, dono: chaveDe(p.x, p.z) })),
     ...lampadasDoMorro(), ...lampadasDaOrla(),
+    ...planta.quadras.flatMap((q) => q.casas).filter((c) => c.toldo).map((c) => {
+      const d = c.prof / 2 + LUZES.vitrine.frente;
+      const { raio, forca } = LUZES.vitrine;
+      return { x: c.x + Math.sin(c.giro) * d, y: 2.6, z: c.z + Math.cos(c.giro) * d, chao: CIDADE.calcada, raio, forca, vitrine: true };
+    }),
   ];
 }
 
 export function criarBairro(): Lugar {
   const planta = criarPlanta();
+  const lampadas = listarLampadas(planta);
   const ocultador = new Ocultador();
+  ocultador.aoMudar = (chave, escondida) => LUZ_DOS_POSTES.acender(chave, !escondida);
   const mapa = new MapaDeCoisas(listarCoisas(planta));
   let carregador: CarregadorQuadras | null = null;
-  let mar: Mar | null = null;
+  const capim = new Grama(ondeNasceCapim(planta));
   let alemDaNeblina: AlemDaNeblina | null = null;
   const quadras = [...planta.quadras, ...planta.fora.setores];
   return {
@@ -117,12 +130,11 @@ export function criarBairro(): Lugar {
     criarColisores: (mundo) => criarColisoresCidade(mundo, planta, true, mapa),
     montar: async (cenario, aoProgredir) => {
       const fixo = new Group();
-      const orla = criarOrla(planta.fora);
-      mar = orla.mar;
       const partesFixas: readonly (() => Object3D)[] = [
-        () => criarRuas(planta), criarArredores, () => orla.grupo, criarPostesDaOrla, () => criarAvenida(planta.fora, materialAsfalto()),
-        () => criarMorro(planta.fora), () => criarSerra(planta.fora, materialAsfalto()), () => criarLampadas(listarLampadas(planta)),
+        () => criarRuas(planta), criarArredores, () => criarOrla(planta.fora), criarPostesDaOrla, () => criarAvenida(planta.fora, materialAsfalto()),
+        () => criarMorro(planta.fora), () => criarSerra(planta.fora, materialAsfalto()), () => criarLampadas(lampadas),
       ];
+      LUZ_DOS_POSTES.definir(lampadas);
       for (const [i, parte] of partesFixas.entries()) {
         fixo.add(parte());
         aoProgredir((0.15 * (i + 1)) / partesFixas.length);
@@ -130,8 +142,8 @@ export function criarBairro(): Lugar {
       }
       // Os postes da avenida usam o mesmo modelo dos do bairro.
       const postes = criarPostes({ ...planta.quadras[0]!, x: 0, z: 0, postes: planta.fora.postes }, 'perto');
-      fixo.add(postes);
-      cenario.cena.add(fixo);
+      fixo.add(postes, ...criarBrilhosDasLampadas(lampadas));
+      cenario.cena.add(fixo, capim.malha);
       congelar(fixo);
       alemDaNeblina = new AlemDaNeblina(fixo);
       ocultador.vigiar(fixo);
@@ -162,7 +174,8 @@ export function criarBairro(): Lugar {
       while (leve() && prepararLocais()) await respirar();
     },
     atualizar: (cenario, foco, dt) => {
-      mar?.atualizar(dt);
+      passarTempo(dt);
+      capim.atualizar(foco.x, foco.z, cenario.qualidade);
       alemDaNeblina?.atualizar(foco.x, foco.z, cenario.alcance);
       const faltam = carregador?.atualizar(foco.x, foco.z, QUALIDADE[cenario.qualidade], OBRA.partes, OBRA.orcamento);
       // Sobrou tempo: adianta o interior dos locais, que é a parte mais demorada, antes de alguém chegar perto.

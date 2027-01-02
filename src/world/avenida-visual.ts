@@ -7,14 +7,16 @@ import type { Fora } from './fora-dados';
 import { materialCalcada, materialTinta } from './chao-material';
 import { BLOCO_PALMEIRAS } from '../config/natureza';
 import { instanciarArvores, MATERIAL_CORES, Montagem, repartir } from './natureza';
+import { ehCalcadaDaAvenida, ehCanteiro } from './grama';
 import { FIM_ESTRADA } from './relevo';
 import { emMetros } from './ruas';
+import { MATERIAL_MATO } from './solo-material';
 
 /** Canteiro redondo no meio de cada rotatória. */
-function rotatorias(m: Montagem): void {
+function rotatorias(m: Montagem, grama: Montagem): void {
   for (const [x, z] of [[A.centro, A.rotatoriaZ], [FIM_ESTRADA.x, FIM_ESTRADA.z]] as const) {
     m.por(new CylinderGeometry(ROTATORIA.ilha, ROTATORIA.ilha, 0.34, 28), '#ddd6c8', x, 0.17, z);
-    m.por(new CylinderGeometry(ROTATORIA.ilha - 0.3, ROTATORIA.ilha - 0.3, 0.06, 28), COR.grama, x, 0.36, z);
+    grama.por(new CylinderGeometry(ROTATORIA.ilha - 0.3, ROTATORIA.ilha - 0.3, 0.06, 28), COR.grama, x, 0.36, z);
     for (let k = 0; k < 9; k++) {
       const a = (k / 9) * Math.PI * 2;
       m.por(new SphereGeometry(0.34, 7, 5), k % 3 ? '#4f9450' : '#d76fb5', x + Math.sin(a) * 1.6, 0.52, z + Math.cos(a) * 1.6);
@@ -36,19 +38,23 @@ export function criarAvenida(fora: Fora, asfalto: MeshStandardMaterial): Group {
   grupo.add(pista);
 
   const m = new Montagem();
+  const grama = new Montagem();
   const pisos: PlaneGeometry[] = [];
   // As calçadas e os canteiros têm o tamanho exato dos colisores.
   for (const c of fora.colisores) {
-    if (c.x < inicio || c.z > A.largoInicio || c.z < -6 || c.y >= 0 || c.alt > 1) continue;
-    const canteiro = c.x < A.centro;
+    if (!ehCalcadaDaAvenida(c)) continue;
+    const canteiro = ehCanteiro(c);
     m.por(new BoxGeometry(c.larg, c.alt, c.prof), '#ddd6c8', c.x, c.y + c.alt / 2, c.z);
-    if (canteiro) m.por(new BoxGeometry(c.larg - 0.5, 0.02, c.prof - 0.5), COR.grama, c.x, C.calcada + 0.008, c.z);
+    if (canteiro) grama.por(new BoxGeometry(c.larg - 0.5, 0.02, c.prof - 0.5), COR.grama, c.x, C.calcada + 0.008, c.z);
     else pisos.push(emMetros(new PlaneGeometry(c.larg - 0.5, c.prof - 0.5).rotateX(-Math.PI / 2).translate(c.x, C.calcada + 0.018, c.z), CHAO.calcadaMetros));
   }
-  rotatorias(m);
+  rotatorias(m, grama);
   const chao = new Mesh(m.montar(), MATERIAL_CORES);
   chao.receiveShadow = true;
-  grupo.add(chao);
+  const gramado = new Mesh(grama.montar(), MATERIAL_MATO);
+  gramado.receiveShadow = true;
+  gramado.name = 'gramado';
+  grupo.add(chao, gramado);
   if (pisos.length) {
     const calcada = new Mesh(mergeGeometries(pisos), materialCalcada());
     calcada.receiveShadow = true;

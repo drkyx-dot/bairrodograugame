@@ -180,7 +180,8 @@ describe('efeitos', () => {
     expect(a.rodar({})).toEqual([]);
     expect(a.rodar({ freioTraseiro: 1 })).toEqual(['fumaca']);
     expect(a.riscos.length).toBeGreaterThan(0);
-    expect(a.rodar({ freioTraseiro: 1 }, 1)).toEqual(['respingo']);
+    expect(a.rodar({ freioTraseiro: 1, velocidade: 6 }, 1)).toEqual(['respingo']);
+    expect(a.rodar({ freioTraseiro: 1, velocidade: 14 }, 1).sort()).toEqual(['borrifo', 'respingo']);
     expect(a.riscos.length).toBe(0);
     expect(a.rodar({ th: EFEITOS.anguloRaspar + 0.05 })).toEqual(['faisca']);
     expect(a.rodar({ gas: 1 })).toEqual(['escape']);

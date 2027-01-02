@@ -112,6 +112,8 @@ export class EfeitosDoJogo {
         this.jorrar('respingo', molhado * limitar(rapido / 16, 0, 1), dt, () => [
           Math.random() < 0.6 || c.th > GRAU.anguloNoAr ? rodaTras : em(0, 0.08, eixo), { x: -s * v * 0.1, y: 1.6, z: -k * v * 0.1 }, 0.9,
         ]);
+        // Mais rápido, a água vira névoa atrás do veículo.
+        if (rapido > 8) this.jorrar('borrifo', molhado * limitar((rapido - 8) / 14, 0, 1), dt, () => [rodaTras, { x: s * v * 0.25, y: 0.9, z: k * v * 0.25 }, 0.6]);
       }
       if (forca >= 0.3 && piso === 'asfalto' && molhado < 0.5) {
         if (carro) {

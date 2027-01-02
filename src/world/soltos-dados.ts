@@ -4,6 +4,7 @@ import { ARVORES, PRACA_MOVEIS as PM } from '../config/natureza';
 import {
   CALCADA_VIVA as V, LEVES, PESADOS, QUEBRA as Q, VOO_LEVE as F, type FichaLeve, type FichaPesada, type TipoLeve, type TipoPesado,
 } from '../config/soltos';
+import { PROVA } from '../config/prova';
 import { limitar } from '../core/matematica';
 import { criarSorteio, doLocal, INICIO_CIDADE, INICIO_MOTO_CIDADE, type Caixa, type Planta, type Quadra } from './cidade-dados';
 import { alturaFora } from './fora-dados';
@@ -63,6 +64,7 @@ function naCalcada(q: Quadra): ObjetoLeve[] {
   const sorteio = criarSorteio(V.semente + q.i * 977 + q.j * 131);
   const lista: ObjetoLeve[] = [];
   const entradas = q.locais.map((l) => doLocal(l, 0, 7));
+  if (q.tipo === 'autoescola') entradas.push({ x: q.x + PROVA.portao.x, z: q.z - 24.5 });
   const longe = (x: number, z: number, d: number, de: readonly { x: number; z: number }[]): boolean =>
     de.every((o) => Math.hypot(o.x - x, o.z - z) > d);
   const cabe = (x: number, z: number, deOutro: number): boolean =>

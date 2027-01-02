@@ -3,7 +3,7 @@ import type { Gps } from '../gameplay/gps';
 import type { TipoLocal } from '../world/cidade-dados';
 
 /** Desenhos que o minimapa e o mapa grande dividem: ícones, seta do jogador e linha do GPS. */
-export type TipoMarca = TipoLocal | 'casa' | 'passeio' | 'moto' | 'destino' | 'marcado' | 'policia' | 'bloqueio';
+export type TipoMarca = TipoLocal | 'casa' | 'passeio' | 'moto' | 'destino' | 'marcado' | 'policia' | 'bloqueio' | 'radar';
 
 export interface Marcador {
   x: number;
@@ -57,7 +57,7 @@ export function desenharSeta(c: CanvasRenderingContext2D, x: number, y: number, 
   c.restore();
 }
 
-const LETRAS: Partial<Record<TipoMarca, string>> = { qg: 'Q', desmanche: 'D', oficina: 'O', delegacia: 'L', policia: 'P', bloqueio: 'B' };
+const LETRAS: Partial<Record<TipoMarca, string>> = { qg: 'Q', desmanche: 'D', oficina: 'O', delegacia: 'L', autoescola: 'A', radar: 'R', policia: 'P', bloqueio: 'B' };
 
 /** Bolinha com um desenho simples: letra, casinha, árvore, moto ou ponto de destino. */
 export function desenharMarcador(c: CanvasRenderingContext2D, tipo: TipoMarca, x: number, y: number, raio: number): void {

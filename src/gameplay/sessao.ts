@@ -6,7 +6,7 @@ import {
   CONSERTO, DANO_MOTO, PECA_VOA, PECAS_CARRO, PECAS_MOTO, REGIOES_DO_CARRO, REGIOES_DA_MOTO, TOMBO,
 } from '../config/dano';
 import { REAIS_POR_PONTO } from '../config/economia';
-import { ATROPELO, DELEGACIA, type TipoCrime } from '../config/policia';
+import { ATROPELO, CASSETETE, RENDICAO, type TipoCrime } from '../config/policia';
 import { CASA, DESMANCHE, LOCAIS } from '../config/locais';
 import { TOQUE } from '../config/toque';
 import { CARRO as K, FINA } from '../config/vida';
@@ -41,6 +41,8 @@ import type { Cena } from './efeitos';
 import { frenteNoAr, manobras } from './grau';
 import type { Missoes } from './missoes';
 import { fazerBoletim, type Boletim } from './procurado';
+import type { Prova } from './prova';
+import { Radares, totalDasMultas, type Multa, type Radar } from './radares';
 import { Qg, relogio } from './qg';
 import type { MotoSolta } from './motoqueiro';
 import type { Jogador, Vida } from './vida';
@@ -90,6 +92,10 @@ export interface Pecas {
   entregas: Entregas | null;
   corridas?: Corridas | null;
   missoes?: Missoes | null;
+  /** Prova da CNH, no pátio da autoescola. */
+  prova?: Prova | null;
+  /** Hora do relógio do jogo, para escrever nas multas. */
+  hora?: () => string;
   carreira: Carreira;
   locais: readonly Local[];
   /** Cria a moto que acabou de ser roubada, já na cena. */
@@ -117,6 +123,12 @@ export class Sessao {
   aoUsarCasa: (uso: UsoDaCasa) => void = () => undefined;
   /** Chamado quando ele é preso, já com tudo resolvido: falta só mostrar. */
   aoPrender: (b: Boletim) => void = () => undefined;
+  /** Chamado quando a polícia alcança e ele se rende, antes de ir para a delegacia. */
+  aoRender: () => void = () => undefined;
+  /** Chamado quando um radar fotografa o jogador. */
+  aoRadar: (r: Radar, m: Multa) => void = () => undefined;
+  /** Chamado quando ele passa na prova da CNH. */
+  aoAprovar: () => void = () => undefined;
   /** Chamado quando um passageiro sobe, chega ou desiste. */
   aoCorrida: (e: EventoCorrida) => void = () => undefined;
   /** Chamado em batidas e tombos, com o lugar e a força (0 a 1). */
@@ -135,6 +147,11 @@ export class Sessao {
   /** Velocidade de quem foi atropelado: vale no lugar do voo normal. */
   private jogado: Ponto | null = null;
   private levantando: { lugar: Pose; de: Ponto; t: number } | null = null;
+  private readonly radares: Radares | null;
+  /** Empurrão do cassetete, para tratar no próprio passo. */
+  private cassetada: { x: number; z: number } | null = null;
+  /** Ajoelhado, antes de ir para a delegacia. `t` vai de 0 a 1. */
+  private rendicao: { lugar: Pose; t: number; nivel: number; crimes: readonly TipoCrime[]; levou: 'carro' | 'moto' | null; carro: Carro | null } | null = null;
   private comando: ComandoMoto = SEM_COMANDO;
   /** O que o jogador pediu por último, em qualquer veículo. */
   private pedido: ComandoMoto = SEM_COMANDO;
@@ -154,7 +171,9 @@ export class Sessao {
     p.modeloMoto.ensaiarBatida();
     this.vestirDano(this.ativa);
     this.motos = [this.ativa];
+    this.radares = p.vida ? new Radares() : null;
     if (p.vida) {
+      p.vida.aoBaterComCassetete = (dir) => (this.cassetada = dir);
       p.vida.soltarMoto = (pose, cor, policial) => this.soltarMoto(pose, cor, policial);
       p.vida.aoSoltarPeca = ({ malha, tamanho, posicao, angulo, velocidade, forca, fora }) => {
         const rotacao = { x: 0, y: Math.sin(angulo / 2), z: 0, w: Math.cos(angulo / 2) };
@@ -211,7 +230,8 @@ export class Sessao {
     if (this.modo === 'carro' || (this.modo === 'moto' && this.ativa.roubada)) this.perderVeiculo();
     this.ragdoll?.remover();
     this.ragdoll = null;
-    this.levantando = null;
+    this.levantando = this.rendicao = null;
+    this.p.prova?.parar();
     this.capacete = true;
     this.p.vida?.encerrarPerseguicao();
     this.descer(inicio);
@@ -233,6 +253,16 @@ export class Sessao {
     if (!uso) return null;
     const moto = this.motoPerto();
     return moto && longe(moto.moto.posicao) < longe(uso) ? null : uso.id;
+  }
+
+  /** A prisão em câmera lenta: onde ele se ajoelhou e quanto já passou (0 a 1). Null fora dela. */
+  get rendendo(): { lugar: Pose; t: number } | null {
+    return this.rendicao;
+  }
+
+  /** Velocidade do tempo: menor que 1 durante a rendição. */
+  get ritmo(): number {
+    return this.rendicao ? RENDICAO.lentidao : 1;
   }
 
   /** Quanto o chão agarra agora: 1 no seco. Quem muda é a chuva. */
@@ -273,6 +303,7 @@ export class Sessao {
     const evento = vida?.passo(this.jogador(), this.parados(), dt, antes);
     this.sentirAtropelo();
     this.serAtropelado(dt);
+    this.levarCassetada();
     const aqui = this.jogador();
     this.p.casasDePerto?.atualizar(aqui.x, aqui.z);
     mundo.step();
@@ -281,8 +312,10 @@ export class Sessao {
     for (const m of this.motos) m.moto.registrar();
     if (this.carro) this.sentirBatida(this.carro.registrar(), this.carro);
     vida?.registrar(this.jogador());
-    if (evento?.tipo === 'preso') this.prender(evento.nivel, evento.crimes);
+    if (evento?.tipo === 'preso') this.render(evento.nivel, evento.crimes);
     if (evento?.tipo === 'despistou') this.p.carreira.contar('fugas');
+    this.passoProva(dt);
+    this.passoRadares(dt);
     this.passoEntrega(dt);
     this.passoCorrida(dt);
     this.p.missoes?.passo(dt, { ...this.jogador(), modo: this.modo });
@@ -365,7 +398,34 @@ export class Sessao {
     }
   }
 
+  private passoProva(dt: number): void {
+    const { prova, avisar, carreira } = this.p;
+    if (!prova) return;
+    const e = prova.passo(dt, { ...this.jogador(), grau: this.ativa.moto.grau.th, naMoto: this.modo === 'moto' });
+    if (e?.tipo === 'falta') avisar(`${e.motivo}! Falta ${e.faltas}`);
+    else if (e?.tipo === 'reprovado') avisar(`Reprovado! ${e.motivo}. Tente de novo no balcão`);
+    else if (e?.tipo === 'aprovado') {
+      carreira.progresso.cnh = true;
+      carreira.mudou = true;
+      avisar(e.faltas === 0 ? 'Aprovado sem nenhuma falta! CNH na mão' : 'Aprovado! CNH na mão');
+      this.aoAprovar();
+    }
+  }
+
+  private passoRadares(dt: number): void {
+    const dirigindo = this.modo === 'moto' || this.modo === 'carro';
+    const r = this.radares?.passo(dt, { ...this.jogador(), dirigindo }, this.p.hora?.() ?? '00:00');
+    if (!r) return;
+    this.p.carreira.multar(r.multa);
+    this.aoRadar(r.radar, r.multa);
+  }
+
   private passoQueda(dt: number): void {
+    if (this.rendicao) {
+      this.rendicao.t = Math.min(1, this.rendicao.t + dt / (RENDICAO.duracao * RENDICAO.lentidao));
+      if (this.rendicao.t >= 1) this.prender();
+      return;
+    }
     if (this.levantando) {
       this.levantando.t += dt / QUEDA.levantar;
       if (this.levantando.t < 1) return;
@@ -389,10 +449,11 @@ export class Sessao {
       return { ...personagem.posicao, velocidade: personagem.velReal, modo: 'pe', semCapacete: false };
     }
     const { moto } = this.ativa;
+    if (this.rendicao) return { ...this.rendicao.lugar, velocidade: 0, modo: 'pe', semCapacete: false, caido: true };
     if (this.modo === 'queda') {
       // Caído, conta onde o corpo está. Com velocidade, para a polícia esperar ele levantar.
       const { x, z } = this.levantando?.lugar ?? this.ragdoll?.centro(1) ?? moto.posicao;
-      return { x, z, angulo: moto.posicao.angulo, velocidade: 5, modo: 'pe', semCapacete: false };
+      return { x, z, angulo: moto.posicao.angulo, velocidade: 5, modo: 'pe', semCapacete: false, caido: true };
     }
     return { ...moto.posicao, velocidade: Math.abs(moto.velocidade), modo: 'moto', semCapacete: !this.capacete };
   }
@@ -428,6 +489,14 @@ export class Sessao {
       boneco.raiz.rotation.set(0, pose.angulo, 0);
       if (animar) boneco.animar(personagem.velReal, personagem.estado.noChao, dt);
       return { foco: pose, alvoMoto: null };
+    }
+    if (this.rendicao) {
+      const { lugar, t } = this.rendicao;
+      boneco.raiz.position.set(lugar.x, lugar.y, lugar.z);
+      boneco.raiz.rotation.set(0, lugar.angulo, 0);
+      // Ajoelha na primeira parte; no resto, só espera.
+      if (animar) boneco.render(Math.min(1, t / RENDICAO.ajoelha));
+      return { foco: lugar, alvoMoto: null };
     }
     if (this.ragdoll) {
       this.ragdoll.aplicar(alfa);
@@ -559,6 +628,8 @@ export class Sessao {
     const { missoes, entregas, corridas } = this.p;
     const { x, z } = this.jogador();
     const ate = (p: { x: number; z: number } | null): number | null => p && Math.hypot(p.x - x, p.z - z);
+    const { prova } = this.p;
+    if (prova?.ativa) return { nome: 'Prova da CNH', objetivo: prova.objetivo, tempo: prova.tempo, distancia: null };
     if (missoes?.ativa) {
       return { nome: missoes.ativa.nome, objetivo: missoes.objetivo, tempo: missoes.tempo, distancia: ate(missoes.destino) };
     }
@@ -595,7 +666,7 @@ export class Sessao {
     return this.modo === 'carro' ? this.gasCarro : this.comando.gas;
   }
 
-  private reagir(evento: EventoMoto): void {
+  private reagir(evento: EventoMoto, comoFoi = ''): void {
     if (!evento) return;
     const { camera, audio, avisar } = this.p;
     if (evento.tipo === 'pousou') {
@@ -625,7 +696,7 @@ export class Sessao {
     this.aoBater(this.ativa.moto.posicao, evento.tipo === 'bateu' ? 1 : 0.4);
     const aqui = this.ativa.moto.posicao;
     if (evento.tipo === 'bateu') this.p.vida?.assustar(aqui.x, aqui.z);
-    const motivo = evento.tipo === 'virou' ? 'Virou para trás!' : 'Bateu!';
+    const motivo = comoFoi || (evento.tipo === 'virou' ? 'Virou para trás!' : 'Bateu!');
     const perdeu = Math.floor(evento.perdidos);
     avisar(perdeu > 0 ? `${motivo} Perdeu ${perdeu.toLocaleString('pt-BR')} pontos` : motivo);
     this.p.carreira.caiu();
@@ -742,6 +813,38 @@ export class Sessao {
     this.tempoQueda = 0;
   }
 
+  /** O policial acertou: cai para o lado do empurrão, da moto ou a pé. */
+  private levarCassetada(): void {
+    const dir = this.cassetada;
+    this.cassetada = null;
+    if (!dir || (this.modo !== 'moto' && this.modo !== 'pe')) return;
+    const { personagem, camera, audio, avisar, modeloPersonagem: boneco } = this.p;
+    const naMoto = this.modo === 'moto';
+    const { moto } = this.ativa;
+    const p = naMoto ? moto.posicao : personagem.posicao;
+    const v = (naMoto ? moto.velocidade : personagem.velReal) * 0.6;
+    const [s, k] = [Math.sin(p.angulo), Math.cos(p.angulo)];
+    const jogado = { x: s * v + dir.x * CASSETETE.empurra, y: CASSETETE.sobe, z: k * v + dir.z * CASSETETE.empurra };
+    if (naMoto) {
+      const perdidos = moto.grau.pontos;
+      moto.arremessar({ x: s * v + dir.x, z: k * v + dir.z });
+      moto.golpe = {
+        forca: CASSETETE.forca, frente: 0, lado: -(dir.x * k - dir.z * s), quem: null, empurra: dir, ponto: { x: p.x, y: p.y + 0.6, z: p.z },
+      };
+      this.jogado = jogado;
+      this.reagir({ tipo: 'bateu', perdidos }, 'Levou uma cassetada!');
+      return;
+    }
+    camera.tremer(0.8);
+    audio.pancada(0.8);
+    this.aoBater(p, 0.4);
+    avisar('Levou uma cassetada!');
+    personagem.ligarColisao(false);
+    this.ragdoll = new Ragdoll(this.p.mundo, boneco, jogado, { x: dir.z, y: 0, z: -dir.x }, 'depois');
+    this.modo = 'queda';
+    this.tempoQueda = 0;
+  }
+
   private derrubar(paraFrente: boolean): void {
     const { mundo, cena, modeloPersonagem: boneco } = this.p;
     const { moto, modelo: modeloMoto } = this.ativa;
@@ -823,8 +926,8 @@ export class Sessao {
       this.abrirOficina();
       return;
     }
-    if (this.noLocal('delegacia')) {
-      this.tirarCnh();
+    if (this.noLocal('autoescola')) {
+      this.comecarProva();
       return;
     }
     const uso = this.usoDaCasa();
@@ -882,7 +985,11 @@ export class Sessao {
       if (this.qg.fechado > 0) return { nome: `QG lacrado: reabre em ${relogio(this.qg.fechado)}`, fixo: true };
       return this.qg.quente > 0 ? { nome: 'usar o telefone', detalhe: `quente, esfria em ${relogio(this.qg.quente)}` } : { nome: 'usar o telefone do QG' };
     }
-    if (this.noLocal('delegacia')) return this.p.carreira.progresso.cnh ? { nome: 'Sua CNH está em dia', fixo: true } : { nome: `tirar a CNH (${reais(DELEGACIA.precoCnh)})` };
+    if (this.noLocal('autoescola')) {
+      const { progresso, taxaDaProva } = this.p.carreira;
+      return progresso.cnh ? { nome: 'Sua CNH está em dia', fixo: true } : { nome: `fazer a prova da CNH (${taxaDaProva ? reais(taxaDaProva) : 'de graça'})` };
+    }
+    if (this.noLocal('delegacia') && !this.p.carreira.progresso.cnh) return { nome: 'CNH é na autoescola, no quarteirão ao lado', fixo: true };
     const uso = this.usoDaCasa();
     if (uso) return { nome: uso === 'cama' ? 'dormir' : 'trocar de roupa' };
     const moto = this.motoPerto();
@@ -1029,14 +1136,46 @@ export class Sessao {
     }
   }
 
+  /** A polícia alcançou: ele desce do veículo e se ajoelha ali mesmo. O resto espera a cena acabar. */
+  private render(nivel: number, crimes: readonly TipoCrime[]): void {
+    const { vida, personagem } = this.p;
+    const { carro, modo } = this;
+    const levou = modo === 'carro' ? 'carro' as const : modo === 'moto' && this.ativa.roubada ? 'moto' as const : null;
+    const veiculo = modo === 'carro' ? carro?.posicao : modo === 'moto' ? this.ativa.moto.posicao : null;
+    let lugar: Pose = { ...personagem.posicao };
+    if (veiculo) {
+      const { x, y, z, angulo } = veiculo;
+      const pose = { x, y, z, angulo };
+      lugar = this.lugarLivre(pose, modo === 'carro' && carro ? carro.ficha.larg / 2 + 0.9 : 1.15) ?? pose;
+      if (modo === 'moto') this.ativa.moto.colocar(pose);
+      else if (carro) {
+        this.carro = null;
+        vida?.largarCarro(carro);
+      }
+    }
+    const perto = [...this.motos.map((m) => m.moto.posicao), ...(modo === 'carro' && veiculo ? [veiculo] : [])];
+    const angulo = vida?.renderJogador(lugar, perto) ?? lugar.angulo;
+    this.subindo = null;
+    this.descer({ ...lugar, angulo });
+    this.modo = 'queda';
+    this.rendicao = { lugar: { ...lugar, angulo }, t: 0, nivel, crimes, levou, carro: modo === 'carro' ? carro : null };
+    this.aoRender();
+  }
+
   /** Vai para a delegacia: paga as multas, perde o que é roubado e sai pela porta, com a própria moto ao lado. */
-  private prender(nivel: number, crimes: readonly TipoCrime[]): void {
+  private prender(): void {
     const { vida, carreira, locais } = this.p;
-    const roubado = this.modo === 'carro' || (this.modo === 'moto' && this.ativa.roubada);
-    const apreendido = !roubado ? null : this.modo === 'carro' ? 'o carro roubado' : 'a moto roubada';
-    const boletim = fazerBoletim(crimes, nivel, carreira.progresso.cnh, this.dinheiro, apreendido);
+    const r = this.rendicao;
+    if (!r) return;
+    this.rendicao = null;
+    const { progresso } = carreira;
+    const apreendido = r.levou === 'carro' ? 'o carro roubado' : r.levou === 'moto' ? 'a moto roubada' : null;
+    const boletim = fazerBoletim(r.crimes, r.nivel, progresso.cnh, this.dinheiro, apreendido, totalDasMultas(progresso.multas));
     this.dinheiro -= boletim.pago;
-    if (roubado) this.perderVeiculo();
+    // Pagas ou perdoadas: a conta com o bairro zera.
+    progresso.multas = [];
+    if (r.carro) vida?.recolherCarro(r.carro);
+    if (r.levou === 'moto') this.removerMoto(this.ativa);
     this.capacete = true;
     vida?.encerrarPerseguicao();
     const delegacia = locais.find((l) => l.tipo === 'delegacia');
@@ -1049,15 +1188,26 @@ export class Sessao {
     this.aoPrender(boletim);
   }
 
-  private tirarCnh(): void {
-    const { carreira, avisar, vida } = this.p;
+  /** Balcão da autoescola: cobra a taxa e leva ele, a moto e o capacete para a largada. */
+  private comecarProva(): void {
+    const { carreira, avisar, vida, prova, missoes, entregas, corridas, personagem } = this.p;
+    const taxa = carreira.taxaDaProva;
+    if (!prova) return;
     if (carreira.progresso.cnh) avisar('Sua CNH está em dia');
     else if ((vida?.procurado.nivel ?? 0) > 0) avisar('Despiste a polícia antes de vir ao balcão');
-    else if (this.dinheiro < DELEGACIA.precoCnh) avisar(`A CNH custa ${reais(DELEGACIA.precoCnh)}`);
+    else if (missoes?.ativa || entregas?.ativa || corridas?.ativa) avisar('Termine o trabalho do celular antes da prova');
+    else if (this.dinheiro < taxa) avisar(`A prova custa ${reais(taxa)}`);
     else {
-      this.dinheiro -= DELEGACIA.precoCnh;
-      carreira.progresso.cnh = true;
-      avisar('CNH na mão! Sem multa por falta dela');
+      this.dinheiro -= taxa;
+      const largada = { ...prova.largada, y: CIDADE.calcada };
+      this.ativa = this.motos[0]!;
+      if (this.ativa.moto.caida) this.ativa.moto.erguer();
+      this.ativa.moto.colocar(largada);
+      personagem.teleportar(largada);
+      this.capacete = true;
+      this.montarNaMoto();
+      prova.comecar();
+      avisar('Prova valendo! Devagar, sem derrubar cones');
     }
   }
 

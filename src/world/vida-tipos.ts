@@ -58,4 +58,6 @@ export interface PoseMotoNpc {
   camisa: string;
   piloto: 'civil' | 'policial';
   sirene: boolean;
+  /** Braço do cassetete (só policiais): de que lado, quanto está erguido e quanto já desceu. */
+  golpe?: { lado: 1 | -1; erguido: number; batendo: number } | null;
 }

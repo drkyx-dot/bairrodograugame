@@ -28,6 +28,7 @@ export interface MotoSolta {
 
 export const FARDA: Aparencia = {
   camisa: '#1b2f66', faixa: '#e9e23a', calca: '#14204a', perna: '#14204a', braco: '#1b2f66', tenis: '#17191c',
+  bone: '#14204a', friso: '#e9e23a', capacete: '#f1f1ec',
 };
 
 interface Contexto {

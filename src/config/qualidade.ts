@@ -159,6 +159,11 @@ export const OBRA = {
 export const FOLGA_DA_VISTA = 16;
 
 export const SOMBRA = {
+  /** De quantos em quantos quadros cada cascata é refeita, da mais perto para a mais longe. */
+  intervalos: [1, 1, 2, 4] as readonly number[],
+  /** Virou (rad) ou andou (m) mais que isto desde a última vez: refaz na hora, para não faltar sombra na beirada. */
+  giroMaximo: 0.035,
+  andarMaximo: 2.5,
   /** Quanto a busca por objetos que fazem sombra recua em direção ao sol (m). */
   margem: 60,
   /** Profundidade total de cada mapa de sombra (m). */

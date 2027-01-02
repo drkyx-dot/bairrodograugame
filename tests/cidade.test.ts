@@ -13,16 +13,16 @@ const planta = criarPlanta();
 const DT = 1 / 60;
 
 describe('planta do bairro', () => {
-  it('tem 49 quadras, com 3 campinhos, 3 praças e 6 de prédios, sempre iguais', () => {
+  it('tem 49 quadras, com 3 campinhos, 3 praças, 6 de prédios e a autoescola, sempre iguais', () => {
     expect(planta.quadras).toHaveLength(49);
     const conta = (t: string): number => planta.quadras.filter((q) => q.tipo === t).length;
-    expect([conta('campo'), conta('praca'), conta('predios'), conta('casas')]).toEqual([3, 3, 6, 37]);
+    expect([conta('campo'), conta('praca'), conta('predios'), conta('casas'), conta('autoescola')]).toEqual([3, 3, 6, 36, 1]);
     expect(criarPlanta()).toEqual(planta);
   });
 
   it('mistura comércio, telha, laje e ipês', () => {
     const casas = planta.quadras.flatMap((q) => q.casas);
-    expect(casas).toHaveLength(37 * 12 - 8 - 1);
+    expect(casas).toHaveLength(36 * 12 - 8 - 1);
     const parte = (f: (c: (typeof casas)[number]) => unknown): number => casas.filter(f).length / casas.length;
     expect(parte((c) => c.toldo)).toBeGreaterThan(0.18);
     expect(parte((c) => c.telha)).toBeGreaterThan(0.35);
@@ -80,7 +80,7 @@ describe('moto na cidade', () => {
     const mundo = await criarMundoFisico();
     criarColisoresCidade(mundo, planta);
     const locais = planta.quadras.flatMap((q) => q.locais);
-    expect(locais.map((l) => l.tipo).sort()).toEqual(['casa', 'delegacia', 'desmanche', 'oficina', 'qg']);
+    expect(locais.map((l) => l.tipo).sort()).toEqual(['autoescola', 'casa', 'delegacia', 'desmanche', 'oficina', 'qg']);
     for (const l of locais) {
       const rua = doLocal(l, 0, 14);
       const m = new Moto(mundo, { x: rua.x, y: 0, z: rua.z, angulo: l.giro + Math.PI }, MOTO_INICIAL);

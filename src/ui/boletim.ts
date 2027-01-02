@@ -23,7 +23,7 @@ export class BoletimUI {
     return this.aoFechar !== null;
   }
 
-  abrir(b: Boletim, semCnh: boolean, precoCnh: number, aoFechar: () => void): void {
+  abrir(b: Boletim, semCnh: boolean, precoProva: number, aoFechar: () => void): void {
     this.aoFechar = aoFechar;
     const linhas = b.linhas.map((l) => `<div><dt>${l.nome}</dt><dd>${reais(l.valor)}</dd></div>`).join('');
     this.raiz.innerHTML = `
@@ -33,7 +33,7 @@ export class BoletimUI {
         <dl>${linhas}<div class="bo-total"><dt>Total</dt><dd>${reais(b.total)}</dd></div></dl>
         ${b.pago < b.total ? `<p>Você só tinha ${reais(b.pago)}. O delegado ficou com tudo e perdoou o resto.</p>` : ''}
         ${b.apreendido ? `<p>Apreendido: ${b.apreendido}.</p>` : '<p>Sua moto está liberada na porta da delegacia.</p>'}
-        ${semCnh ? `<p>Tire a CNH no balcão da delegacia por ${reais(precoCnh)} e pare de pagar a multa por falta dela.</p>` : ''}
+        ${semCnh ? `<p>Faça a prova na autoescola (${precoProva ? `taxa de ${reais(precoProva)}` : 'a sua é de graça'}) e pare de pagar a multa por falta de CNH.</p>` : ''}
         <button>Sair da delegacia</button>
       </div>`;
     this.raiz.hidden = false;

@@ -1,6 +1,9 @@
 import { GRAU as G } from '../config/ajustes';
 import { DESAFIOS, REAIS_POR_PONTO, type Desafio, type Estatistica } from '../config/economia';
+import { PROVA } from '../config/prova';
+import { RADAR } from '../config/radares';
 import type { Progresso } from '../core/save';
+import { totalDasMultas, type Multa } from './radares';
 
 /** Dinheiro, números do jogador e desafios. Sem tela. */
 export class Carreira {
@@ -49,6 +52,29 @@ export class Carreira {
       this.aoContar('emPeTempo', emPe);
     }
     return valor;
+  }
+
+  /** Quanto custa a próxima tentativa da prova da CNH: a aula da Tia Neide paga a taxa. */
+  get taxaDaProva(): number {
+    return this.progresso.missoes.includes(PROVA.aula) ? 0 : PROVA.taxa;
+  }
+
+  multar(m: Multa): void {
+    const { multas } = this.progresso;
+    multas.push(m);
+    if (multas.length > RADAR.maximo) multas.shift();
+    this.mudou = true;
+  }
+
+  /** Paga uma multa (pelo lugar na lista) ou todas. Devolve quanto pagou, ou null se faltou dinheiro. */
+  pagarMultas(qual: number | 'todas'): number | null {
+    const { multas } = this.progresso;
+    const escolhidas = qual === 'todas' ? [...multas] : multas.slice(qual, qual + 1);
+    const total = totalDasMultas(escolhidas);
+    if (total === 0 || total > this.dinheiro) return null;
+    this.progresso.multas = multas.filter((m) => !escolhidas.includes(m));
+    this.dinheiro -= total;
+    return total;
   }
 
   caiu(): void {

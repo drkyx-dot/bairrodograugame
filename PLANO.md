@@ -3,7 +3,7 @@
 Uma fase por vez. Cada fase só termina com `npm run build` e `npm test` sem erros.
 A próxima começa quando você escrever "próxima fase".
 
-**Situação atual:** fases 1 a 10, rodada "mundo vivo", golpes do QG refeitos e etapas 1 a 6 do visual prontas; aguardam seu teste. Próxima: etapa 7 do visual (natureza).
+**Situação atual:** fases 1 a 10, rodada "mundo vivo", golpes do QG refeitos e etapas 1 a 8 do visual prontas; aguardam seu teste. Próxima: otimização final.
 
 ## Fase 1: Base (pronta)
 - [x] Projeto com Vite, TypeScript strict, Three.js, Rapier e Vitest
@@ -55,7 +55,7 @@ A próxima começa quando você escrever "próxima fase".
 - [x] Estrelas pela gravidade do crime; sobem ao fugir à vista e ao derrubar policial
 - [x] Motoqueiros caem, levantam e voltam para a moto; a moto caída pode ser roubada
 - [x] Bloqueios a partir de 3 estrelas, com viaturas, cones e cavaletes que voam
-- [x] Delegacia: boletim, multas por crime, R$ 800 sem CNH, e balcão para tirar a CNH
+- [x] Delegacia: boletim, multas por crime, R$ 800 sem CNH (a CNH agora sai na autoescola)
 - [x] Golpes do QG: grade com 8, de R$ 1 mil a R$ 5 milhões, liberados pela maestria; ligação com o personagem gesticulando, comemoração da Tropa do 7 e mais R$ 1.000 no golpe perfeito; espera e invasão da PF continuam
 - [x] 15 motos (10 novas) e som próprio por cilindrada, cilindros e marcha
 
@@ -114,10 +114,29 @@ Uma etapa por vez, com fotos de antes e depois e a mesma meta de FPS. A ordem po
 - [x] Etapa 4, motos: verniz que espelha o céu, sulcos do pneu, disco furado, corrente, farol com refletor, luz de freio, painel que funciona, tampas arredondadas, cabos e parafusos; pilotos do trânsito com o corpo novo
 - [x] Etapa 5, pessoas: esqueleto com punho e tornozelo, corpo em uma malha só que dobra nas juntas, roupa com dobras, rosto e mãos
 - [x] Etapa 6, carros e viaturas: lataria curva com verniz e poeira, vidro que reflete, para-choque e faróis com desenho, placa, rodas de liga, viatura com quebra-mato, antena e farol de busca
-- [ ] Etapa 7, natureza: árvores, grama, serra, mar e areia
-- [ ] Etapa 8, clima e efeitos: chuva, neblina, fumaça, poeira e luzes da noite
+- [x] Etapa 7, natureza: folhas recortadas que balançam, capim em volta do jogador, serra com mato, terra e pedrinhas, morros com mata e pedra, mar com ondas que quebram, areia molhada
+- [x] Etapa 8, clima e efeitos: chuva com vento e respingos no chão, raio no céu, neblina rasteira, fumaça e poeira em flocos, borrifo do pneu, postes e vitrines que iluminam tudo em volta, reflexo das lâmpadas no molhado
+
+## Rodada extra: prisão, CNH, radares e cassetete (pronta)
+
+- [x] Prisão em câmera lenta: ajoelha com as mãos na cabeça, um policial chega a pé e aparece "PERDEU EMOCIONADO". Depois vem o boletim da delegacia.
+- [x] Autoescola com pátio: a prova da moto (cones, grau curto e tempo) dá a CNH. Não dá mais para comprar a CNH.
+- [x] 3 radares (Rua Pé de Manga, avenida e serra): flash, SMS e multa para pagar no app da CNH.
+- [x] Policiais de moto com cassetete: emparelham, erguem o braço (o aviso) e derrubam. Sem sangue.
+- [x] Otimização: na média e na alta, as sombras de longe são refeitas a cada 2 ou 4 quadros.
+- [ ] Conferir em celular de verdade, iPhone, Firefox e vídeo integrado.
 
 ## Decisões
+- Prisão, cassetete e folga de quem caiu: `config/policia.ts` (`RENDICAO`, `CASSETETE`). Radares: `config/radares.ts`. Prova: `config/prova.ts`.
+- Multa de radar não paga é cobrada na delegacia quando o jogador é preso.
+- Sombras de longe: `revezarCascatas` (`world/cenario.ts`) refaz na hora se a câmera girar ou andar mais que `SOMBRA.giroMaximo`/`andarMaximo`.
+- Luz dos postes: um mapa visto de cima (`world/mapa-de-luz.ts`) lido por todos os materiais; custa igual com 1 ou 300 postes. Poste derrubado apaga a própria luz.
+- Neblina: `world/nevoa.ts` troca a do Three.js antes de criar o renderizador. Material novo feito à mão (sem `fog`) precisa usar `LUZ_E_BRUMA`. Números em `config/clima.ts` (`NEVOA`, `LUZES`, `PINGOS`).
+- Respingos da chuva no chão não existem na qualidade "Muito baixa".
+- Árvores: `perto` (cidade), `medio` (serra e arredores) e `longe` (sem textura, entra na malha única da quadra). A sombra usa só um terço dos ramos. A folha de desenhos é feita por código em `world/folhas-textura.ts`.
+- Chão de fora (mato, terra, areia): `MaterialSolo` desenha tudo pela posição no mundo; verde vira grama e marrom vira terra, conforme a cor do vértice.
+- Capim: `world/grama.ts` planta só em volta do jogador, sempre igual no mesmo ponto; no "Muito baixa" não existe. Alcance em `config/natureza.ts` (`CAPIM`).
+- Mar e areia usam a mesma conta (`VAI_E_VEM`) para a onda que sobe. As ondas são só visuais: a física continua igual.
 - Golpes: valor, dificuldade, maestria exigida, rosto e reações de cada um ficam em `config/golpes.ts`. Os imprevistos entram no meio de qualquer ligação. A cena usa o QG de verdade: `TelefoneUI.encenar` põe o personagem atrás da mesa e a câmera de frente.
 - Carros: tudo que é preso na carroceria passa por `moldar` (`vehicles/molde-carro.ts`), que curva a chapa sem mudar as medidas da ficha. O alfa da cor diz do que a peça é feita (`FEITIO`, em `config/carros-visual.ts`).
 - Vídeo: `core/video.ts` pede o WebGL até 5 vezes, com pedidos mais leves, antes de montar o jogo; o Three.js recebe o mesmo contexto. Se cair antes de jogar, a página se recarrega até 2 vezes (contadas só na aba) e na última abre na qualidade muito baixa.

@@ -8,7 +8,8 @@ import { QUEBRA, type TipoLeve } from '../config/soltos';
 import type { Quadra } from './cidade-dados';
 import { marcarDonos } from './esconder';
 import { geometriaPoste, geometriaPronta } from './mobiliario';
-import { geometriaDaEspecie, MATERIAL_CORES_INSTANCIADO, MATERIAL_FOLHAS, Montagem } from './natureza';
+import { MATERIAL_FOLHAS } from './folhagem';
+import { geometriaDaEspecie, MATERIAL_CORES_INSTANCIADO, Montagem } from './natureza';
 import { compartilhar } from './nivel';
 import { chaveDe, objetosDaQuadra, type CoisaDaRua } from './soltos-dados';
 

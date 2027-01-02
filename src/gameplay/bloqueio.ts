@@ -40,7 +40,7 @@ export function lugarDoBloqueio(
 
 let cone: BufferGeometry | null = null;
 let cavalete: BufferGeometry | null = null;
-function geometrias(): { cone: BufferGeometry; cavalete: BufferGeometry } {
+export function geometrias(): { cone: BufferGeometry; cavalete: BufferGeometry } {
   cone ??= compartilhar(
     new Montagem().por(new BoxGeometry(0.36, 0.04, 0.36), '#2b2f33', 0, 0.02, 0).por(new ConeGeometry(0.15, 0.62, 10), '#f26a1b', 0, 0.34, 0)
       .por(new ConeGeometry(0.108, 0.16, 10, 1, true), '#fff8ec', 0, 0.39, 0).montar(),

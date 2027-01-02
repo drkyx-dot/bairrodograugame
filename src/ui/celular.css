@@ -42,3 +42,16 @@
 #celular .cel-apps button:hover svg { transform: translateY(-2px); }
 .cel-apps svg { display: block; width: 72px; height: 72px; margin: 0 auto 7px; border-radius: 18px; }
 .cel-apps b { display: block; font-size: 16px; }
+
+.cel-apps button { position: relative; }
+.cel-apps .cel-conta-nova { position: absolute; top: 2px; left: calc(50% + 22px); min-width: 24px; padding: 2px 6px; border-radius: 12px; background: #d4241c; color: #fff; font: 600 14px/20px Rubik, sans-serif; }
+.cel-carteira { position: relative; display: grid; gap: 3px; margin-top: 12px; padding: 14px 16px; border-radius: 14px; background: linear-gradient(120deg, #bfe3c9, #dfeecb); }
+.cel-carteira b { font: 400 22px/1.1 "Lilita One", Rubik, sans-serif; }
+.cel-carteira em { justify-self: start; margin-top: 4px; padding: 2px 10px; border-radius: 9px; background: #0f8f63; color: #fff; font-style: normal; font-weight: 600; }
+.cel-carteira.cel-sem { background: #ffe08a; }
+#celular .cel-titulo { margin-top: 20px; }
+.cel-tela .cel-multa { display: flex; align-items: center; gap: 10px; padding: 9px 8px; border-bottom: 1px solid #0d2f3326; font-size: 15px; }
+.cel-tela .cel-multa span { flex: 1; }
+.cel-tela .cel-multa button { flex: none; width: auto; padding: 9px 12px; border-radius: 10px; background: var(--tinta); color: #fff; font-weight: 600; }
+.cel-tela .cel-multa button:hover:not(:disabled) { background: #17474d; }
+.cel-tela .cel-multa button:disabled { background: #0d2f3340; }

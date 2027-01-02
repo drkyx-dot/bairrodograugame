@@ -16,6 +16,7 @@ export function pisoEm(planta: Planta | null, x: number, z: number): Piso {
     const paraDentro = Math.min(meio - Math.abs(x - (i + 0.5) * C.passo), meio - Math.abs(z - (j + 0.5) * C.passo)) - C.meiaRua;
     if (paraDentro < 0 || x < 0 || z < 0 || x > FIM || z > FIM) return 'asfalto';
     const quadra = planta.quadras.find((q) => q.i === i && q.j === j);
+    if (quadra?.tipo === 'autoescola' && paraDentro > C.recuo && x < quadra.x + 12) return 'asfalto';
     return paraDentro > C.recuo && (quadra?.tipo === 'campo' || quadra?.tipo === 'praca') ? 'terra' : 'calcada';
   }
   if (noMorro(x, z)) return 'calcada';

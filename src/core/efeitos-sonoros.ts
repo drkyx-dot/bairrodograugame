@@ -67,6 +67,30 @@ export class EfeitosSonoros {
     [523, 659, 784, 1047].forEach((f, i) => this.tom('triangle', f, f, 0.24, S.dinheiro, i * 0.08));
   }
 
+  /** Preso: pancada grave e um acorde que desce devagar. */
+  preso(): void {
+    this.tom('sine', 95, 34, 1.6, S.preso);
+    this.sopro(180, 0.7, 0.5, S.preso * 0.8);
+    [220, 261.6, 311.1].forEach((f) => this.tom('triangle', f, f * 0.84, 3.4, S.preso * 0.3, 0.9));
+  }
+
+  /** Obturador do radar. */
+  radar(): void {
+    this.sopro(5200, 1.5, 0.03, S.radar);
+    this.sopro(3600, 1.5, 0.05, S.radar, 0.07);
+    this.tom('sine', 2600, 6200, 0.5, S.radar * 0.12, 0.1);
+  }
+
+  /** Mensagem nova no celular. */
+  mensagem(): void {
+    [1175, 1568].forEach((f, i) => this.tom('sine', f, f, 0.14, S.aviso, i * 0.13));
+  }
+
+  /** Cassetete cortando o ar. */
+  golpe(): void {
+    this.sopro(1400, 0.8, 0.12, S.marcha * 1.5);
+  }
+
   clique(): void {
     this.tom('sine', 520, 430, 0.05, S.clique);
   }

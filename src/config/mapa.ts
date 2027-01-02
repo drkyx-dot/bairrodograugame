@@ -45,7 +45,9 @@ export const CORES_MAPA = {
   policia: '#1f5fd6',
   oficina: '#2a7fe0',
   delegacia: '#1b2f66',
+  autoescola: '#c2590c',
   bloqueio: '#e5322d',
+  radar: '#4b5563',
   casa: '#0f8f63',
   passeio: '#3f8a45',
   /** Destino marcado à mão e linha do GPS. */

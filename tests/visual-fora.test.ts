@@ -54,7 +54,7 @@ describe('luzes da noite e chão molhado', () => {
     const visiveis = () => malhas(luz).filter((m) => (m.material as MeshStandardMaterial).visible).length;
     expect(visiveis()).toBe(0);
     iluminarNoite(1);
-    expect(visiveis()).toBe(2);
+    expect(visiveis()).toBe(1);
     expect(janela.emissiveIntensity).toBeCloseTo(1.4);
     iluminarNoite(0);
     expect(visiveis()).toBe(0);

@@ -1,7 +1,7 @@
 import {
   ACESFilmicToneMapping, Color, DepthTexture, DirectionalLight, Fog, HalfFloatType, HemisphereLight, Mesh,
   MathUtils, MeshDepthMaterial, MeshLambertMaterial, MeshPhongMaterial, MeshStandardMaterial, MeshToonMaterial, PCFShadowMap, PerspectiveCamera,
-  Scene, SpotLight, UnsignedIntType, Vector2, WebGLRenderer, WebGLRenderTarget,
+  Scene, SpotLight, Quaternion, UnsignedIntType, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget,
   type InstancedMesh, type Material, type Object3D,
 } from 'three';
 import { CSM } from 'three/addons/csm/CSM.js';
@@ -17,6 +17,8 @@ import type { Ponto } from '../player/personagem';
 import { Ceu, LUZ_DO_DIA } from './ceu';
 import { aliviar, leve, ligarLeveza, usarTexturas } from './leveza';
 import { ClaraoDoFarol, iluminarNoite, molharChao } from './luzes';
+import { AR_UMIDO, criarFachoDoJogador } from './brilhos';
+import { ajustarNevoa, instalarNevoa } from './nevoa';
 import { SombraDeContato } from './oclusao';
 import { ResolucaoAdaptavel } from './resolucao';
 import { guardarVista } from './visao';
@@ -36,7 +38,8 @@ const CINZA = new Color();
  */
 const materiaisDeSombra = new Map<string, MeshDepthMaterial>();
 function materialDeSombra(malha: InstancedMesh): MeshDepthMaterial {
-  const tipo = `${malha.instanceColor !== null} ${malha.morphTexture !== null}`;
+  const recortado = (malha.material as Material).alphaTest > 0;
+  const tipo = `${malha.instanceColor !== null} ${malha.morphTexture !== null} ${recortado}`;
   let material = materiaisDeSombra.get(tipo);
   if (!material) materiaisDeSombra.set(tipo, (material = new MeshDepthMaterial()));
   return material;
@@ -61,6 +64,8 @@ export class Cenario {
   private readonly farol = new SpotLight(LUZES.corFarol, 0, LUZES.farol.alcance, LUZES.farol.abertura, LUZES.farol.maciez, 1.4);
   /** No lugar dele, na qualidade de celular: só a mancha de luz no chão. */
   private readonly farolNoChao = new ClaraoDoFarol();
+  /** A luz do farol no ar: aparece mais com neblina e chuva. */
+  private readonly facho = criarFachoDoJogador();
   /** Direção da luz que as sombras estão usando. */
   private readonly direcao = LUZ_DO_DIA.sol.clone();
   private clarao = 0;
@@ -73,6 +78,9 @@ export class Cenario {
   private readonly cameraSombra = new PerspectiveCamera();
   /** Muda a cada montagem das cascatas; ver `ligarNasCascatas`. */
   private montagem = 0;
+  /** Onde a câmera estava quando cada cascata foi refeita; null = refazer já. */
+  private feitas: ({ quadro: number; posicao: Vector3; giro: Quaternion } | null)[] = [];
+  private contagem = 0;
   private compositor: EffectComposer | null = null;
   /** Materiais vivos que recebem sol. */
   private readonly materiais = new Set<Material>();
@@ -85,6 +93,7 @@ export class Cenario {
   constructor(tela: HTMLCanvasElement, qualidade: NivelQualidade = 'media') {
     this.nivel = qualidade;
     usarTexturas(QUALIDADE[qualidade].textura);
+    instalarNevoa();
     this.renderizador = new WebGLRenderer({ canvas: tela, antialias: true, powerPreference: 'high-performance' });
     this.renderizador.toneMapping = ACESFilmicToneMapping;
     this.renderizador.toneMappingExposure = V.exposicao;
@@ -107,7 +116,7 @@ export class Cenario {
     c.near = 1;
     c.far = 140;
     this.sol.castShadow = true;
-    this.cena.add(this.rebatida, this.farol, this.farol.target, this.farolNoChao.malha);
+    this.cena.add(this.rebatida, this.farol, this.farol.target, this.farolNoChao.malha, this.facho);
 
     // Tudo o que entra direto na cena já é preparado; peças postas depois dentro de um grupo, não.
     this.cena.addEventListener('childadded', (e) => this.prepararMateriais(e.child));
@@ -158,8 +167,8 @@ export class Cenario {
     });
   }
 
-  /** Aplica a hora (0 a 24), a chuva e o chão molhado (0 a 1) a tudo que depende da luz. */
-  ajustarLuz(hora: number, chuva: number, molhado: number, dt: number): void {
+  /** Aplica a hora (0 a 24), a chuva, o chão molhado e a bruma (0 a 1) a tudo que depende da luz. */
+  ajustarLuz(hora: number, chuva: number, molhado: number, bruma: number, dt: number): void {
     const { de, ate, t } = momento(hora);
     const { lerp } = MathUtils;
     const L = LUZ_DO_DIA;
@@ -193,6 +202,7 @@ export class Cenario {
     if (this.direcao.angleTo(L.sol) > PASSO_DO_SOL) {
       this.direcao.copy(L.sol);
       this.cascatas?.lightDirection.copy(this.direcao).negate();
+      this.feitas = [];
     }
     for (const luz of [this.sol, ...(this.cascatas?.lights ?? [])]) {
       luz.color.copy(L.corSol);
@@ -206,6 +216,9 @@ export class Cenario {
     L.claro.value = Math.min(1, (forca * 0.6 + this.rebatida.intensity) / 2.6) * (1 - 0.5 * noite);
     // O clarão do relâmpago passa rápido demais para entrar no reflexo.
     if (raio === 0) this.ceu.atualizar(dt, CEU.intervalo[this.nivel]);
+    ajustarNevoa(L.sol, bruma, noite, fechado);
+    AR_UMIDO.value = Math.min(1, Math.max(bruma, chuva));
+    this.ceu.raio(this.clarao);
     iluminarNoite(noite);
     molharChao(molhado);
   }
@@ -213,15 +226,19 @@ export class Cenario {
   /** Clarão de relâmpago, que some em menos de meio segundo. */
   relampago(): void {
     this.clarao = 1;
+    this.ceu.sortearRaio();
   }
 
   /** Farol na frente do veículo; null apaga. */
   apontarFarol(p: (Ponto & { angulo: number }) | null): void {
     this.farol.intensity = p ? LUZES.farol.forca * LUZ_DO_DIA.noite.value : 0;
     this.farolNoChao.apontar(leve() ? p : null);
+    this.facho.visible = p !== null && !leve() && LUZ_DO_DIA.noite.value > 0.01;
     if (!p) return;
     const [s, k] = [Math.sin(p.angulo), Math.cos(p.angulo)];
     this.farol.position.set(p.x + s * 0.7, p.y + 1, p.z + k * 0.7);
+    this.facho.position.set(p.x + s * 0.75, p.y + 0.8, p.z + k * 0.75);
+    this.facho.rotation.y = p.angulo;
     this.farol.target.position.set(p.x + s * 12, p.y - 0.4, p.z + k * 12);
   }
 
@@ -277,6 +294,7 @@ export class Cenario {
     if (this.cascatas) {
       this.cameraSombra.matrixWorld.copy(this.camera.matrixWorld);
       this.cascatas.update();
+      this.revezarCascatas(this.cascatas);
     } else {
       // O sol acompanha o personagem de metro em metro, para a sombra não tremer.
       this.sol.target.position.set(Math.round(foco.x), Math.round(foco.y), Math.round(foco.z));
@@ -285,6 +303,26 @@ export class Cenario {
     this.renderizador.info.reset();
     if (this.compositor) this.compositor.render();
     else this.renderizador.render(this.cena, this.camera);
+  }
+
+  /** As sombras de longe mudam pouco de um quadro para o outro: cada uma é refeita de vez em quando, em quadros diferentes. */
+  private revezarCascatas(csm: CSM): void {
+    this.contagem++;
+    const { position, quaternion } = this.camera;
+    csm.lights.forEach(({ shadow }, i) => {
+      const cada = SOMBRA.intervalos[i] ?? 1;
+      const antes = this.feitas[i];
+      const refazer = !antes || this.contagem - antes.quadro >= cada * 2 || (this.contagem + (i >> 1)) % cada === 0 ||
+        antes.posicao.distanceTo(position) > SOMBRA.andarMaximo || antes.giro.angleTo(quaternion) > SOMBRA.giroMaximo;
+      shadow.autoUpdate = false;
+      shadow.needsUpdate = refazer;
+      if (!refazer) return;
+      if (antes) {
+        antes.quadro = this.contagem;
+        antes.posicao.copy(position);
+        antes.giro.copy(quaternion);
+      } else this.feitas[i] = { quadro: this.contagem, posicao: position.clone(), giro: quaternion.clone() };
+    });
   }
 
   private readonly esquecer = (e: { target: Material }): void => {
@@ -356,6 +394,7 @@ export class Cenario {
     csm.fade = true; // emenda suave entre uma cascata e outra
     for (const luz of csm.lights) luz.color.set(V.corSol);
     this.cascatas = csm;
+    this.feitas = [];
     this.montagem++;
     this.ajustarCascatas();
     for (const m of this.materiais) this.ligarNasCascatas(m);
@@ -382,6 +421,7 @@ export class Cenario {
   /** Recalcula o tamanho das cascatas, e a folga de cada uma conforme o tamanho do pixel dela. */
   private ajustarCascatas(): void {
     if (!this.cascatas) return;
+    this.feitas = [];
     this.ajustarCameraSombra();
     this.cascatas.updateFrustums();
     for (const luz of this.cascatas.lights) {
