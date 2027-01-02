@@ -96,9 +96,11 @@ export function lerTeclas(armario?: Armario): MapaTeclas {
     const v = lidas[acao];
     if (Array.isArray(v) && v.length > 0 && v.every((c) => typeof c === 'string')) mapa[acao] = v as string[];
   }
-  // A buzina chegou depois: se a tecla dela já foi dada a outra ação, fica sem nenhuma em vez de perder as trocas antigas.
-  const { buzina, ...outras } = mapa;
-  if (!lidas['buzina']) mapa.buzina = buzina.filter((c) => !Object.values(outras).flat().includes(c));
+  // Estas chegaram depois: se a tecla de uma já foi dada a outra ação, ela fica sem nenhuma em vez de perder as trocas antigas.
+  for (const nova of ['buzina', 'agachar', 'dancar'] as const) {
+    const outras = Object.entries(mapa).filter(([a]) => a !== nova).flatMap(([, c]) => c);
+    if (!lidas[nova]) mapa[nova] = mapa[nova].filter((c) => !outras.includes(c));
+  }
   const todas = Object.values(mapa).flat();
   return new Set(todas).size === todas.length ? mapa : TECLAS;
 }

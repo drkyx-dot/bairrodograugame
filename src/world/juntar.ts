@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, DoubleSide, InstancedMesh, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Vector3,
+  BufferAttribute, BufferGeometry, DoubleSide, InstancedMesh, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Sphere, Vector3,
   type Material, type Object3D,
 } from 'three';
 import { donosDe, marcarPedacos, type PedacoDeMalha } from './esconder';
@@ -25,7 +25,7 @@ const ehFosco = (m: MeshStandardMaterial): boolean =>
 const daParaCopiar = (malha: InstancedMesh): boolean =>
   malha.material === MATERIAL_CORES_INSTANCIADO || malha.material === MATERIAL_FOLHAS_LONGE;
 
-const v = new Vector3();
+type Dezesseis = [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number];
 const giro = new Matrix3();
 
 /** Copia um atributo de todos os pedaços para uma lista só, já no lugar final. */
@@ -40,10 +40,27 @@ function copiarAtributo(pedacos: readonly Pedaco[], nome: string, vertices: numb
       const e = lugar.elements;
       const parado = e[0] === 1 && e[5] === 1 && e[10] === 1 && !e[1] && !e[2] && !e[6];
       if (nome === 'position' && !(parado && !e[12] && !e[13] && !e[14])) {
-        for (let i = onde; i < onde + origem.length; i += 3) v.fromArray(saida, i).applyMatrix4(lugar).toArray(saida, i);
+        // Conta direta nos números: passar por um vetor a cada canto custava várias vezes mais.
+        const [a, b, c, , d, f, g, , h, l, m, , x, y, z] = e as unknown as number[] as Dezesseis;
+        for (let i = onde; i < onde + origem.length; i += 3) {
+          const [p, q, r] = [saida[i]!, saida[i + 1]!, saida[i + 2]!];
+          saida[i] = a * p + d * q + h * r + x;
+          saida[i + 1] = b * p + f * q + l * r + y;
+          saida[i + 2] = c * p + g * q + m * r + z;
+        }
       } else if (nome === 'normal' && !parado) {
         giro.getNormalMatrix(lugar);
-        for (let i = onde; i < onde + origem.length; i += 3) v.fromArray(saida, i).applyMatrix3(giro).normalize().toArray(saida, i);
+        const [a, b, c, d, f, g, h, l, m] = giro.elements;
+        for (let i = onde; i < onde + origem.length; i += 3) {
+          const [p, q, r] = [saida[i]!, saida[i + 1]!, saida[i + 2]!];
+          const x = a * p + d * q + h * r;
+          const y = b * p + f * q + l * r;
+          const z = c * p + g * q + m * r;
+          const k = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+          saida[i] = x * k;
+          saida[i + 1] = y * k;
+          saida[i + 2] = z * k;
+        }
       }
       onde += origem.length;
     }
@@ -51,7 +68,25 @@ function copiarAtributo(pedacos: readonly Pedaco[], nome: string, vertices: numb
   return new BufferAttribute(saida, itens);
 }
 
-function juntarPedacos(pedacos: readonly Pedaco[], nomes: readonly string[], fosco: boolean): BufferGeometry {
+/** Esfera em volta de todos os pontos. */
+function esferaDe(p: ArrayLike<number>): Sphere {
+  const menor = [Infinity, Infinity, Infinity];
+  const maior = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < p.length; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      const n = p[i + k]!;
+      if (n < menor[k]!) menor[k] = n;
+      if (n > maior[k]!) maior[k] = n;
+    }
+  }
+  const [x, y, z] = [0, 1, 2].map((k) => (menor[k]! + maior[k]!) / 2) as [number, number, number];
+  let raio = 0;
+  for (let i = 0; i < p.length; i += 3) raio = Math.max(raio, (p[i]! - x) ** 2 + (p[i + 1]! - y) ** 2 + (p[i + 2]! - z) ** 2);
+  return new Sphere(new Vector3(x, y, z), Math.sqrt(raio));
+}
+
+/** Cada `yield` é um ponto em que o jogo pode desenhar um quadro antes de continuar. */
+function* juntarPedacos(pedacos: readonly Pedaco[], nomes: readonly string[], fosco: boolean): Generator<void, BufferGeometry> {
   let vertices = 0;
   let cantos = 0;
   for (const { malha: { geometry: g }, lugares } of pedacos) {
@@ -60,7 +95,10 @@ function juntarPedacos(pedacos: readonly Pedaco[], nomes: readonly string[], fos
     cantos += (g.index?.count ?? n) * lugares.length;
   }
   const saida = new BufferGeometry();
-  for (const nome of nomes) saida.setAttribute(nome, copiarAtributo(pedacos, nome, vertices));
+  for (const nome of nomes) {
+    saida.setAttribute(nome, copiarAtributo(pedacos, nome, vertices));
+    yield;
+  }
   const asperezas = new Float32Array(fosco ? vertices : 0);
   const superficies = new Float32Array(fosco ? vertices : 0);
   const indices = vertices > 65535 ? new Uint32Array(cantos) : new Uint16Array(cantos);
@@ -83,7 +121,7 @@ function juntarPedacos(pedacos: readonly Pedaco[], nomes: readonly string[], fos
     saida.setAttribute('superficie', new BufferAttribute(superficies, 1));
   }
   saida.setIndex(new BufferAttribute(indices, 1));
-  saida.computeBoundingSphere();
+  saida.boundingSphere = esferaDe(saida.getAttribute('position').array);
   return saida;
 }
 
@@ -107,6 +145,11 @@ function listarPedacos(pedacos: readonly Pedaco[]): PedacoDeMalha[] {
  * toda custar poucos desenhos. O resultado na tela é o mesmo.
  */
 export function juntarQuadra(grupo: Object3D): void {
+  for (const _ of juntandoQuadra(grupo));
+}
+
+/** O mesmo, aos poucos: o grupo ainda não pode estar na tela. */
+export function* juntandoQuadra(grupo: Object3D): Generator<void> {
   grupo.updateMatrixWorld(true);
   const paraGrupo = grupo.matrixWorld.clone().invert();
   const montes = new Map<string, { nomes: string[]; fosco: boolean; pedacos: Pedaco[] }>();
@@ -131,12 +174,13 @@ export function juntarQuadra(grupo: Object3D): void {
     if (!monte) montes.set(chave, (monte = { nomes, fosco, pedacos: [] }));
     monte.pedacos.push({ malha, lugares });
   });
+  yield;
   for (const { nomes, fosco, pedacos } of montes.values()) {
     if (pedacos.length < 2) continue;
     const primeira = pedacos[0]!.malha;
     const doisLados = pedacos.some(({ malha }) => (malha.material as Material).side === DoubleSide);
     const material = fosco ? (doisLados ? FOSCO_DOIS_LADOS : FOSCO) : primeira.material;
-    const unida = new Mesh(juntarPedacos(pedacos, nomes, fosco), material);
+    const unida = new Mesh(yield* juntarPedacos(pedacos, nomes, fosco), material);
     unida.castShadow = primeira.castShadow;
     unida.receiveShadow = primeira.receiveShadow;
     unida.name = 'quadra';
@@ -147,6 +191,7 @@ export function juntarQuadra(grupo: Object3D): void {
       if (malha instanceof InstancedMesh) malha.dispose();
     }
     grupo.add(unida);
+    yield;
   }
   // Grupos que ficaram sem nada só dariam trabalho.
   const vazios: Object3D[] = [];

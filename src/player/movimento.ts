@@ -10,6 +10,8 @@ export interface ComandoAPe {
   correr: boolean;
   /** Verdadeiro só no passo em que o botão foi apertado. */
   pular: boolean;
+  /** Verdadeiro só no passo em que o botão foi apertado: abaixa ou levanta. */
+  agachar?: boolean;
   /** Para onde a câmera olha: a "frente" do jogador. */
   anguloCamera: number;
 }
@@ -23,6 +25,9 @@ export interface EstadoMovimento {
   tempoNoAr: number;
   /** Tempo restante em que um aperto de pulo ainda vale. */
   puloPedido: number;
+  /** O que ele pediu e como está: embaixo de algo baixo, continua agachado até ter espaço. */
+  querAgachar: boolean;
+  agachado: boolean;
 }
 
 export const estadoInicial = (angulo = 0): EstadoMovimento => ({
@@ -33,15 +38,22 @@ export const estadoInicial = (angulo = 0): EstadoMovimento => ({
   // Começa "fora da tolerância" para não pular no ar ao nascer.
   tempoNoAr: P.toleranciaBeirada + 1,
   puloPedido: 0,
+  querAgachar: false,
+  agachado: false,
 });
 
 /**
  * Regras de andar, correr e pular, sem Three.js nem Rapier, para poder testar.
- * Altera `e` e devolve o deslocamento desejado neste passo.
+ * Altera `e` e devolve o deslocamento desejado neste passo. `cabeEmPe`: há altura livre para levantar.
  */
-export function moverAPe(e: EstadoMovimento, c: ComandoAPe, dt: number): { x: number; y: number; z: number } {
+export function moverAPe(e: EstadoMovimento, c: ComandoAPe, dt: number, cabeEmPe = true): { x: number; y: number; z: number } {
   const forca = Math.min(1, Math.hypot(c.x, c.y));
-  const desejada = forca * (c.correr ? P.velCorrer : P.velAndar);
+  if (c.agachar) e.querAgachar = !e.querAgachar;
+  // Pular ou correr também levanta.
+  const levantou = e.querAgachar && (c.pular || (c.correr && forca > 0));
+  if (levantou) e.querAgachar = false;
+  e.agachado = e.querAgachar || (e.agachado && !cabeEmPe);
+  const desejada = forca * (e.agachado ? P.velAgachado : c.correr ? P.velCorrer : P.velAndar);
   e.velocidade += (desejada - e.velocidade) * suavizar(e.noChao ? P.aceleracao : P.aceleracaoNoAr, dt);
 
   if (forca > 0) {
@@ -53,7 +65,7 @@ export function moverAPe(e: EstadoMovimento, c: ComandoAPe, dt: number): { x: nu
   }
 
   e.tempoNoAr = e.noChao ? 0 : e.tempoNoAr + dt;
-  e.puloPedido = c.pular ? P.memoriaPulo : Math.max(0, e.puloPedido - dt);
+  e.puloPedido = c.pular && !levantou && !e.agachado ? P.memoriaPulo : Math.max(0, e.puloPedido - dt);
 
   if (e.puloPedido > 0 && e.tempoNoAr <= P.toleranciaBeirada) {
     e.velVertical = P.impulsoPulo;

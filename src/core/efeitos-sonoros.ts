@@ -78,6 +78,13 @@ export class EfeitosSonoros {
     [220, 261.6, 311.1].forEach((f) => this.tom('triangle', f, f * 0.84, 3.4, S.preso * 0.3, 0.9));
   }
 
+  /** Tiro no morro: estalo seco e o eco. `perto` de 0 a 1. */
+  tiro(perto: number): void {
+    this.sopro(1900 + Math.random() * 500, 0.5, 0.06, S.tiro * perto);
+    this.tom('triangle', 190, 45, 0.11, S.tiro * perto);
+    this.sopro(480, 0.6, 0.32, S.tiro * perto * 0.3, 0.09);
+  }
+
   /** Obturador do radar. */
   radar(): void {
     this.sopro(5200, 1.5, 0.03, S.radar);

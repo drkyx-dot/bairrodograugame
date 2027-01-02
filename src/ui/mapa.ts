@@ -1,6 +1,7 @@
 import { CONES } from '../config/prova';
 import { MUROS_DO_PATIO } from '../world/cidade-dados';
 import { CIDADE } from '../config/cidade';
+import type { IdMoradia } from '../config/moradias';
 import { CORES_MAPA as COR, MAPA as M } from '../config/mapa';
 import { AVENIDA as AV, CORES_FORA, ESTRADA, FAVELA, FIM, ORLA, PORTAO_NORTE, ROTATORIA } from '../config/mundo';
 import { lerFiltrosMapa } from '../core/preferencias';
@@ -10,8 +11,8 @@ import { fileira, FUNDO_MORRO, murosDoBairro } from '../world/fora-dados';
 import { FIM_ESTRADA, TRACADO } from '../world/relevo';
 import { CAMPO, LADO, LARGURA_LOTES, LARGURA_QUADRA, PRACA, type Planta, type Quadra } from '../world/cidade-dados';
 import { MapaGrande, type ComandosMapa } from './mapa-grande';
-import { listarLugares, type LugarMapa } from './mapa-lugares';
-import { ajustar, circulo, contexto, criarTela, desenharMarcador, desenharSeta, riscarRota, type Marcador } from './mapa-marcas';
+import { listarLugares, marcarCasa, type LugarMapa } from './mapa-lugares';
+import { ajustar, circulo, contexto, criarTela, carimbar, carimbarMarcador, desenharSeta, riscarRota, type Marcador } from './mapa-marcas';
 import { CANTO, type PontoTela } from './mapa-vista';
 import './mapa.css';
 
@@ -213,6 +214,7 @@ export class Mapa {
   private readonly bairro: HTMLCanvasElement;
   private readonly grande: MapaGrande;
   private readonly locais: readonly LugarMapa[];
+  private readonly fixos: readonly LugarMapa[];
   private readonly filtros = lerFiltrosMapa();
   private espera = 0;
   /** Tamanho na tela: no celular, o CSS deixa o minimapa menor. */
@@ -232,6 +234,7 @@ export class Mapa {
 
     const lugares = listarLugares(planta);
     // Praças e passeios ficam só no mapa grande: aqui eles encheriam a borda.
+    this.fixos = lugares;
     this.locais = lugares.filter((l) => l.filtro === 'locais');
     this.grande = new MapaGrande(pai, this.bairro, lugares, gps, this.filtros);
   }
@@ -240,6 +243,11 @@ export class Mapa {
   visivel(sim: boolean): void {
     this.mini.hidden = !sim;
     this.espera = 0;
+  }
+
+  /** Mudou de casa: a dele ganha outra cor e vai para o alto da lista. */
+  morar(casa: IdMoradia): void {
+    marcarCasa(this.fixos, casa);
   }
 
   /** O mapa grande está na tela? */
@@ -322,19 +330,22 @@ export class Mapa {
 
     const limite = raio - M.margemBorda * tamanho;
     const norte = projetarMinimapa(0, -1, d.anguloCamera, limite);
-    circulo(c, norte.x, norte.y, 10 * tamanho, COR.tinta);
-    c.fillStyle = COR.cal;
-    c.font = `${13 * tamanho}px "Lilita One", sans-serif`;
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillText('N', norte.x, norte.y + 0.5);
+    carimbar(c, `norte ${tamanho.toFixed(2)}`, norte.x, norte.y, 10 * tamanho + 2, nitidez, (d, x, y) => {
+      circulo(d, x, y, 10 * tamanho, COR.tinta);
+      d.fillStyle = COR.cal;
+      d.font = `${13 * tamanho}px "Lilita One", sans-serif`;
+      d.textAlign = 'center';
+      d.textBaseline = 'middle';
+      d.fillText('N', x, y + 0.5);
+    });
 
     const marcar = (tipo: Marcador['tipo'], x: number, z: number): void => {
       const p = prenderNaBorda(projetarMinimapa(x - d.x, z - d.z, d.anguloCamera, escala), limite);
       // A cabeça do alfinete fica acima da ponta: na borda, desce para não ser cortada.
-      desenharMarcador(c, tipo, p.x, p.y + (p.preso && tipo === 'marcado' ? 12 * tamanho : 0), (p.preso ? 8 : 9) * tamanho);
+      carimbarMarcador(c, tipo, p.x, p.y + (p.preso && tipo === 'marcado' ? 12 * tamanho : 0), (p.preso ? 8 : 9) * tamanho, nitidez);
     };
-    if (this.filtros.locais) for (const l of this.locais) marcar(l.tipo, l.x, l.z);
+    // As casas em que ele não mora só aparecem de perto, para não encher a borda.
+    if (this.filtros.locais) for (const l of this.locais) if (l.tipo !== 'morada' || Math.hypot(l.x - d.x, l.z - d.z) < M.alcance * 0.9) marcar(l.tipo, l.x, l.z);
     for (const m of d.marcadores) {
       if (m.tipo === 'moto' ? this.filtros.moto : m.tipo === 'destino' || this.filtros.policia) marcar(m.tipo, m.x, m.z);
     }

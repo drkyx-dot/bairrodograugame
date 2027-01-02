@@ -71,7 +71,7 @@ export class GuardaRoupaUI {
   }
 
   /** Câmera na frente do espelho e o giro do personagem, que fica à direita do painel. */
-  enquadrar(camera: PerspectiveCamera, casa: Local, chao: number, dt: number): number {
+  enquadrar(camera: PerspectiveCamera, casa: Pick<Local, 'x' | 'z' | 'giro'>, chao: number, dt: number): number {
     this.giro += dt * CASA.giro;
     this.perto += ((CATEGORIAS[this.aba].rosto ? 1 : 0) - this.perto) * Math.min(1, dt * 6);
     const t = this.perto;

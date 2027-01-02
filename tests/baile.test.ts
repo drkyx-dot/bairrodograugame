@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
+import { DANCAS } from '../src/config/dancas';
 import { BAILE } from '../src/config/baile';
 import { BATIDAO, comporBatidao } from '../src/core/batidao';
 import { abrirEspaco, Agenda, ehHoraDoBaile, lugaresNaPista } from '../src/gameplay/baile';
@@ -76,7 +77,7 @@ it('dançando, os pés não entram no chão e nada sai do lugar', () => {
   const m = new ModeloPersonagem();
   const corpo = m.raiz.getObjectByName('corpo') as import('three').SkinnedMesh;
   const p = new Vector3();
-  for (const passo of ['passinho', 'gingado', 'pulo', 'maos-pro-alto'] as const) {
+  for (const passo of DANCAS.map((d) => d.id)) {
     for (let b = 0; b < 4; b += 0.37) {
       m.reiniciarPose();
       m.animar(0, true, 0.03);

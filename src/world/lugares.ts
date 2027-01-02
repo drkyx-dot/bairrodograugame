@@ -14,16 +14,18 @@ import type { Cenario } from './cenario';
 import { criarColisoresCidade, type ColisoresDePerto } from './cidade-colisao';
 import { criarPlanta, INICIO_CIDADE, INICIO_MOTO_CIDADE, ruaMaisProxima, type Planta, type Quadra } from './cidade-dados';
 import { Grama, ondeNasceCapim } from './grama';
-import { juntarQuadra } from './juntar';
+import { juntandoQuadra } from './juntar';
 import { criarLocais, prepararLocais } from './locais';
 import { criarLampadas, type Lampada } from './luzes';
 import { criarPatio } from './autoescola-visual';
 import { criarCampo, criarPostes, criarPraca } from './mobiliario';
 import { criarMorro, lampadasDoMorro } from './morro-visual';
+import { criarMorroVivo } from './morro-vivo';
 import { criarArvores } from './natureza';
+import { emFatias } from '../core/preparo';
 import { Ocultador } from './esconder';
 import { AlemDaNeblina, leve } from './leveza';
-import { congelar, type Nivel } from './nivel';
+import { congelar, descartar, type Nivel } from './nivel';
 import { LUZ_DOS_POSTES } from './nevoa';
 import { criarOrla, criarPostesDaOrla, lampadasDaOrla } from './orla-visual';
 import { criarColisoresPista } from './pista-colisao';
@@ -48,7 +50,7 @@ export interface Lugar {
   /** Devolve quem cuida das casas de perto, se o lugar tiver casas. */
   criarColisores(mundo: RAPIER.World): ColisoresDePerto | null;
   /** Põe o desenho na cena, avisando o progresso de 0 a 1. */
-  montar(cenario: Cenario, aoProgredir: (fracao: number) => void): Promise<void>;
+  montar(cenario: Cenario, aoProgredir: (fracao: number) => void, inicio?: { x: number; z: number }): Promise<void>;
   /** Chamado a cada quadro com a posição de quem joga. */
   atualizar(cenario: Cenario, foco: Ponto, dt: number): void;
 }
@@ -71,8 +73,8 @@ export function criarPista(): Lugar {
   };
 }
 
-/** Casas construídas por parte: menos casas = menos tempo por quadro, porém mais desenhos. */
-const CASAS_POR_PARTE = 4;
+/** Casas construídas por parte: menos casas = menos tempo por quadro. No fim a quadra vira uma malha só. */
+const CASAS_POR_PARTE = 2;
 
 function partesDaQuadra(quadra: Quadra & { base?: number }, nivel: Nivel): Parte[] {
   const partes: Parte[] = [];
@@ -95,6 +97,28 @@ function partesDaQuadra(quadra: Quadra & { base?: number }, nivel: Nivel): Parte
     });
   }
   return partes;
+}
+
+/** Árvores, postes, praças e campo têm um modelo só, feito na primeira vez: aqui, antes de o jogo começar. */
+function* adiantarModelos(quadras: readonly Quadra[]): Generator<void> {
+  const feitas = new Set<string>();
+  for (const nivel of ['perto', 'longe'] as const) {
+    for (const q of quadras) {
+      const criar: [string, () => Object3D][] = [];
+      const especies = [...new Set(q.arvores.map((a) => a.especie))].sort().join();
+      if (q.arvores.length) criar.push([`arvores ${especies}`, () => criarArvores(q, nivel)]);
+      if (q.postes.length) criar.push(['postes', () => criarPostes(q, nivel)]);
+      if (q.tipo === 'campo') criar.push(['campo', () => criarCampo(q, nivel)]);
+      if (q.tipo === 'praca') criar.push(['praca', () => criarPraca(q, nivel)]);
+      if (q.tipo === 'autoescola') criar.push(['patio', () => criarPatio(q, nivel)]);
+      for (const [nome, fazer] of criar) {
+        if (feitas.has(`${nome} ${nivel}`)) continue;
+        feitas.add(`${nome} ${nivel}`);
+        descartar(fazer());
+        yield;
+      }
+    }
+  }
 }
 
 /** Uma lâmpada na ponta do braço de cada poste, as do morro, as da orla e a luz que sai de cada loja. */
@@ -128,11 +152,11 @@ export function criarBairro(): Lugar {
     coisas: { mapa, ocultador },
     resgate: ruaMaisProxima,
     criarColisores: (mundo) => criarColisoresCidade(mundo, planta, true, mapa),
-    montar: async (cenario, aoProgredir) => {
+    montar: async (cenario, aoProgredir, inicio = INICIO_CIDADE) => {
       const fixo = new Group();
       const partesFixas: readonly (() => Object3D)[] = [
         () => criarRuas(planta), criarArredores, () => criarOrla(planta.fora), criarPostesDaOrla, () => criarAvenida(planta.fora, materialAsfalto()),
-        () => criarMorro(planta.fora), () => criarSerra(planta.fora, materialAsfalto()), () => criarLampadas(lampadas),
+        () => criarMorro(planta.fora), () => criarMorroVivo(planta.fora), () => criarSerra(planta.fora, materialAsfalto()), () => criarLampadas(lampadas),
       ];
       LUZ_DOS_POSTES.definir(lampadas);
       for (const [i, parte] of partesFixas.entries()) {
@@ -153,16 +177,17 @@ export function criarBairro(): Lugar {
           cenario.prepararMateriais(objeto);
           return objeto;
         }),
-        (grupo) => {
-          juntarQuadra(grupo);
+        function* (grupo) {
+          yield* juntandoQuadra(grupo);
           ocultador.aplicar(grupo);
           cenario.prepararMateriais(grupo);
         },
       );
+      await emFatias(adiantarModelos(quadras));
       cenario.cena.add(carregador.grupo);
       ocultador.vigiar(carregador.grupo);
       // Na tela de carregamento, monta tudo o que dá para ver do ponto inicial.
-      const { x, z } = INICIO_CIDADE;
+      const { x, z } = inicio;
       const raios = QUALIDADE[cenario.qualidade];
       const total = quadras.length;
       for (let faltam = total; faltam > 0; ) {

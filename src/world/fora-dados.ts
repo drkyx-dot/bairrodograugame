@@ -2,6 +2,7 @@ import { CIDADE as C, CORES_CIDADE as CORES } from '../config/cidade';
 import {
   ALTURA_BARREIRA, AVENIDA as A, CORES_FORA, ESTRADA as E, FAVELA as F, FIM, ORLA as O, PORTAO_NORTE, ROTATORIA,
 } from '../config/mundo';
+import { BAR as B, HOSPITAL } from '../config/morro';
 import { alturaCasa, criarSorteio, sortearItem, type Arvore, type Caixa, type Casa, type Poste, type Quadra } from './cidade-dados';
 import { alturaNaSerra, FIM_ESTRADA, naSerra, pertoDaEstrada } from './relevo';
 
@@ -128,6 +129,19 @@ function trechos(): [number, number][] {
   return saida;
 }
 
+/** O que é sólido: as paredes e o balcão do bar, as mesas e o sofá. Em caixas do mundo. */
+function caixasDoMorroVivo(): Caixa[] {
+  const fundo = B.x - B.prof / 2;
+  return [
+    { x: fundo + 0.1, y: B.y, z: B.z, larg: 0.2, alt: B.alt, prof: B.larg },
+    ...[-1, 1].map((s) => ({ x: B.x, y: B.y, z: B.z + s * (B.larg / 2 - 0.1), larg: B.prof, alt: B.alt, prof: 0.2 })),
+    { x: B.x + B.toldo / 2, y: B.y + B.alt, z: B.z, larg: B.prof + B.toldo, alt: 0.15, prof: B.larg },
+    { x: B.balcao.x, y: B.y, z: B.z, larg: B.balcao.prof, alt: B.balcao.alt, prof: B.larg - 0.4 },
+    ...B.mesas.map(({ x, z }) => ({ x, y: B.y, z, larg: 0.8, alt: 0.74, prof: 0.8 })),
+    { x: -8.3, y: C.calcada, z: F.ladeiraZ + 9.6, larg: 0.8, alt: 0.6, prof: 1.9 },
+  ];
+}
+
 function criarMorro(f: Fora): void {
   const sorteio = criarSorteio(F.semente);
   // Calçada junto da rua.
@@ -180,6 +194,7 @@ function criarMorro(f: Fora): void {
   for (const z of [F.z0 + 14, F.z1 - 14, F.ladeiraZ - 30, F.ladeiraZ + 30]) {
     f.arvores.push({ x: FUNDO_MORRO + 5, z, especie: 'ipe-amarelo', altura: 3.2, giro: z });
   }
+  f.colisores.push(...caixasDoMorroVivo());
 }
 
 function criarAvenida(f: Fora): void {
@@ -207,6 +222,8 @@ function criarAvenida(f: Fora): void {
       andares: 4 + Math.floor(sorteio() * 7), parede: sortearItem(sorteio, CORES_FORA.predios),
       friso: sortearItem(sorteio, CORES_FORA.frisos), semente: Math.floor(sorteio() * 1e9),
     };
+    // O hospital é um destes prédios, pintado de branco; a entrada dele vem à parte.
+    if (z <= HOSPITAL.z && z + larg > HOSPITAL.z) Object.assign(predio, { parede: HOSPITAL.parede, friso: HOSPITAL.friso });
     // Dois prédios por setor, para aparecerem e sumirem aos poucos.
     const ultimo = f.setores.at(-1);
     if (ultimo?.tipo === 'predios' && ultimo.predios?.length === 1) f.setores[f.setores.length - 1] = { ...ultimo, predios: [...ultimo.predios, predio] };

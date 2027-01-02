@@ -55,3 +55,12 @@
 .cel-tela .cel-multa button { flex: none; width: auto; padding: 9px 12px; border-radius: 10px; background: var(--tinta); color: #fff; font-weight: 600; }
 .cel-tela .cel-multa button:hover:not(:disabled) { background: #17474d; }
 .cel-tela .cel-multa button:disabled { background: #0d2f3340; }
+.cel-casa svg { flex: none; width: 92px; border-radius: 8px; background: #cfe6ec; }
+.cel-casa em { display: block; color: #0b6b4c; font-style: normal; font-weight: 600; }
+.cel-fachada svg { display: block; width: 100%; border-radius: 14px; background: linear-gradient(#9fd3e0, #e6f2ee); }
+#celular .cel-segundo { width: 100%; margin-top: 10px; padding: 12px; border-radius: 12px; background: #0d2f3314; font-weight: 600; }
+#celular .cel-segundo:hover { background: #0d2f3328; }
+.cel-amizade { margin: 4px 0 10px; }
+.cel-amizade i { position: relative; display: block; height: 14px; margin: 6px 0 4px; border-radius: 7px; background: #0d2f3326; }
+.cel-amizade u { position: absolute; inset: 0 auto 0 0; border-radius: 7px; background: #5a2a82; }
+.cel-amizade s { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1px; background: #0d2f33; }

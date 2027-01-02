@@ -79,6 +79,7 @@ export const SONS = {
   aviso: 0.07,
   estrela: 0.12,
   preso: 0.3,
+  tiro: 0.34,
   radar: 0.3,
   clique: 0.05,
   capacete: 0.14,

@@ -5,7 +5,7 @@
  */
 export type Acao =
   | 'frente' | 'tras' | 'esquerda' | 'direita' | 'puxar' | 'freioTraseiro'
-  | 'entrar' | 'chamarMoto' | 'buzina' | 'emPe' | 'capacete' | 'umaMao' | 'camera' | 'mapa' | 'celular' | 'pular' | 'pausa' | 'fps';
+  | 'entrar' | 'chamarMoto' | 'buzina' | 'emPe' | 'capacete' | 'umaMao' | 'camera' | 'mapa' | 'celular' | 'agachar' | 'dancar' | 'pular' | 'pausa' | 'fps';
 
 export type MapaTeclas = Readonly<Record<Acao, readonly string[]>>;
 
@@ -31,6 +31,10 @@ export const TECLAS: MapaTeclas = {
   mapa: ['KeyM'],
   /** Missões e entregas. */
   celular: ['KeyT'],
+  /** A pé: abaixar e levantar. Não use Ctrl: com W, ele fecha a aba do navegador. */
+  agachar: ['KeyX'],
+  /** A pé: escolher uma dança. */
+  dancar: ['KeyG'],
   /** Pular um passo do tutorial. */
   pular: ['Enter'],
   pausa: ['Escape', 'KeyP'],
@@ -48,6 +52,8 @@ export const BOTOES: Readonly<Partial<Record<Acao, readonly number[]>>> = {
   capacete: [13], // direcional para baixo
   buzina: [14], // direcional para a esquerda
   emPe: [4], // LB
+  dancar: [4], // LB, a pé
+  agachar: [10], // apertar o analógico esquerdo
   umaMao: [5], // RB
   mapa: [8], // Select
   celular: [15], // direcional para a direita
@@ -75,6 +81,8 @@ export const NOMES_ACOES: Readonly<Record<Acao, string>> = {
   camera: 'Trocar a câmera',
   celular: 'Celular: missões, entregas e passageiros',
   mapa: 'Abrir o mapa',
+  agachar: 'A pé, agachar e levantar',
+  dancar: 'A pé, escolher uma dança',
   pular: 'Pular um passo do tutorial',
   pausa: 'Pausar',
   fps: 'Mostrar o FPS',

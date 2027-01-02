@@ -8,6 +8,8 @@ import { CIDADE } from '../config/cidade';
 import { LOCAIS as L, medidasDoLocal } from '../config/locais';
 import { LOCAIS_VISUAL as V, MARCADOR as K } from '../config/locais-visual';
 import { montarCasa, montarCasaDeLonge } from './casa-visual';
+import { MORADIAS, moradiaDe } from '../config/moradias';
+import { montarMorada, montarMoradaDeLonge } from './moradas-visual';
 import { criarSorteio, MOVEIS, type Quadra, type TipoLocal } from './cidade-dados';
 import { materialMancha } from './luzes';
 import { MATERIAL_CORES, Montagem } from './natureza';
@@ -1075,16 +1077,16 @@ interface Pronto {
 }
 const prontos = new Map<string, readonly Pronto[]>();
 
-function montarPerto(tipo: TipoLocal): Pronto[] {
+function montarPerto(tipo: TipoLocal, qual: string): Pronto[] {
   const o = new Obra();
   ({
     qg: montarQg, desmanche: montarDesmanche, oficina: montarOficina, delegacia: montarDelegacia, autoescola: montarAutoescola,
-    casa: (obra: Obra) => montarCasa(obra, L.casa.entrada),
+    casa: (obra: Obra) => montarCasa(obra, L.casa.entrada), morada: (obra: Obra) => montarMorada(obra, moradiaDe(qual)),
   })[tipo](o);
   const dentro = o.dentro.montar();
   const chao = o.chao.montar();
   for (const g of [dentro, chao]) {
-    pintarLuz(g, o.lampadas, { qg: V.corLampadaQg, desmanche: V.corLampadaDesmanche, oficina: V.corLampadaOficina, delegacia: V.corLampadaDelegacia, autoescola: V.corLampadaAutoescola, casa: V.corLampadaCasa }[tipo]);
+    pintarLuz(g, o.lampadas, { qg: V.corLampadaQg, desmanche: V.corLampadaDesmanche, oficina: V.corLampadaOficina, delegacia: V.corLampadaDelegacia, autoescola: V.corLampadaAutoescola, casa: V.corLampadaCasa, morada: V.corLampadaCasa }[tipo]);
   }
   const juntar = (lista: BufferGeometry[]): BufferGeometry => mergeGeometries(lista.map((g) => (g.index ? g.toNonIndexed() : g)));
   const m = pegarMateriais();
@@ -1101,10 +1103,11 @@ function montarPerto(tipo: TipoLocal): Pronto[] {
 }
 
 /** De longe: volume, vão escuro, placa e telhado, em um desenho só. */
-function montarLonge(tipo: TipoLocal): Pronto[] {
+function montarLonge(tipo: TipoLocal, qual: string): Pronto[] {
   const m = new Montagem();
-  if (tipo === 'casa') {
-    montarCasaDeLonge(m, L.casa.entrada);
+  if (tipo === 'casa' || tipo === 'morada') {
+    if (tipo === 'casa') montarCasaDeLonge(m, L.casa.entrada);
+    else montarMoradaDeLonge(m, moradiaDe(qual));
     return [{ geometria: m.montar(), material: MATERIAL_CORES, sombra: true, nome: 'longe' }];
   }
   const qg = tipo === 'qg';
@@ -1144,12 +1147,12 @@ function montarLonge(tipo: TipoLocal): Pronto[] {
   return [{ geometria: m.montar(), material: MATERIAL_CORES, sombra: true, nome: 'longe' }];
 }
 
-/** Peças de um tipo de local, montadas só na primeira vez. */
-function pegarPecas(tipo: TipoLocal, nivel: Nivel): readonly Pronto[] {
-  const chave = `${tipo}-${nivel}`;
+/** Peças de um tipo de local, montadas só na primeira vez. `qual`: nas casas à venda, cada uma tem as suas. */
+function pegarPecas(tipo: TipoLocal, qual: string, nivel: Nivel): readonly Pronto[] {
+  const chave = `${tipo}${qual}-${nivel}`;
   let pecas = prontos.get(chave);
   if (!pecas) {
-    pecas = nivel === 'perto' ? montarPerto(tipo) : montarLonge(tipo);
+    pecas = nivel === 'perto' ? montarPerto(tipo, qual) : montarLonge(tipo, qual);
     for (const p of pecas) {
       compartilhar(p.geometria);
       p.geometria.computeBoundingSphere();
@@ -1161,8 +1164,12 @@ function pegarPecas(tipo: TipoLocal, nivel: Nivel): readonly Pronto[] {
 
 /** Monta um dos locais que ainda não foram montados. Chame quando houver folga. Devolve false se não falta nenhum. */
 export function prepararLocais(): boolean {
-  const falta = (['casa', 'qg', 'oficina', 'desmanche', 'delegacia', 'autoescola'] as const).find((tipo) => !prontos.has(`${tipo}-perto`));
-  if (falta) pegarPecas(falta, 'perto');
+  const todos: (readonly [TipoLocal, string])[] = [
+    ...(['casa', 'qg', 'oficina', 'desmanche', 'delegacia', 'autoescola'] as const).map((tipo) => [tipo, ''] as const),
+    ...MORADIAS.slice(1).map((m) => ['morada', m.id] as const),
+  ];
+  const falta = todos.find(([tipo, qual]) => !prontos.has(`${tipo}${qual}-perto`));
+  if (falta) pegarPecas(...falta, 'perto');
   return falta !== undefined;
 }
 
@@ -1171,7 +1178,7 @@ export function criarLocais(quadra: Quadra, nivel: Nivel): Group {
   const grupo = new Group();
   grupo.name = 'locais';
   for (const local of quadra.locais) {
-    const pecas = pegarPecas(local.tipo, nivel);
+    const pecas = pegarPecas(local.tipo, local.tipo === 'morada' ? local.lar!.id : '', nivel);
     const g = new Group();
     g.name = local.tipo;
     g.position.set(local.x - quadra.x, CIDADE.calcada, local.z - quadra.z);

@@ -1,5 +1,6 @@
 import { PRACA_MOVEIS as PM } from '../config/natureza';
 import { CASA, LOCAIS, medidasDoLocal } from '../config/locais';
+import { MORADA, MORADIAS, type IdMoradia, type Moradia } from '../config/moradias';
 import { PROVA } from '../config/prova';
 import { CAMPOS, CIDADE as C, CORES_CIDADE as CORES, PRACAS, PREDIOS } from '../config/cidade';
 import { CORES_FORA } from '../config/mundo';
@@ -64,7 +65,7 @@ export interface Caixa {
   prof: number;
 }
 
-export type TipoLocal = 'qg' | 'desmanche' | 'oficina' | 'delegacia' | 'autoescola' | 'casa';
+export type TipoLocal = 'qg' | 'desmanche' | 'oficina' | 'delegacia' | 'autoescola' | 'casa' | 'morada';
 
 /** Construção especial: um salão aberto na frente. A frente é o +Z local, girado por `giro`. */
 export interface Local {
@@ -77,13 +78,28 @@ export interface Local {
   entrada: number;
   /** Onde o jogador precisa ficar para usar o local (mundo). */
   ponto: { x: number; z: number };
-  /** Só na casa do jogador: a cama e o guarda-roupa (mundo). */
+  /** Só nas casas em que o jogador pode morar: a cama e o guarda-roupa (mundo). */
   usos?: readonly { id: UsoDaCasa; x: number; z: number }[];
+  /** Qual das casas é, o meio da parte em que se mora, onde a moto em uso espera e onde ficam as guardadas. */
+  lar?: Lar;
+}
+export interface Vaga {
+  x: number;
+  z: number;
+  angulo: number;
+}
+export interface Lar {
+  id: IdMoradia;
+  x: number;
+  z: number;
+  giro: number;
+  espera: Vaga;
+  vagas: readonly Vaga[];
 }
 export type UsoDaCasa = 'cama' | 'roupa';
 
 /** Móveis sólidos de cada local: caixas no espaço local (y a partir da calçada). */
-export const MOVEIS: Readonly<Record<TipoLocal, readonly Caixa[]>> = {
+const MOVEIS_DE: Readonly<Record<Exclude<TipoLocal, 'morada'>, readonly Caixa[]>> = {
   // Mesa dos telefones, no fundo do salão.
   qg: [{ x: 0, y: 0, z: -2.7, larg: 3.4, alt: 0.8, prof: 1 }],
   // Bancada de ferramentas, encostada na parede do fundo.
@@ -109,7 +125,11 @@ export const MOVEIS: Readonly<Record<TipoLocal, readonly Caixa[]>> = {
     { x: -3.7, y: 0, z: 1.105, larg: 2, alt: 0.86, prof: 0.26 }, // encosto do sofá
   ],
 };
-const PONTOS: Readonly<Record<TipoLocal, readonly [number, number]>> = { qg: [0, -1.5], desmanche: [0, 0.4], oficina: [0, 0.2], delegacia: [0, -1.4], autoescola: [0, -1.4], casa: [0, 2.6] };
+/** As casas à venda têm os mesmos móveis, na metade do lote em que se mora. */
+export const MOVEIS: Readonly<Record<TipoLocal, readonly Caixa[]>> = {
+  ...MOVEIS_DE, morada: MOVEIS_DE.casa.map((m) => ({ ...m, x: m.x + MORADA.casa })),
+};
+const PONTOS: Readonly<Record<TipoLocal, readonly [number, number]>> = { qg: [0, -1.5], desmanche: [0, 0.4], oficina: [0, 0.2], delegacia: [0, -1.4], autoescola: [0, -1.4], casa: [0, 2.6], morada: [MORADA.placa.x, MORADA.placa.z] };
 
 /** Leva um ponto do espaço de um local para o mundo. */
 export const doLocal = (l: { x: number; z: number; giro: number }, x: number, z: number): { x: number; z: number } => ({
@@ -165,11 +185,13 @@ export const PRACA = { raioFonte: 4, alturaFonte: 0.65, larguraCaminho: 4 } as c
 /** A casa do jogador, na planta. */
 export const MINHA_CASA = criarLocal('casa', (LOCAIS.casa.quadra[0] + 0.5) * C.passo, (LOCAIS.casa.quadra[1] + 0.5) * C.passo).local;
 /** O jogo começa dentro de casa, ao lado da cama e de frente para a porta, com a moto estacionada lá fora. */
-export const INICIO_CIDADE = {
-  ...doLocal(MINHA_CASA, CASA.inicio.x, CASA.inicio.z), y: C.calcada,
-  angulo: MINHA_CASA.giro + Math.atan2(-CASA.inicio.x, LOCAIS.prof / 2 - CASA.inicio.z),
-};
-export const INICIO_MOTO_CIDADE = { ...doLocal(MINHA_CASA, CASA.moto.x, CASA.moto.z), y: C.calcada, angulo: MINHA_CASA.giro };
+export const acordarEm = (l: Lar): { x: number; y: number; z: number; angulo: number } => ({
+  ...doLocal(l, CASA.inicio.x, CASA.inicio.z), y: C.calcada,
+  angulo: l.giro + Math.atan2(-CASA.inicio.x, LOCAIS.prof / 2 - CASA.inicio.z),
+});
+export const motoEm = (l: Lar): { x: number; y: number; z: number; angulo: number } => ({ ...l.espera, y: C.calcada });
+export const INICIO_CIDADE = acordarEm(MINHA_CASA.lar!);
+export const INICIO_MOTO_CIDADE = motoEm(MINHA_CASA.lar!);
 
 /** Muro em volta do pátio da prova, a partir do centro da quadra. O prédio fecha o meio do lado leste. */
 export const MUROS_DO_PATIO: readonly { x: number; z: number; larg: number; prof: number }[] = (() => {
@@ -235,8 +257,44 @@ export const alturaCasa = (c: Casa): number => c.andares * C.andar;
 const contem = (lista: readonly (readonly [number, number])[], i: number, j: number): boolean =>
   lista.some(([a, b]) => a === i && b === j);
 
-function criarLocal(tipo: TipoLocal, quadraX: number, quadraZ: number): { local: Local; colisores: Caixa[] } {
-  const dados = LOCAIS[tipo];
+/** Onde ficam as motos guardadas: na garagem, em uma ou duas fileiras viradas para a rua. */
+function vagasDa(m: Moradia): { x: number; z: number }[] {
+  if (m.id === MORADIAS[0].id) return [MORADA.calcada];
+  const [de, ate] = MORADA.garagem;
+  const filas = m.vagas > MORADA.porFileira ? MORADA.fileiras.duas : MORADA.fileiras.uma;
+  const n = m.vagas / filas.length;
+  return filas.flatMap((z) => Array.from({ length: n }, (_, i) => ({ x: de + ((i + 0.5) * (ate - de)) / n, z })));
+}
+
+function criarLar(m: Moradia, base: { x: number; z: number; giro: number }): Lar {
+  const daVo = m.id === MORADIAS[0].id;
+  const vaga = (p: { x: number; z: number }): Vaga => ({ ...doLocal(base, p.x, p.z), angulo: base.giro });
+  return {
+    ...doLocal(base, daVo ? 0 : MORADA.casa, 0), id: m.id, giro: base.giro, espera: vaga(daVo ? CASA.moto : MORADA.espera), vagas: vagasDa(m).map(vaga),
+  };
+}
+
+/** Paredes das casas à venda: a casa de um lado, a garagem aberta na frente do outro, e os andares de cima. */
+function caixasDaMorada(m: Moradia, entrada: number): Caixa[] {
+  const { larg, prof, alt, parede } = medidasDoLocal('casa');
+  const total = LOCAIS.larg;
+  const aba = (larg - entrada) / 2;
+  const frente = (prof - parede) / 2;
+  const fim = MORADA.casa - larg / 2;
+  return [
+    { x: 0, y: 0, z: -frente, larg: total, alt, prof: parede },
+    { x: -(total - parede) / 2, y: 0, z: 0, larg: parede, alt, prof },
+    { x: fim + parede / 2, y: 0, z: 0, larg: parede, alt, prof },
+    { x: MORADA.casa + (larg - parede) / 2, y: 0, z: 0, larg: parede, alt, prof },
+    { x: MORADA.casa - (entrada + aba) / 2, y: 0, z: frente, larg: aba, alt, prof: parede },
+    { x: MORADA.casa + (entrada + aba) / 2, y: 0, z: frente, larg: aba, alt, prof: parede },
+    { x: 0, y: alt, z: 0, larg: total, alt: 0.25, prof },
+    ...m.corpos.map((c) => ({ x: c.x, y: alt + 0.25 + c.piso * MORADA.andar, z: 0, larg: c.larg, alt: c.andares * MORADA.andar, prof })),
+  ];
+}
+
+function criarLocal(tipo: TipoLocal, quadraX: number, quadraZ: number, moradia: Moradia = MORADIAS[0]): { local: Local; colisores: Caixa[] } {
+  const dados = tipo === 'morada' ? { nome: moradia.nome, lado: moradia.lado, entrada: LOCAIS.casa.entrada } : LOCAIS[tipo];
   const lote = LARGURA_LOTES / 4;
   const base = {
     x: quadraX + dados.lado * 1.5 * lote, z: quadraZ + ('lote' in dados ? (dados.lote - 1.5) * lote : 0), giro: (dados.lado * Math.PI) / 2,
@@ -244,11 +302,14 @@ function criarLocal(tipo: TipoLocal, quadraX: number, quadraZ: number): { local:
   const [px, pz] = PONTOS[tipo];
   const local: Local = {
     ...base, tipo, nome: dados.nome, entrada: dados.entrada, ponto: doLocal(base, px, pz),
-    ...(tipo === 'casa' ? { usos: (['cama', 'roupa'] as const).map((id) => ({ id, ...doLocal(base, CASA[id].x, CASA[id].z) })) } : {}),
   };
+  if (tipo === 'casa' || tipo === 'morada') {
+    const lar = (local.lar = criarLar(moradia, base));
+    local.usos = (['cama', 'roupa'] as const).map((id) => ({ id, ...doLocal(lar, CASA[id].x, CASA[id].z) }));
+  }
   const { larg, prof, alt, parede } = medidasDoLocal(tipo);
   const aba = (larg - dados.entrada) / 2;
-  const caixas: Caixa[] = [
+  const caixas: Caixa[] = tipo === 'morada' ? [...caixasDaMorada(moradia, dados.entrada), ...MOVEIS.morada] : [
     { x: 0, y: 0, z: -(prof - parede) / 2, larg, alt, prof: parede },
     { x: -(larg - parede) / 2, y: 0, z: 0, larg: parede, alt, prof },
     { x: (larg - parede) / 2, y: 0, z: 0, larg: parede, alt, prof },
@@ -289,6 +350,13 @@ function criarQuadra(i: number, j: number): Quadra {
     const [a, b] = LOCAIS[t].quadra;
     if (a !== i || b !== j) continue;
     const novo = criarLocal(t, x, z);
+    locais.push(novo.local);
+    colisores.push(...novo.colisores);
+  }
+
+  for (const m of MORADIAS.slice(1)) {
+    if (m.quadra[0] !== i || m.quadra[1] !== j) continue;
+    const novo = criarLocal('morada', x, z, m);
     locais.push(novo.local);
     colisores.push(...novo.colisores);
   }

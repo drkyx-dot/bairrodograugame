@@ -84,7 +84,7 @@ export const VIBRA = { botao: 12, batidaMin: 30, batidaMax: 220, forcaMinima: 0.
 
 export type Botao =
   | 'acelerar' | 'grau' | 'freio' | 'traseiro' | 'freioMao' | 'pular' | 'acao' | 'emPe' | 'umaMao'
-  | 'mais' | 'celular' | 'mapa' | 'pausa' | 'camera' | 'capacete' | 'chamarMoto' | 'buzina';
+  | 'mais' | 'celular' | 'mapa' | 'pausa' | 'camera' | 'capacete' | 'chamarMoto' | 'buzina' | 'agachar' | 'dancar';
 
 export type ModoToque = 'pe' | 'moto' | 'carro' | 'queda';
 
@@ -120,16 +120,18 @@ export const BOTOES_TOQUE: Readonly<Record<Botao, FichaBotao>> = {
   camera: { acao: 'camera', tipo: 'aperta', nome: 'Câmera', modos: SEMPRE, icone: '<rect x="3" y="7" width="12" height="10" rx="2"/><path d="M15 11l6-3v8l-6-3"/>' },
   capacete: { acao: 'capacete', tipo: 'aperta', nome: 'Capacete', modos: SEMPRE, icone: '<path d="M4 15a8 8 0 0 1 16 0v2h-9l-2-4h11M4 15v2a2 2 0 0 0 2 2h5v-2"/>' },
   chamarMoto: { acao: 'chamarMoto', tipo: 'aperta', nome: 'Chamar moto', modos: SEMPRE, icone: '<circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l4-5h5l3 5M15 11l-1.5-4H16"/>' },
+  agachar: { acao: 'agachar', tipo: 'aperta', nome: 'Agachar', modos: ['pe'], icone: '<circle cx="13" cy="6" r="2.2"/><path d="M12 9l-4 5 6 1-1 5M8 14l-2 6M12 9l4 4"/>' },
+  dancar: { acao: 'dancar', tipo: 'aperta', nome: 'Dançar', modos: ['pe'], icone: '<circle cx="12" cy="4.5" r="2"/><path d="M12 7v6M12 9l5-4M12 9l-5 2M12 13l4 3-1 5M12 13l-4 7"/>' },
   buzina: { acao: 'buzina', tipo: 'aperta', nome: 'Buzina', modos: ['moto', 'carro'], icone: '<path d="M4 10v4h3l7 4V6l-7 4zM17 9.5a4 4 0 0 1 0 5M19.5 7a8 8 0 0 1 0 10"/>' },
 };
 
 /** Botões pequenos, de cima para baixo. Os que não couberem na tela vão para o menu, junto com os de `MENU`. */
 export const PEQUENOS: readonly Botao[] = ['pausa', 'mais', 'celular', 'mapa'];
-export const MENU: readonly Botao[] = ['chamarMoto', 'capacete', 'camera', 'buzina'];
+export const MENU: readonly Botao[] = ['chamarMoto', 'capacete', 'camera', 'buzina', 'agachar', 'dancar'];
 
 /** Como cada ação é chamada nos textos do jogo quando o toque está ativo. */
 export const NOMES_TOQUE: Readonly<Record<Acao, string>> = {
   frente: 'Acelerar', tras: 'Freio', esquerda: 'Esquerda', direita: 'Direita', puxar: 'Grau', freioTraseiro: 'Trás',
   entrar: 'o botão que aparece', chamarMoto: 'Mais, Chamar moto', buzina: 'Mais, Buzina', emPe: 'Em pé', umaMao: 'Uma mão', capacete: 'Mais, Capacete',
-  camera: 'Mais, Câmera', mapa: 'Mapa', celular: 'Celular', pular: 'Pular passo', pausa: 'Pausar', fps: 'FPS',
+  camera: 'Mais, Câmera', mapa: 'Mapa', celular: 'Celular', agachar: 'Mais, Agachar', dancar: 'Mais, Dançar', pular: 'Pular passo', pausa: 'Pausar', fps: 'FPS',
 };

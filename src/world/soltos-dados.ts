@@ -63,7 +63,10 @@ function naCalcada(q: Quadra): ObjetoLeve[] {
   if (!quantos || q.colisores.length === 0) return [];
   const sorteio = criarSorteio(V.semente + q.i * 977 + q.j * 131);
   const lista: ObjetoLeve[] = [];
-  const entradas = q.locais.map((l) => doLocal(l, 0, 7));
+  // Nas casas, a calçada das motos e a da placa também ficam livres.
+  const entradas = q.locais.flatMap((l) => [
+    doLocal(l, 0, 7), ...(l.lar ? [doLocal(l.lar, 0, 7), l.lar.espera] : []), ...(l.tipo === 'morada' ? [-9, -2].map((x) => doLocal(l, x, 7)) : l.lar?.vagas ?? []),
+  ]);
   if (q.tipo === 'autoescola') entradas.push({ x: q.x + PROVA.portao.x, z: q.z - 24.5 });
   const longe = (x: number, z: number, d: number, de: readonly { x: number; z: number }[]): boolean =>
     de.every((o) => Math.hypot(o.x - x, o.z - z) > d);

@@ -15,8 +15,8 @@ const criarCaixa = (mundo: RAPIER.World, c: Caixa): RAPIER.Collider =>
 /** Chão da quadra: a calçada, larga como o quarteirão. */
 const ehChao = (c: Caixa): boolean => c.larg > C.passo / 2 && c.prof > C.passo / 2;
 
-/** Lugares especiais ficam sempre com colisão. A casa do jogador é uma casa como as outras. */
-const sempre = (q: Quadra): boolean => q.locais.some((l) => l.tipo !== 'casa');
+/** Lugares especiais ficam sempre com colisão. As casas em que o jogador pode morar são como as outras. */
+const sempre = (q: Quadra): boolean => q.locais.some((l) => !l.lar);
 
 /** Quem se move pela física e o tamanho da folga em volta dele (m). */
 interface Foco {

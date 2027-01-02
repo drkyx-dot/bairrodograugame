@@ -34,3 +34,5 @@
 .of-conserto button { padding: 8px 12px; }
 .of-conserto + button.of-comprar { margin: 12px 0 6px; }
 .of-painel button.of-basico { width: 100%; padding: 10px; }
+.of-painel .of-vagas { margin: 0 0 8px; font-weight: 600; }
+.of-painel .of-cheia { margin: 18px 0 0; padding: 10px 12px; border-radius: 10px; background: #ffe08a; }

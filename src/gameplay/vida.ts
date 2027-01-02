@@ -29,13 +29,18 @@ import { SombrasNoChao } from '../world/sombra-chao';
 import { Solidos } from '../world/solidos';
 import { CORES_MOTO, Trafego, type Classe, type Metas, type Ponto2, type Unidade } from '../world/trafego';
 import { chaveDe, type Batedor } from '../world/soltos-dados';
-import type { Movel, PoseCarro, PoseMotoNpc } from '../world/vida-tipos';
+import type { CarroDeSom, Movel, PoseCarro, PoseMotoNpc } from '../world/vida-tipos';
 import { Perseguidor, projetarNaRua } from './perseguidor';
 import { MOTOS } from '../config/economia';
 import { formaDaRua } from '../config/motos';
 import { bater, carroInteiro, estrago, marcar, type DanoCarro } from './dano';
 import { Bloqueio, lugarDoBloqueio, ReservaDePoliciais } from './bloqueio';
 import { Blitz, lugarDaBlitz } from './blitz';
+import { Bonde } from './bonde';
+import { Amizade, dentroDoMorro, type EventoVigia } from './morro';
+import { MORRO, PORTA_DO_MORRO } from '../config/morro';
+import { FAVELA } from '../config/mundo';
+import type { Progresso } from '../core/save';
 import { Cassetete } from './cassetete';
 import { Helicoptero } from './helicoptero';
 import { Motoqueiro, type MotoSolta } from './motoqueiro';
@@ -96,7 +101,8 @@ const ORDEM = [0.05, 0.55, 0.25, 0.75, 0.15, 0.65, 0.35, 0.85, 0.45, 0.95] as co
 
 /** Quem perdeu o veículo: vai para a calçada e liga para a polícia. */
 interface Vitima {
-  crime: TipoCrime;
+  /** Null: não foi o jogador. */
+  crime: TipoCrime | null;
   x: number;
   z: number;
   angulo: number;
@@ -121,6 +127,8 @@ interface Dependencias {
   /** De 0 (dia) a 1 (noite), e a câmera: para o helicóptero. */
   noite?: () => number;
   camera?: Object3D;
+  /** Onde fica guardada a amizade com o morro. Sem isto, não há bonde. */
+  carreira?: { progresso: Progresso; mudou: boolean };
 }
 
 /** Motor de uma moto do trânsito: o do modelo dela. */
@@ -180,7 +188,9 @@ export class Vida {
   readonly bloqueios: Bloqueio[] = [];
   readonly blitzes: Blitz[] = [];
   /** Carro parado que não é de ninguém do trânsito: o do som, no baile. */
-  carroDeSom: { x: number; z: number; angulo: number; tipo: number; cor: string } | null = null;
+  carroDeSom: CarroDeSom | null = null;
+  /** Gente e carro que saem do baile: o trânsito espera por eles. */
+  doBaile: readonly Movel[] = [];
   /** Em que lugar da lista está cada blitz, e há quanto tempo. */
   private readonly rodizio = Array.from({ length: BLITZ.quantas }, (_, i) => ({ lugar: i * 2, t: 0 }));
   /** O guarda chegou ao lado do jogador: a sessão faz a revista e depois chama `liberarBlitz`. */
@@ -189,6 +199,12 @@ export class Vida {
   private revistando: Blitz | null = null;
   readonly alarmes: Alarme[] = [];
   heli: Helicoptero | null = null;
+  /** O pessoal do morro e os rolês dele pela cidade. */
+  readonly bonde: Bonde | null;
+  /** O que os vigias do morro fizeram neste passo. */
+  doMorro: EventoVigia | null = null;
+  private readonly derrubadosDoBonde = new WeakSet<Motoqueiro>();
+  private avisouAbrigo = false;
   /** Põe na rua, solta, a moto de quem foi derrubado. A sessão cuida dela. */
   soltarMoto: ((pose: Pose, cor: string, policial: boolean) => MotoSolta) | null = null;
   /** Avisado quando o jogador derruba alguém, com a força da batida (m/s). */
@@ -214,6 +230,8 @@ export class Vida {
   private readonly posesCarros: PoseCarro[] = [];
   private readonly posesMotos: PoseMotoNpc[] = [];
   private visto = false;
+  /** O jogador no último passo, para quem o segue com os olhos. */
+  private ultimo: Jogador = { x: 1e4, z: 1e4, angulo: 0, velocidade: 0, modo: 'pe', semCapacete: false };
   private proximaVisao = 0;
   private proximaConversao = 0;
   private relogio = 0;
@@ -232,6 +250,12 @@ export class Vida {
     }
     d.cena.add(this.farois.malha, this.sombras.malha);
     this.criarVagas();
+    this.bonde = d.carreira ? new Bonde({
+      ...d, trafego: this.trafego, solidos: this.solidos, altura: (x, z) => this.alturaChao(x, z),
+      criarCorpo: (p, ehMoto, tipo) => this.criarCorpo(p, ehMoto, tipo), levarCorpo: (c, p) => this.levarCorpo(c, p),
+      tirarDoTransito: (u) => this.tirarDoTransito(u),
+      donoDesce: (p, camisa) => this.criarVitima({ ...p, y: alturaFora(p.x, p.z) }, camisa, 1.7, null),
+    }, new Amizade(d.carreira, d.avisar)) : null;
   }
 
   preencher(x: number, z: number): void {
@@ -243,8 +267,9 @@ export class Vida {
   /** Antes de `mundo.step()`. */
   passo(j: Jogador, parados: readonly Movel[], dt: number, antes: Jogador = j): EventoPolicia | null {
     this.relogio += dt;
+    this.ultimo = j;
     this.atropelar(antes, dt);
-    const moveis = this.listarMoveis(j, parados);
+    const moveis = this.listarMoveis(j, this.doBaile.length ? [...parados, ...this.doBaile] : parados);
     for (const u of this.trafego.passo(dt, j, moveis, this.metas())) {
       this.d.audio.buzina(Math.hypot(u.atual.x - j.x, u.atual.z - j.z), u.ehMoto);
     }
@@ -253,6 +278,7 @@ export class Vida {
     for (const c of this.largados) c.passo(CARRO_SOLTO, dt);
     this.passoVitimas(j, dt);
     this.passoMotoqueiros(j, dt);
+    this.doMorro = this.bonde?.passo(dt, j, this.procurado.nivel === 0) ?? null;
     if (this.rendido) {
       this.passoRendicao(j, dt);
       return null;
@@ -277,6 +303,11 @@ export class Vida {
       c.remover();
       this.largados.splice(k, 1);
     }
+  }
+
+  /** Tem carro ou moto do trânsito a menos desta distância? */
+  transitoPerto(x: number, z: number, raio: number): boolean {
+    return this.trafego.unidades.some(({ atual }) => Math.hypot(atual.x - x, atual.z - z) < raio);
   }
 
   /** Veículo mais próximo que dá para pegar a pé. */
@@ -467,6 +498,10 @@ export class Vida {
         if (r) return r;
       }
     }
+    for (const { piloto: o, tipo, corpo } of this.bonde?.naRua ?? []) {
+      const r = testar(o.atual, o.v, o.ehMoto, tipo, corpo ?? undefined);
+      if (r) return r;
+    }
     for (const e of this.perseguidores) {
       const r = testar(e.p.atual, e.p.v, e.p.ehMoto, TIPO_VIATURA, e.corpo);
       if (r) return r;
@@ -551,6 +586,7 @@ export class Vida {
     };
     for (const u of this.trafego.unidades) if (u.ehMoto) testar(u.atual, u.v, motorDaRua(u.cor, u.ehPolicia));
     for (const { p } of this.perseguidores) if (p.ehMoto) testar(p.atual, p.v, MOTO_DA_POLICIA.motor);
+    for (const { quem, policial } of this.bonde?.motos() ?? []) testar(quem.atual, quem.v, motorDaRua(quem.cor, policial));
     return saida;
   }
 
@@ -564,7 +600,11 @@ export class Vida {
     let nm = 0;
     const perto = (x: number, z: number): boolean => (x - foco.x) ** 2 + (z - foco.z) ** 2 < VISTA * VISTA;
     const carro = (): PoseCarro => (this.posesCarros[nc++] ??= poseVazia());
-    const moto = (): PoseMotoNpc => (this.posesMotos[nm++] ??= poseMotoVazia());
+    const moto = (): PoseMotoNpc => {
+      const m = (this.posesMotos[nm++] ??= poseMotoVazia());
+      m.grau = 0;
+      return m;
+    };
     for (const u of this.trafego.unidades) {
       if (!perto(u.atual.x, u.atual.z)) continue;
       if (u.ehMoto) {
@@ -628,9 +668,17 @@ export class Vida {
         });
       }
     }
+    this.bonde?.desenhar(alfa, foco, this.ultimo, animar ? dt : 0, perto, carro, moto);
     // No bairro, o trânsito anda sempre no nível da rua; fora dele, acompanha o terreno.
     for (let k = 0; k < nc; k++) this.apoiar(this.posesCarros[k]!, 1.3);
-    for (let k = 0; k < nm; k++) this.apoiar(this.posesMotos[k]!, 0.65);
+    for (let k = 0; k < nm; k++) {
+      const p = this.posesMotos[k]!;
+      this.apoiar(p, 0.65);
+      if (!p.grau) continue;
+      // Empinada em volta da roda de trás, que continua no chão.
+      p.ladeira += p.grau;
+      p.y += Math.sin(p.grau) * 0.68;
+    }
     for (const p of this.perseguidores) {
       const alto = this.alturaChao(p.p.atual.x, p.p.atual.z);
       if (alto === 0) continue;
@@ -653,7 +701,7 @@ export class Vida {
     if (this.carroDeSom && perto(this.carroDeSom.x, this.carroDeSom.z)) {
       const { x, z } = this.carroDeSom;
       Object.assign(carro(), {
-        ...this.carroDeSom, y: this.alturaChao(x, z), ladeira: 0, rolagem: 0, arfagem: 0, rodas: 0, esterco: 0, freando: false, motorista: false, sirene: false, dano: null,
+        y: this.alturaChao(x, z), ladeira: 0, rolagem: 0, arfagem: 0, rodas: 0, esterco: 0, freando: false, motorista: false, sirene: false, dano: null, ...this.carroDeSom,
       });
     }
     for (const m of this.motoqueiros) m.desenhar(alfa, dt, animar, (x, z) => this.alturaChao(x, z));
@@ -815,6 +863,7 @@ export class Vida {
       if (classe === 'viatura') comprido(p.atual, p.v);
       else lista.push({ x: p.atual.x, z: p.atual.z, vx: Math.sin(p.atual.angulo) * p.v, vz: Math.cos(p.atual.angulo) * p.v, raio: 0.6, tipo: 'veiculo' });
     }
+    this.bonde?.moveis(lista);
     for (const b of this.bloqueios) for (const v of b.viaturas) comprido(v, 0);
     for (const { posicao } of this.motoqueiros) lista.push({ ...posicao, vx: 0, vz: 0, raio: 0.45, tipo: 'pessoa' });
     // Na calçada eles não atrapalham ninguém: só conta quem está no asfalto.
@@ -871,7 +920,7 @@ export class Vida {
   private criarVagas(): void {
     const sorteio = criarSorteio(C.semente + 90);
     const locais = this.d.planta.quadras.flatMap((q) => q.locais);
-    const entradas = locais.filter((l) => l.tipo !== 'casa' && l.tipo !== 'autoescola').map((l) => doLocal(l, 0, LOCAIS.prof / 2 + 5));
+    const entradas = locais.filter((l) => !l.lar && l.tipo !== 'autoescola').map((l) => doLocal(l, 0, LOCAIS.prof / 2 + 5));
     // Trecho reservado ao lado do campinho: mudá-lo sortearia outros carros no bairro todo.
     entradas.push({ x: C.passo * 3 - 5.1, z: C.passo * 2 + 26.6 });
     for (let t = 0; t < 600 && this.vagas.length < ESTACIONADOS.quantidade; t++) {
@@ -962,7 +1011,7 @@ export class Vida {
     this.aoDerrubar(forca);
   }
 
-  private criarVitima(p: Pose, camisa: string, lado: number, crime: TipoCrime): void {
+  private criarVitima(p: Pose, camisa: string, lado: number, crime: TipoCrime | null): void {
     // Desce pela esquerda e procura a calçada mais próxima.
     const x = p.x + Math.cos(p.angulo) * lado;
     const z = p.z - Math.sin(p.angulo) * lado;
@@ -980,7 +1029,7 @@ export class Vida {
     const modelo = new ModeloPersonagem({ camisa });
     this.d.prepararMateriais(modelo.raiz);
     this.d.cena.add(modelo.raiz);
-    this.vitimas.push({ crime, x, z, angulo: p.angulo, destino, velocidade: 0, ligacao: P.tempoLigacao, tempo: 0, modelo });
+    this.vitimas.push({ crime, x, z, angulo: p.angulo, destino, velocidade: 0, ligacao: crime ? P.tempoLigacao : 0, tempo: 0, modelo });
   }
 
   private passoVitimas(j: Jogador, dt: number): void {
@@ -1000,7 +1049,7 @@ export class Vida {
       } else if (v.velocidade < 0.5) {
         v.angulo += diferencaAngulo(v.angulo, Math.atan2(j.x - v.x, j.z - v.z)) * suavizar(2, dt);
       }
-      if (v.ligacao > 0 && (v.ligacao -= dt) <= 0) {
+      if (v.crime && v.ligacao > 0 && (v.ligacao -= dt) <= 0) {
         this.procurado.denunciar(v.crime);
         this.d.avisar('O dono ligou para a polícia! Fuja!');
       }
@@ -1014,19 +1063,28 @@ export class Vida {
 
   private passoPolicia(j: Jogador, dt: number): void {
     const { nivel } = this.procurado;
+    // No morro a polícia não sobe: fica na rua, na frente da entrada mais perto.
+    const abrigo = this.noMorro(j);
+    if (!abrigo || nivel === 0) this.avisouAbrigo = false;
+    else if (!this.avisouAbrigo && this.bonde?.amizade.liberado) {
+      this.avisouAbrigo = true;
+      this.d.avisar('A polícia não sobe o morro. Espere aqui até desistirem');
+    }
+    const alvo = abrigo ? { x: PORTA_DO_MORRO.x + 2, z: [FAVELA.ladeiraZ, ...FAVELA.escadas].reduce((a, b) => (Math.abs(b - j.z) < Math.abs(a - j.z) ? b : a)), v: 0 }
+      : { x: j.x, z: j.z, v: j.velocidade, angulo: j.angulo, carro: j.modo === 'carro', caido: j.caido ?? false };
     this.proximaConversao -= dt;
-    if (nivel > 0 && this.perseguidores.length < (P.unidades[nivel] ?? 0) && this.proximaConversao <= 0) {
+    if (nivel > 0 && !abrigo && this.perseguidores.length < (P.unidades[nivel] ?? 0) && this.proximaConversao <= 0) {
       this.proximaConversao = P.reforco[nivel] ?? 3;
       // Primeiro quem já está por perto; depois chegam reforços de fora da vista.
       if (!this.chamarMaisProxima(j, 110)) this.chegarReforco(j, P.reforcoMin, P.reforcoMax, false);
     }
     const lista = this.perseguidores.map((e) => e.p);
-    const ataque = this.escolherCassetete(j, nivel);
+    const ataque = abrigo ? null : this.escolherCassetete(j, nivel);
     for (const e of [...this.perseguidores]) {
       if (nivel > 0) {
         e.sobrando = 0;
         e.p.intercepta = (ORDEM[this.perseguidores.indexOf(e) % ORDEM.length] ?? 1) < (P.interceptam[nivel] ?? 0);
-        e.p.passo(dt, { x: j.x, z: j.z, v: j.velocidade, angulo: j.angulo, carro: j.modo === 'carro', caido: j.caido, ...(ataque === e ? { aoLado: 1 as const } : {}) }, nivel, this.solidos, lista);
+        e.p.passo(dt, { ...alvo, ...(ataque === e ? { aoLado: 1 as const } : {}) }, nivel, this.solidos, lista);
         if (ataque === e) e.cassetete?.tentar(dt);
         this.baterNoJogador(e, j, nivel, dt);
       } else this.dispensar(e, j, dt, lista);
@@ -1034,8 +1092,13 @@ export class Vida {
       if (this.perseguidores.includes(e)) this.levarCorpo(e.corpo, e.p.atual);
     }
     // A sirene da mais próxima, mais baixa de longe.
-    const perto = nivel > 0 ? this.distanciaPolicia(j) : Infinity;
+    const perto = Math.min(nivel > 0 ? this.distanciaPolicia(j) : Infinity, this.bonde?.sirene(j) ?? Infinity);
     this.d.audio.sirene(perto === Infinity ? 0 : Math.max(0, 1 - perto / 110) ** 2);
+  }
+
+  /** Lá dentro a polícia não entra nem enxerga. */
+  private noMorro(j: { x: number; z: number }): boolean {
+    return this.bonde !== null && dentroDoMorro(j);
   }
 
   /** Tira do trânsito a polícia mais próxima e põe atrás do jogador. */
@@ -1136,6 +1199,16 @@ export class Vida {
       this.tirarDoTransito(u);
       this.derrubar(u.atual, u.cor, u.camisa, false, u.v, j, f);
     }
+    for (const { quem, policial } of [...(this.bonde?.motos() ?? [])]) {
+      if (Math.hypot(quem.atual.x - j.x, quem.atual.z - j.z) > 16) continue;
+      const f = forca(quem.atual, quem.v);
+      if (f < ATROPELO.minimo) continue;
+      this.bonde!.tirar(quem);
+      this.derrubar(quem.atual, quem.cor, quem.camisa, policial, quem.v, j, f);
+      if (policial) continue;
+      this.derrubadosDoBonde.add(this.motoqueiros.at(-1)!);
+      this.bonde!.amizade.perder(MORRO.perde.derrubar, 'Você derrubou alguém do bonde!');
+    }
     for (const e of [...this.perseguidores]) {
       if (e.classe !== 'patrulha') continue;
       const f = forca(e.p.atual, e.p.v);
@@ -1171,7 +1244,10 @@ export class Vida {
       const { x, z } = m.posicao;
       const evento = m.passo(dt, j);
       let some = Math.hypot(x - j.x, z - j.z) > 90 && m.fase !== 'caindo';
-      if (evento === 'ligou') {
+      if (evento === 'ligou' && this.derrubadosDoBonde.has(m)) {
+        // O bonde não chama a polícia: resolve na amizade.
+        if (!m.solta.livre()) this.bonde?.amizade.perder(MORRO.perde.roubar, 'Você levou a moto do bonde!');
+      } else if (evento === 'ligou') {
         // Se levaram a moto dele, o crime é outro.
         this.procurado.denunciar(m.solta.livre() ? 'atropelo' : 'rouboMoto');
         this.d.avisar('O motoqueiro ligou para a polícia! Fuja!');
@@ -1203,7 +1279,7 @@ export class Vida {
       this.bloqueios.splice(this.bloqueios.indexOf(b), 1);
       this.proximoBloqueio = BLOQUEIO.intervalo;
     }
-    if (this.proximoBloqueio > 0 || this.bloqueios.length >= (P.bloqueios[nivel] ?? 0)) return;
+    if (this.proximoBloqueio > 0 || this.noMorro(j) || this.bloqueios.length >= (P.bloqueios[nivel] ?? 0)) return;
     this.proximoBloqueio = 1.5;
     const lugar = lugarDoBloqueio(j, [...this.bloqueios, ...this.blitzes].map((b) => b.lugar), this.solidos);
     if (!lugar) return;
@@ -1299,7 +1375,7 @@ export class Vida {
   /** Nada entre ele e o jogador: teto e marquise escondem. */
   private heliVe(j: Jogador): boolean {
     const voo = this.heli?.voo;
-    if (!voo || voo.longeDe(j) > HELICOPTERO.visao) return false;
+    if (!voo || this.noMorro(j) || voo.longeDe(j) > HELICOPTERO.visao) return false;
     const y = this.alturaChao(j.x, j.z) + 1;
     const d = { x: voo.x - j.x, y: HELICOPTERO.altura, z: voo.z - j.z };
     const n = Math.hypot(d.x, d.y, d.z);
@@ -1339,17 +1415,17 @@ export class Vida {
     if (this.proximaVisao <= 0) {
       this.proximaVisao = 0.1;
       const alerta = this.procurado.nivel > 0;
-      this.visto =
+      this.visto = !this.noMorro(j) && (
         // Quem está no bloqueio olha para os dois lados da rua.
         this.heliVe(j) ||
         // A blitz só repara em quem já é procurado: quem chega sem capacete leva a multa na revista.
         (alerta && this.blitzes.some((b) => b.viaturas.length > 0 && Math.hypot(b.lugar.x - j.x, b.lugar.z - j.z) < P.visao && this.solidos.linhaLivre(b.lugar.x, b.lugar.z, j.x, j.z, true))) ||
         this.bloqueios.some((b) => Math.hypot(b.lugar.x - j.x, b.lugar.z - j.z) < P.visao && this.solidos.linhaLivre(b.lugar.x, b.lugar.z, j.x, j.z, true)) ||
         this.perseguidores.some(({ p }) => enxerga(p.atual, j, this.solidos, alerta)) ||
-        this.trafego.unidades.some((u) => u.ehPolicia && enxerga(u.atual, j, this.solidos, alerta));
+        this.trafego.unidades.some((u) => u.ehPolicia && enxerga(u.atual, j, this.solidos, alerta)));
     }
     const evento = this.procurado.passo(
-      { visto: this.visto, semCapacete: j.semCapacete && !this.blitzes.some((b) => b.abordagem.fase === 'mandando' || b.abordagem.fase === 'revista'), distancia: this.distanciaPolicia(j) - (j.modo === 'carro' ? P.folgaCarro : 0), velocidade: j.velocidade }, dt,
+      { visto: this.visto, semCapacete: j.semCapacete && !this.blitzes.some((b) => b.abordagem.fase === 'mandando' || b.abordagem.fase === 'revista'), distancia: this.noMorro(j) ? Infinity : this.distanciaPolicia(j) - (j.modo === 'carro' ? P.folgaCarro : 0), velocidade: j.velocidade }, dt,
     );
     if (evento?.tipo === 'notou') this.d.avisar('A polícia viu você sem capacete!');
     if (evento?.tipo === 'subiu') this.d.avisar('A fuga chamou mais polícia!');

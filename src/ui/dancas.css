@@ -1,0 +1,15 @@
+#dancas { position: fixed; inset: 0; display: grid; place-items: end center; padding: 20px; background: linear-gradient(#0d2f3300 40%, #0d2f33a6); }
+#dancas[hidden] { display: none; }
+.dn-caixa { width: min(760px, 100%); max-height: 100%; overflow: auto; padding: 16px 18px 18px; border-radius: 20px; background: var(--cal); color: var(--tinta); }
+.dn-caixa header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.dn-caixa h2 { margin: 0; font: 400 30px/1.05 "Lilita One", Rubik, sans-serif; }
+.dn-caixa button { border: 0; border-radius: 12px; background: #0d2f3314; color: inherit; font: 600 15px/1.2 Rubik, sans-serif; cursor: pointer; }
+.dn-caixa button:hover { background: #0d2f3328; }
+.dn-caixa button:focus-visible { outline: 3px solid var(--sol); outline-offset: 2px; }
+.dn-caixa header button { min-height: 44px; padding: 8px 16px; }
+.dn-lista { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.dn-lista button { display: grid; align-content: center; justify-items: center; gap: 4px; min-height: 74px; padding: 8px 6px; }
+.dn-lista b { font: 400 22px/1 "Lilita One", Rubik, sans-serif; color: #b3186d; }
+.toque .dn-lista b { display: none; }
+@media (max-width: 560px) { .dn-lista { grid-template-columns: repeat(2, 1fr); } .dn-lista button { min-height: 52px; } }
+@media (max-height: 420px) { #dancas { padding: 8px; } .dn-caixa { padding: 10px 12px; } .dn-lista button { min-height: 52px; } .dn-caixa h2 { font-size: 24px; } }

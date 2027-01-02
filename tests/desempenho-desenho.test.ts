@@ -155,9 +155,15 @@ describe('orçamento da obra', () => {
 
   it('o acabamento conta como uma parte e vem antes de a quadra aparecer', () => {
     const acabadas: number[] = [];
-    const c = new CarregadorQuadras(planta.quadras, () => [() => new Mesh(), () => new Mesh()], (g) => acabadas.push(g.children.length));
+    const c = new CarregadorQuadras(planta.quadras, () => [() => new Mesh(), () => new Mesh()], function* (g) {
+      acabadas.push(g.children.length);
+      yield;
+    });
     c.atualizar(32, 32, raios, 2);
     expect([acabadas.length, c.contar().perto]).toEqual([0, 0]);
+    // O acabamento também é dividido: no meio dele a quadra ainda não aparece.
+    c.atualizar(32, 32, raios, 1);
+    expect([acabadas, c.contar().perto]).toEqual([[2], 0]);
     c.atualizar(32, 32, raios, 1);
     expect([acabadas, c.contar().perto]).toEqual([[2], 1]);
   });

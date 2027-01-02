@@ -43,10 +43,10 @@ describe('carro', () => {
   });
 
   it('bate na casa, para do lado de fora e acusa a batida', async () => {
-    const { c, rodar } = await montar(192, 90, Math.PI / 2);
+    const { c, rodar } = await montar(64, 218, Math.PI / 2);
     const batida = rodar(4, { gas: 1 });
     expect(batida).toBeGreaterThan(4);
-    expect(c.posicao.x).toBeLessThan(201.6);
+    expect(c.posicao.x).toBeLessThan(73.6);
     expect(Math.abs(c.posicao.y - 0.15)).toBeLessThan(0.05); // subiu na calçada
   });
 

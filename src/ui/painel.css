@@ -13,7 +13,7 @@
 /* Dinheiro, hora, capacete e CNH. */
 #total { position: absolute; left: 20px; top: 18px; display: grid; gap: 7px; width: max-content; max-width: 330px; padding: 11px 16px 13px; border-radius: 14px; background: var(--placa); }
 #total .n { display: flex; align-items: baseline; gap: 9px; font-size: 30px; font-variant-numeric: tabular-nums; }
-#dinheiro { color: var(--verde-claro); }
+#dinheiro { color: var(--verde-claro); white-space: nowrap; }
 #ganho { font-size: 20px; opacity: 0; transition: opacity .3s; }
 #ganho.entrou, #ganho.saiu { opacity: 1; animation: chegar .3s ease-out; }
 #ganho.saiu { color: var(--alerta); }

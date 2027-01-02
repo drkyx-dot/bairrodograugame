@@ -22,7 +22,7 @@ describe('save', () => {
   it('grava e lê igual', () => {
     const a = armario();
     const p = progressoInicial();
-    p.dinheiro = 20000;
+    p.dinheiro = 200_000;
     escolherMoto(p, 'trovoada');
     comprarPeca(p, 'roda', 'dourada');
     comprarMelhoria(p, 'motor');
@@ -68,25 +68,25 @@ describe('save', () => {
 });
 
 describe('oficina', () => {
-  it('são quinze motos diferentes, da motoneta à superesportiva', () => {
-    expect(MOTOS).toHaveLength(15);
-    for (const campo of ['id', 'nome', 'preco'] as const) expect(new Set(MOTOS.map((m) => m[campo])).size).toBe(15);
+  it('são vinte e cinco motos diferentes, da motoneta à superesportiva', () => {
+    expect(MOTOS).toHaveLength(25);
+    for (const campo of ['id', 'nome', 'preco'] as const) expect(new Set(MOTOS.map((m) => m[campo])).size).toBe(25);
     // Pagar mais do que o dobro sempre compra uma moto mais rápida.
-    for (const a of MOTOS) for (const b of MOTOS) if (b.preco > 1000 && b.preco > a.preco * 2.5) expect(b.velMaxima, `${b.nome} x ${a.nome}`).toBeGreaterThan(a.velMaxima - 1);
+    for (const a of MOTOS) for (const b of MOTOS) if (b.preco > 3000 && b.preco > a.preco * 2.5) expect(b.velMaxima, `${b.nome} x ${a.nome}`).toBeGreaterThan(a.velMaxima - 1);
   });
 
   it('não vende fiado e não cobra duas vezes', () => {
     const p = progressoInicial();
-    p.dinheiro = 1600;
+    p.dinheiro = 4870;
     expect(escolherMoto(p, 'pororoca')).toBe(false);
     expect(escolherMoto(p, 'carcara')).toBe(true);
-    expect(p).toMatchObject({ dinheiro: 100, moto: 'carcara' });
+    expect(p).toMatchObject({ dinheiro: 370, moto: 'carcara' });
     escolherMoto(p, 'cabrita');
     escolherMoto(p, 'carcara');
-    expect(p.dinheiro).toBe(100);
+    expect(p.dinheiro).toBe(370);
     expect(comprarPeca(p, 'pintura', 'azul')).toBe(true);
     expect(comprarPeca(p, 'pintura', 'azul')).toBe(false);
-    expect(p.dinheiro).toBe(20);
+    expect(p.dinheiro).toBe(120);
     expect(comprarPeca(p, 'escape', 'duplo')).toBe(false);
   });
 

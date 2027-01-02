@@ -117,9 +117,14 @@ export class Helicoptero {
   private readonly mira = new Vector3();
   private t = 0;
 
+  /** Monta as peças uma vez só. Chamado também no carregamento. */
+  static adiantar(): ReturnType<typeof geometrias> {
+    return (Helicoptero.moldes ??= geometrias());
+  }
+
   constructor(private readonly cena: Object3D, prepararMateriais: (o: Object3D) => void, j: Alvo, rumo: number) {
     this.voo = new Voo(j, rumo);
-    const g = (Helicoptero.moldes ??= geometrias());
+    const g = Helicoptero.adiantar();
     this.casco = new Mesh(g.casco, MATERIAL_CORES);
     this.rotor = new Mesh(g.rotor, MATERIAL_CORES);
     this.rotor.position.set(0, 1.75, -0.2);

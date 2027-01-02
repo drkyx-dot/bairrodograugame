@@ -90,7 +90,7 @@ describe('mapa grande', () => {
     const planta = criarPlanta();
     const lugares = listarLugares(planta);
     const locais = planta.quadras.flatMap((q) => q.locais);
-    expect(lugares).toHaveLength(locais.length + Object.keys(NOMES_LUGARES).length + NOMES_FORA.length + RADARES.length);
+    expect(lugares).toHaveLength(locais.length + Object.keys(NOMES_LUGARES).length + NOMES_FORA.length + RADARES.length + ['hospital', 'bar'].length);
     expect(new Set(lugares.map((l) => l.id)).size).toBe(lugares.length);
     for (const l of locais) expect(lugares).toContainEqual(expect.objectContaining({ tipo: l.tipo, nome: l.nome, ...l.ponto, filtro: 'locais' }));
     // Um local novo entra sozinho.

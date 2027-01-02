@@ -21,6 +21,13 @@ export function congelar(objeto: Object3D): void {
   objeto.updateMatrixWorld = () => undefined;
 }
 
+/** Quem está escondido direto na cena não precisa ter a posição recalculada a cada quadro. Ao aparecer, ela é feita na hora. */
+export function pularEscondidos(cena: Object3D): void {
+  cena.updateMatrixWorld = (forcar) => {
+    for (const o of cena.children) if (o.visible) o.updateMatrixWorld(forcar);
+  };
+}
+
 /** Libera a memória de vídeo de um objeto, menos o que é compartilhado. */
 export function descartar(objeto: Object3D): void {
   objeto.traverse((o) => {

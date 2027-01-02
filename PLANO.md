@@ -162,6 +162,31 @@ Uma etapa por vez, com fotos de antes e depois e a mesma meta de FPS. A ordem po
 - [x] Mais 7 cortes, 5 cores de cabelo, bigode, 15 camisas, 8 calças e bermudas, 5 calçados, 7 chapéus, óculos, correntes e brincos
 - [ ] Ouvir os sons e testar em celular de verdade (só dá para fazer com o aparelho)
 
+## Rodada extra: casas, garagem, equipamentos e danças (pronta)
+
+- [x] Seis casas, da Casa da Vó ao Palácio do Grau, compradas pelo celular ou na placa; cada uma guarda mais motos.
+- [x] Mais 10 motos e preços maiores; comprar várias e trocar na garagem com F.
+- [x] Bag nas costas durante as entregas; retrovisores, escapamentos, baús (em algumas) e outros equipamentos.
+- [x] Agachar (X) e 10 danças (G, ou no menu do toque).
+- [x] Fim do baile: aplauso, todo mundo vai embora andando, guardam o som e o carro sai.
+
+## Rodada extra: morro, hospital e travadas (pronta, falta aparelho de verdade)
+
+- [x] Entradas do morro vigiadas pelo Bonde do Varal (facção inventada). Sem amizade: aviso, mira, tiros sem sangue, a
+  tela escurece e ele acorda na frente do hospital, sem cobrança.
+- [x] Amizade (0 a 100, no save): favor e ajuda na festa pelo app Bonde, ou dar grau junto deles. Com 30, entra. Derrubar,
+  roubar ou quase atropelar alguém deles tira amizade e deixa o morro desconfiado por um tempo.
+- [x] A polícia não sobe nem enxerga dentro do morro: com amizade, é esconderijo.
+- [x] Lá dentro: Bar do Varal com gente bebendo, motos dando voltas e guardas.
+- [x] Na cidade, ao acaso: grupo dando grau, fuga da polícia e roubo de carro.
+- [x] Travadas: modelos montados no carregamento, quadras juntadas aos poucos, minimapa com ícones prontos.
+
+## Rodada extra: suspensão da moto (pronta)
+
+- [x] Duas molas com amortecedor: a frente mergulha na freada, a traseira senta na arrancada, as duas cedem na curva, no
+  meio-fio e na queda, e o garfo estica no grau. Garfo, balança, corrente e molas se mexem com as rodas.
+- [x] Curso próprio para cada tipo de moto: trail mexe mais; esportiva, custom e scooter, menos.
+
 ## Decisões
 - Baile: horas, chance, número de pessoas e música em `config/baile.ts`. `BAILE.musica` diz o arquivo que toca, aos poucos, sem abrir inteiro na memória; sem ele, vale o batidão feito por código (`core/batidao.ts`). Som com mais de 2 MB fica fora da cópia offline. Ele só se monta longe do jogador ou atrás da câmera. Ninguém é atropelado: as pessoas abrem caminho.
 - Estampas: `ESTAMPAS`, em `player/material-pessoa.ts`, desenhadas pelo lugar no corpo parado, sem imagem e sem emenda.
@@ -221,3 +246,6 @@ Uma etapa por vez, com fotos de antes e depois e a mesma meta de FPS. A ordem po
 - Ronco gravado: `src/core/ronco-gravado.ts`, com os números em `RONCO_BOXER` (`config/ajustes.ts`). Uma moto usa com `ronco: 'boxer'` no motor. Enquanto os arquivos não chegam, toca o som feito por código.
 - O joelho do piloto abre sozinho conforme a largura da moto: `abrirJoelho`, em `src/vehicles/garfo.ts`, lê as peças da ficha. Um teste mede se a perna entra na carroceria.
 - Save versão 4: troca o visual e as cores da GêS só de quem ainda usava os de fábrica antigos. O que a pessoa escolheu não muda.
+- Morro: números em `config/morro.ts`; regras sem tela em `gameplay/morro.ts` e `piloto.ts`; `bonde.ts` liga os rolês ao trânsito. As três cores de `MOTOS_DO_BONDE` decidem o modelo, e não podem ser usadas no trânsito comum.
+- A primeira moto ou pessoa de cada tipo é cara de montar. Modelo novo que possa surgir no meio do jogo entra em `gameplay/adiantar.ts`; objeto novo da cidade, em `adiantarModelos` (`world/lugares.ts`).
+- Suspensão: só desenho, a física da moto não a lê. Números em `config/suspensao.ts`; `curso` na ficha da moto limita quanto a roda sobe sem entrar na carroceria. O atributo `mola` de cada vértice diz se ele segue a roda da frente (1), a de trás (-1) ou o corpo (0). Motos do trânsito, mais leves, não têm.

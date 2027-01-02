@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { PERSONAGEM as P } from '../config/ajustes';
-import { moverComControlador } from '../core/fisica';
+import { moverComControlador, SEM_LEVES } from '../core/fisica';
 import { misturar, misturarAngulo } from '../core/matematica';
 import { estadoInicial, moverAPe, type ComandoAPe, type EstadoMovimento } from './movimento';
 
@@ -16,7 +16,9 @@ export interface Pose extends Ponto {
 
 const GRAUS = Math.PI / 180;
 /** Distância dos pés até o centro da cápsula, contando a folga. */
-const CENTRO = P.altura / 2 + P.folgaColisao;
+const centroDe = (agachado: boolean): number => (agachado ? P.alturaAgachado : P.altura) / 2 + P.folgaColisao;
+const CENTRO = centroDe(false);
+const SEM_ROTACAO = { x: 0, y: 0, z: 0, w: 1 };
 
 /** Corpo físico do personagem: uma cápsula que desliza nas paredes e sobe degraus. */
 export class Personagem {
@@ -27,11 +29,13 @@ export class Personagem {
 
   private readonly corpo: RAPIER.RigidBody;
   private readonly controlador: RAPIER.KinematicCharacterController;
+  /** Tamanho da cápsula agora. */
+  private baixo = false;
   private atual: Pose;
   private anterior: Pose;
 
   constructor(
-    mundo: RAPIER.World,
+    private readonly mundo: RAPIER.World,
     private readonly inicio: Pose,
   ) {
     this.estado = estadoInicial(inicio.angulo);
@@ -52,7 +56,8 @@ export class Personagem {
   /** Um passo da física. Chame antes de `mundo.step()`. */
   passo(comando: ComandoAPe, dt: number): void {
     this.anterior = this.atual;
-    const desejo = moverAPe(this.estado, comando, dt);
+    const desejo = moverAPe(this.estado, comando, dt, !this.baixo || this.cabeEmPe());
+    this.medir(this.estado.agachado);
 
     // Subindo no pulo, não pode grudar no chão.
     if (this.estado.velVertical > 0) this.controlador.disableSnapToGround();
@@ -71,18 +76,37 @@ export class Personagem {
       angulo: this.estado.angulo,
     };
     if (this.atual.y < P.alturaDeResgate) this.voltarAoInicio();
-    this.corpo.setNextKinematicTranslation({ x: this.atual.x, y: this.atual.y + CENTRO, z: this.atual.z });
+    this.corpo.setNextKinematicTranslation({ x: this.atual.x, y: this.atual.y + centroDe(this.baixo), z: this.atual.z });
   }
 
   /** Coloca o personagem em outro lugar, parado. */
   teleportar(pose: Pose): void {
     this.estado = estadoInicial(pose.angulo);
+    this.medir(false);
     this.velReal = 0;
     this.atual = { ...pose };
     this.anterior = { ...pose };
     const centro = { x: pose.x, y: pose.y + CENTRO, z: pose.z };
     this.corpo.setTranslation(centro, true);
     this.corpo.setNextKinematicTranslation(centro);
+  }
+
+  /** Cabe de pé aqui? Procura algo em cima da cabeça dele agachado. */
+  private cabeEmPe(): boolean {
+    const { x, y, z } = this.atual;
+    return !this.mundo.castShape(
+      { x, y: y + P.alturaAgachado - P.raio, z }, SEM_ROTACAO, { x: 0, y: 1, z: 0 }, new RAPIER.Ball(P.raio * 0.9), 0,
+      P.altura - P.alturaAgachado, true, undefined, SEM_LEVES, this.colisor,
+    );
+  }
+
+  /** Encolhe ou estica a cápsula, com os pés no mesmo lugar. */
+  private medir(baixo: boolean): void {
+    if (baixo === this.baixo) return;
+    this.baixo = baixo;
+    this.colisor.setHalfHeight((baixo ? P.alturaAgachado : P.altura) / 2 - P.raio);
+    this.corpo.setTranslation({ x: this.atual.x, y: this.atual.y + centroDe(baixo), z: this.atual.z }, true);
+    this.mundo.propagateModifiedBodyPositionsToColliders();
   }
 
   /** Desligado enquanto pilota: não colide com nada. */
@@ -108,6 +132,7 @@ export class Personagem {
 
   private voltarAoInicio(): void {
     this.estado = estadoInicial(this.inicio.angulo);
+    this.medir(false);
     this.atual = { ...this.inicio };
     this.anterior = { ...this.inicio };
   }

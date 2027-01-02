@@ -1,4 +1,4 @@
-import { MeshStandardMaterial, Vector4, type WebGLProgramParametersWithUniforms } from 'three';
+import { MeshStandardMaterial, Vector3, Vector4, type WebGLProgramParametersWithUniforms } from 'three';
 import { GRAFISMO as G } from '../config/motos';
 import { DESENHO as D, MOTO_VISUAL as V } from '../config/motos-visual';
 import { MaterialPaleta, VAGAS, type Tinta } from '../world/paleta';
@@ -30,11 +30,20 @@ export class MaterialMoto extends MaterialPaleta {
   /** Velocímetro, giro, freio e borrão do pneu. */
   private readonly vivo = { value: new Vector4() };
   private readonly edicao: { value: number };
+  /** Para onde vão as peças presas à roda da frente e à de trás, no espaço do corpo da moto. */
+  private readonly molaFrente = { value: new Vector3() };
+  private readonly molaTras = { value: new Vector3() };
 
   /** `nomes`: nome de cada tinta, na ordem. `edicao` liga a escrita do bairro, a bandeira e a costura do banco. */
   constructor(tintas: readonly Tinta[], private readonly nomes: readonly string[] = [], edicao = false) {
     super(tintas);
     this.edicao = { value: Number(edicao) };
+  }
+
+  /** Mexe garfo, balança e molas. */
+  suspender(frente: Vector3, tras: number): void {
+    this.molaFrente.value.copy(frente);
+    this.molaTras.value.set(0, tras, 0);
   }
 
   mostrar({ velocidade, giro, freando }: VidaDaMoto): void {
@@ -46,9 +55,12 @@ export class MaterialMoto extends MaterialPaleta {
     super.onBeforeCompile(shader);
     shader.uniforms['vivo'] = this.vivo;
     shader.uniforms['edicao'] = this.edicao;
+    shader.uniforms['molaFrente'] = this.molaFrente;
+    shader.uniforms['molaTras'] = this.molaTras;
     shader.uniforms['estampas'] = { value: texturaDeEstampas() };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 desenho;\nvarying vec4 vDesenho;\nvarying float vLado;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 desenho;\nattribute float mola;\nuniform vec3 molaFrente, molaTras;\nvarying vec4 vDesenho;\nvarying float vLado;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += mola > 0.0 ? molaFrente * mola : molaTras * -mola;')
       .replace('#include <color_vertex>', '#include <color_vertex>\nvDesenho = desenho;\nvLado = position.x;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>

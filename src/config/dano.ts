@@ -101,6 +101,8 @@ export const CONSERTO = {
   /** Consertar uma região destruída: preço fixo mais uma parte do valor da moto. */
   regiaoFixo: 50,
   regiaoParte: 0.03,
+  /** Parte do preço da moto que entra na conta do conserto: moto cara custa mais, sem virar outra moto. */
+  parteDoPreco: 0.35,
   /** Valor contado para as motos de graça e as roubadas, e para os carros. */
   valorMinimo: 1000,
   valorRoubada: 2500,

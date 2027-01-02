@@ -22,7 +22,7 @@ describe('planta do bairro', () => {
 
   it('mistura comércio, telha, laje e ipês', () => {
     const casas = planta.quadras.flatMap((q) => q.casas);
-    expect(casas).toHaveLength(36 * 12 - 8 - 1);
+    expect(casas).toHaveLength(36 * 12 - 8 - 1 - 5 * 2);
     const parte = (f: (c: (typeof casas)[number]) => unknown): number => casas.filter(f).length / casas.length;
     expect(parte((c) => c.toldo)).toBeGreaterThan(0.18);
     expect(parte((c) => c.telha)).toBeGreaterThan(0.35);
@@ -80,8 +80,8 @@ describe('moto na cidade', () => {
     const mundo = await criarMundoFisico();
     criarColisoresCidade(mundo, planta);
     const locais = planta.quadras.flatMap((q) => q.locais);
-    expect(locais.map((l) => l.tipo).sort()).toEqual(['autoescola', 'casa', 'delegacia', 'desmanche', 'oficina', 'qg']);
-    for (const l of locais) {
+    expect(locais.map((l) => l.tipo).sort()).toEqual(['autoescola', 'casa', 'delegacia', 'desmanche', ...Array<string>(5).fill('morada'), 'oficina', 'qg']);
+    for (const l of locais.filter((x) => x.tipo !== 'morada')) {
       const rua = doLocal(l, 0, 14);
       const m = new Moto(mundo, { x: rua.x, y: 0, z: rua.z, angulo: l.giro + Math.PI }, MOTO_INICIAL);
       let perto = Infinity;

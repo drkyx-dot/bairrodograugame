@@ -1,6 +1,7 @@
 import { BoxGeometry, CylinderGeometry, Euler, Group, Matrix4, Mesh, Vector3 } from 'three';
 import { CORES_FORA as COR, FAVELA as F } from '../config/mundo';
 import { CORES_CIDADE } from '../config/cidade';
+import { BAR } from '../config/morro';
 import { poseDaRampa } from './cidade-colisao';
 import { fileira, FUNDO_MORRO, TOPO_MORRO, type Fora } from './fora-dados';
 import type { Lampada } from './luzes';
@@ -94,5 +95,6 @@ export function lampadasDoMorro(): Lampada[] {
     for (let z = F.z0 + 9; z < F.z1; z += 18) lista.push({ x, y: y + 2.7, z, chao: y, raio: 4.6 });
   }
   for (const z of [F.ladeiraZ - 24, F.ladeiraZ, F.ladeiraZ + 24]) lista.push({ x: FUNDO_MORRO + 9, y: TOPO_MORRO + 3.4, z, chao: TOPO_MORRO, raio: 8 });
+  lista.push({ x: BAR.x + 2, y: BAR.y + 2.6, z: BAR.z, chao: BAR.y, raio: 6.5 });
   return lista;
 }

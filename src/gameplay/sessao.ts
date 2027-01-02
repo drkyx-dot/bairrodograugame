@@ -18,7 +18,11 @@ import { SEM_LEVES } from '../core/fisica';
 import { misturar, suavizar } from '../core/matematica';
 import { porToque, tecla } from '../core/teclas';
 import type { AlvoMoto, CameraTerceiraPessoa } from '../player/camera';
-import type { ModeloPersonagem } from '../player/modelo';
+import type { ModeloPersonagem, PassoDeDanca } from '../player/modelo';
+import { DANCAR } from '../config/dancas';
+import { EFEITO_EQUIPAMENTO } from '../config/equipamentos';
+import { moradiaDe, type IdMoradia } from '../config/moradias';
+import { motoDaLoja, protecaoDe, temBau } from './garagem';
 import type { ComandoAPe } from '../player/movimento';
 import type { Personagem, Ponto, Pose } from '../player/personagem';
 import { segundos, type DadosPainel } from '../ui/painel';
@@ -28,7 +32,7 @@ import type { ModeloMoto } from '../vehicles/modelo-moto';
 import type { EventoMoto, Moto } from '../vehicles/moto';
 import { SEM_COMANDO, type ComandoMoto } from '../vehicles/pilotar';
 import { Ragdoll, vooDaBatida, type BateEmCarros } from '../vehicles/ragdoll';
-import { dentroDoLocal, doLocal, type Local, type UsoDaCasa } from '../world/cidade-dados';
+import { dentroDoLocal, doLocal, motoEm, type Local, type UsoDaCasa } from '../world/cidade-dados';
 import type { Soltos } from '../world/soltos';
 import type { Batedor } from '../world/soltos-dados';
 import type { Movel } from '../world/vida-tipos';
@@ -43,6 +47,8 @@ import type { ResultadoGolpe } from './golpes';
 import type { Cena } from './efeitos';
 import { frenteNoAr, manobras } from './grau';
 import type { Missoes } from './missoes';
+import type { Favor } from './morro';
+import { FAVOR, MORRO } from '../config/morro';
 import { fazerBoletim, type Boletim } from './procurado';
 import type { Prova } from './prova';
 import { Radares, totalDasMultas, type Multa, type Radar } from './radares';
@@ -76,6 +82,7 @@ export interface Comandos {
   chamarMoto: boolean;
   buzina?: boolean;
   capacete: boolean;
+  dancar?: boolean;
 }
 
 export interface Pecas {
@@ -83,6 +90,8 @@ export interface Pecas {
   /** Liga a colisão das casas perto de quem se move. */
   casasDePerto?: { atualizar(x: number, z: number): void } | null;
   cena: Object3D;
+  /** As motos guardadas em casa que estão à mostra. */
+  garagem?: { perto(eu: { x: number; z: number }): { id: string; distancia: number } | null } | null;
   personagem: Personagem;
   moto: Moto;
   modeloPersonagem: ModeloPersonagem;
@@ -101,6 +110,9 @@ export interface Pecas {
   /** Prova da CNH, no pátio da autoescola. */
   prova?: Prova | null;
   /** Hora do relógio do jogo, para escrever nas multas. */
+  /** Favor pedido pelo pessoal do morro, e onde ele acorda se levar a pior lá. */
+  favor?: Favor | null;
+  hospital?: Pose | null;
   hora?: () => string;
   carreira: Carreira;
   locais: readonly Local[];
@@ -127,6 +139,18 @@ export class Sessao {
   aoAbrirOficina: () => void = () => undefined;
   /** Chamado quando ele usa a cama ou o guarda-roupa de casa. */
   aoUsarCasa: (uso: UsoDaCasa) => void = () => undefined;
+  /** Chamado quando ele apaga no morro e quando acorda no hospital. */
+  aoApagar: () => void = () => undefined;
+  aoAcordar: () => void = () => undefined;
+  /** Chamado na placa de uma casa em que ele não mora. */
+  aoVerCasa: (id: IdMoradia) => void = () => undefined;
+  /** Chamado quando ele escolhe uma moto guardada na garagem. */
+  aoTrocarNaGaragem: (id: string) => void = () => undefined;
+  /** Chamado quando ele pede para escolher uma dança. */
+  aoEscolherDanca: () => void = () => undefined;
+  /** Batida da música do baile, se ele está perto dela. */
+  batida: () => number | null = () => null;
+  private danca: { passo: PassoDeDanca; t: number } | null = null;
   /** Chamado quando ele é preso, já com tudo resolvido: falta só mostrar. */
   aoPrender: (b: Boletim) => void = () => undefined;
   /** Chamado quando a polícia alcança e ele se rende, antes de ir para a delegacia. */
@@ -166,6 +190,8 @@ export class Sessao {
   /** Empurrão do cassetete, para tratar no próprio passo. */
   private cassetada: { x: number; z: number } | null = null;
   /** Ajoelhado, antes de ir para a delegacia. `t` vai de 0 a 1. */
+  /** Segundos desde que apagou no morro. */
+  private apagado: number | null = null;
   private rendicao: { lugar: Pose; t: number; nivel: number; crimes: readonly TipoCrime[]; levou: 'carro' | 'moto' | null; carro: Carro | null; patio: boolean } | null = null;
   private comando: ComandoMoto = SEM_COMANDO;
   /** O que o jogador pediu por último, em qualquer veículo. */
@@ -238,7 +264,7 @@ export class Sessao {
   irAoEspelho(): void {
     const { casa } = this;
     if (!casa || this.modo !== 'pe') return;
-    this.p.personagem.teleportar({ ...doLocal(casa, CASA.provador.x, CASA.provador.z), y: CIDADE.calcada, angulo: casa.giro });
+    this.p.personagem.teleportar({ ...doLocal(casa.lar!, CASA.provador.x, CASA.provador.z), y: CIDADE.calcada, angulo: casa.giro });
   }
 
   /** Jogo novo: larga o que estiver fazendo e acorda em casa, com a moto na porta. */
@@ -247,6 +273,8 @@ export class Sessao {
     this.ragdoll?.remover();
     this.ragdoll = null;
     this.levantando = this.rendicao = null;
+    this.apagado = null;
+    this.p.vida?.bonde?.amizade.esquecer();
     this.conversando = false;
     this.p.vida?.liberarBlitz();
     this.p.prova?.parar();
@@ -258,8 +286,57 @@ export class Sessao {
     this.ativa.moto.colocar(moto);
   }
 
+  /** A casa em que ele mora agora. */
   private get casa(): Local | undefined {
-    return this.p.locais.find((l) => l.tipo === 'casa');
+    return this.p.locais.find((l) => l.lar?.id === this.p.carreira.progresso.casa);
+  }
+
+  /** O que de casa está mais perto de quem está a pé: a moto em uso ganha se estiver mais perto. */
+  private maisPertoQueAMoto(distancia: number): boolean {
+    const moto = this.motoPerto();
+    if (!moto) return true;
+    const [a, b] = [this.p.personagem.posicao, moto.moto.posicao];
+    return distancia < Math.hypot(a.x - b.x, a.z - b.z);
+  }
+
+  /** Placa de uma casa em que ele não mora. */
+  private placaDeCasa(): IdMoradia | null {
+    if (this.modo !== 'pe') return null;
+    const { x, z } = this.p.personagem.posicao;
+    for (const { lar, ponto } of this.p.locais) {
+      if (!lar || lar.id === this.p.carreira.progresso.casa) continue;
+      const d = Math.hypot(ponto.x - x, ponto.z - z);
+      if (d < LOCAIS.alcance && this.maisPertoQueAMoto(d)) return lar.id;
+    }
+    return null;
+  }
+
+  private motoGuardada(): string | null {
+    if (this.modo !== 'pe') return null;
+    const perto = this.p.garagem?.perto(this.p.personagem.posicao);
+    return perto && this.maisPertoQueAMoto(perto.distancia) ? perto.id : null;
+  }
+
+  /** Começa uma dança; qualquer movimento para. */
+  dancar(passo: PassoDeDanca): void {
+    const { estado } = this.p.personagem;
+    if (this.modo !== 'pe' || !estado.noChao) return;
+    estado.querAgachar = false;
+    this.danca = { passo, t: 0 };
+  }
+
+  get dancando(): PassoDeDanca | null {
+    return this.danca?.passo ?? null;
+  }
+
+  private passoDanca(c: Comandos, dt: number): void {
+    if (c.dancar && this.modo === 'pe' && this.p.personagem.estado.noChao) this.aoEscolherDanca();
+    if (!this.danca) return;
+    this.danca.t += dt;
+    const { aPe } = c;
+    if (this.modo === 'pe' && !aPe.x && !aPe.y && !aPe.pular && !aPe.agachar && this.p.personagem.estado.noChao) return;
+    this.danca = null;
+    if (this.modo === 'pe') this.p.modeloPersonagem.reiniciarPose();
   }
 
   /** Cama ou guarda-roupa ao alcance. Se a moto estiver mais perto, a tecla é dela. */
@@ -276,6 +353,11 @@ export class Sessao {
   /** A prisão em câmera lenta: onde ele se ajoelhou e quanto já passou (0 a 1). Null fora dela. */
   get rendendo(): { lugar: Pose; t: number } | null {
     return this.rendicao;
+  }
+
+  /** Levou a pior no morro: de 0 a 1, quanto a tela já escureceu. Null com ele de pé. */
+  get apagando(): number | null {
+    return this.apagado === null ? null : Math.min(1, this.apagado / MORRO.escurece);
   }
 
   /** Velocidade do tempo: menor que 1 durante a rendição. */
@@ -301,6 +383,7 @@ export class Sessao {
     mundo.propagateModifiedBodyPositionsToColliders();
 
     if (c.capacete) this.alternarCapacete();
+    this.passoDanca(c, dt);
 
     this.ativa.moto.aderencia = this.aderencia;
     if (this.carro) this.carro.aderencia = this.aderencia;
@@ -310,6 +393,7 @@ export class Sessao {
     this.gasCarro = this.modo === 'carro' ? c.moto.gas : 0;
     const sobraDoCarro = this.baterNasCoisas(dt);
     for (const m of [...this.motos]) {
+      m.moto.peso = m === this.ativa && this.modo === 'moto' ? 1 : 0;
       if (m === this.ativa) {
         const { grau } = m.moto;
         this.p.carreira.noGrau(grau.th, grau.emPe, dt);
@@ -336,11 +420,13 @@ export class Sessao {
     for (const m of this.motos) m.moto.registrar();
     if (this.carro) this.sentirBatida(this.carro.registrar(), this.carro);
     vida?.registrar(this.jogador());
+    if (vida?.doMorro === 'apagou') this.apagar();
     if (evento?.tipo === 'preso') this.render(evento.nivel, evento.crimes);
     if (evento?.tipo === 'despistou') this.p.carreira.contar('fugas');
     this.passoProva(dt);
     this.passoRadares(dt);
     this.passoEntrega(dt);
+    this.passoFavor(dt);
     this.passoCorrida(dt);
     this.p.missoes?.passo(dt, { ...this.jogador(), modo: this.modo });
     this.contarFinas(dt);
@@ -422,6 +508,78 @@ export class Sessao {
     }
   }
 
+  private passoFavor(dt: number): void {
+    const { favor, vida, avisar } = this.p;
+    const amizade = vida?.bonde?.amizade;
+    const e = amizade && favor?.passo(dt, this.jogador(), amizade.liberado);
+    if (!e) return;
+    if (e === 'pegou') avisar('Pegou! Agora leve para o pessoal do morro');
+    else if (e === 'atrasou') avisar('Demorou demais: o favor foi para outra pessoa');
+    else {
+      this.dinheiro += FAVOR.paga;
+      avisar(`Favor feito! Amizade +${MORRO.ganha.favor} e +${reais(FAVOR.paga)}`);
+      amizade.ganhar(MORRO.ganha.favor);
+    }
+  }
+
+  /** Entrou no morro sem amizade: cai, a tela escurece e ele acorda na frente do hospital. */
+  private apagar(): void {
+    const { personagem, camera, audio, modeloPersonagem: boneco, vida, hospital } = this.p;
+    if (!hospital || this.modo === 'queda') return;
+    if (this.modo === 'carro' && this.carro) {
+      const { carro } = this;
+      const { x, y, z, angulo } = carro.posicao;
+      this.descer(this.lugarLivre({ x, y, z, angulo }, carro.ficha.larg / 2 + 0.7) ?? { x, y, z, angulo });
+      this.carro = null;
+      vida?.largarCarro(carro);
+    }
+    const naMoto = this.modo === 'moto';
+    const { moto } = this.ativa;
+    const p = naMoto ? moto.posicao : personagem.posicao;
+    const [s, k] = [Math.sin(p.angulo), Math.cos(p.angulo)];
+    const v = (naMoto ? moto.velocidade : personagem.velReal) * 0.5;
+    const jogado = { x: s * v - s * 1.2, y: 0.8, z: k * v - k * 1.2 };
+    if (naMoto) {
+      moto.arremessar({ x: s * v, z: k * v });
+      this.jogado = jogado;
+      this.derrubar(false);
+    } else {
+      personagem.ligarColisao(false);
+      // Saindo do carro, o boneco ainda está onde ele embarcou: vai para o lugar antes de cair.
+      boneco.raiz.position.set(p.x, p.y, p.z);
+      boneco.raiz.rotation.set(0, p.angulo, 0);
+      this.ragdoll = new Ragdoll(this.p.mundo, boneco, jogado, { x: k, y: 0, z: -s }, 'depois');
+      this.modo = 'queda';
+      this.tempoQueda = 0;
+    }
+    this.subindo = null;
+    camera.tremer(0.9);
+    audio.pancada(0.7);
+    this.apagado = 0;
+    this.aoApagar();
+  }
+
+  private acordarNoHospital(): void {
+    const { hospital, vida, missoes, avisar } = this.p;
+    this.apagado = null;
+    if (!hospital) return;
+    this.ragdoll?.remover();
+    this.ragdoll = null;
+    this.levantando = null;
+    vida?.encerrarPerseguicao();
+    vida?.bonde?.vigia.parar();
+    vida?.bonde?.amizade.esquecer();
+    if (this.ativa.roubada) this.ativa = this.motos[0]!;
+    this.descer(hospital);
+    // A moto dele espera na rua, ao lado da calçada.
+    const { moto } = this.motos[0]!;
+    if (moto.caida) moto.erguer();
+    moto.colocar({ x: hospital.x - 0.2, y: hospital.y, z: hospital.z - 3.6, angulo: hospital.angulo });
+    missoes?.falhar('Você foi parar no hospital');
+    this.aoAcordar();
+    avisar('Você acordou na frente do hospital. No morro, só com amizade');
+  }
+
   private passoProva(dt: number): void {
     const { prova, avisar, carreira } = this.p;
     if (!prova) return;
@@ -445,6 +603,11 @@ export class Sessao {
   }
 
   private passoQueda(dt: number): void {
+    if (this.apagado !== null) {
+      this.apagado += dt;
+      if (this.apagado >= MORRO.acorda) this.acordarNoHospital();
+      return;
+    }
     if (this.rendicao) {
       this.rendicao.t = Math.min(1, this.rendicao.t + dt / (RENDICAO.duracao * RENDICAO.lentidao));
       if (this.rendicao.t >= 1) this.prender();
@@ -511,8 +674,12 @@ export class Sessao {
       const pose = personagem.interpolar(alfa);
       boneco.raiz.position.set(pose.x, pose.y, pose.z);
       boneco.raiz.rotation.set(0, pose.angulo, 0);
-      if (animar) boneco.animar(personagem.velReal, personagem.estado.noChao, dt);
-      return { foco: pose, alvoMoto: null };
+      const { agachado, noChao } = personagem.estado;
+      boneco.agachar(agachado);
+      if (this.danca) boneco.reiniciarPose();
+      if (animar || this.danca) boneco.animar(this.danca ? 0 : personagem.velReal, noChao, animar ? dt : 0);
+      if (this.danca) boneco.dancar(this.danca.passo, this.batida() ?? (this.danca.t * DANCAR.bpm) / 60);
+      return { foco: agachado ? { ...pose, y: pose.y - P.cameraAgachado } : pose, alvoMoto: null };
     }
     if (this.rendicao) {
       const { lugar, t } = this.rendicao;
@@ -554,7 +721,9 @@ export class Sessao {
         const t = this.emPe;
         if (lado > 0 && this.pe > 0) {
           // Pé esquerdo no chão. No meio do caminho ele passa por fora da pedaleira.
-          const [x, y, z] = APOIO.pe;
+          // Ele fica no chão mesmo com a moto afundando nas molas.
+          const [x, alto, z] = APOIO.pe;
+          const y = alto + this.ativa.modelo.desceu;
           return [a[0] + (x - a[0]) * Math.sin(this.pe * Math.PI * 0.5), misturar(a[1], y, this.pe), misturar(a[2], z, this.pe)];
         }
         return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -662,6 +831,8 @@ export class Sessao {
       const objetivo = levando ? `Entregue o pedido (${reais(pagamento)})` : 'Pegue o pedido no comércio';
       return { nome: 'Já Levo', objetivo, tempo: levando ? tempo : null, distancia: ate(destino) };
     }
+    const { favor } = this.p;
+    if (favor?.ativa) return { nome: 'Favor do Bonde', objetivo: favor.objetivo, tempo: favor.levando ? Math.max(0, favor.tempo) : null, distancia: ate(favor.destino) };
     if (corridas?.ativa) {
       const { levando, passageiro, tempo, destino, notaAgora } = corridas;
       const objetivo = levando
@@ -726,7 +897,9 @@ export class Sessao {
     this.p.carreira.caiu();
     if (this.modo !== 'moto') return;
     this.p.missoes?.caiu();
-    if (this.p.entregas?.amassar()) avisar(`${motivo} O pedido amassou e vale menos`);
+    const { progresso } = this.p.carreira;
+    const bau = !this.ativa.roubada && temBau(progresso.garagem[progresso.moto]);
+    if (this.p.entregas?.amassar(bau ? EFEITO_EQUIPAMENTO.bauGuarda : 1)) avisar(`${motivo} ${bau ? 'O baú protegeu, mas o pedido' : 'O pedido'} amassou e vale menos`);
     this.amassarNaQueda(evento.tipo === 'bateu');
     this.derrubar(evento.tipo === 'bateu');
     if (precisaOficina(this.ativa.dano)) avisar('Moto muito batida. Leve à oficina para consertar');
@@ -748,7 +921,10 @@ export class Sessao {
 
   /** Soma a batida ao dano desta moto: amassa, solta as peças e muda como ela anda. */
   private danificar(m: MotoNaRua, ...batidas: readonly Batida[]): void {
-    const quedas = batidas.map((b) => ({ b, caiu: bater(m.dano, b, DANO_MOTO, PECAS_MOTO, Math.random) }));
+    // Slider e mata-cachorro seguram o estrago de lado, só na moto dele.
+    const { progresso } = this.p.carreira;
+    const segura = m === this.motos[0] ? protecaoDe(progresso.garagem[progresso.moto]) : 1;
+    const quedas = batidas.map((x) => (Math.abs(x.lado) > Math.abs(x.frente) ? { ...x, forca: x.forca * segura } : x)).map((b) => ({ b, caiu: bater(m.dano, b, DANO_MOTO, PECAS_MOTO, Math.random) }));
     if (!temDano(m.dano)) return;
     // As peças saem de onde estavam, antes de sumirem do modelo.
     if (quedas.some(({ caiu }) => caiu.length > 0)) m.modelo.atualizar(m.moto.posicao);
@@ -988,6 +1164,16 @@ export class Sessao {
       }
       return;
     }
+    const placa = this.placaDeCasa();
+    if (placa) {
+      this.aoVerCasa(placa);
+      return;
+    }
+    const guardada = this.motoGuardada();
+    if (guardada) {
+      this.aoTrocarNaGaragem(guardada);
+      return;
+    }
     const moto = this.motoPerto();
     if (moto) {
       this.ativa = moto;
@@ -1137,6 +1323,13 @@ export class Sessao {
     if (this.noLocal('delegacia') && !this.p.carreira.progresso.cnh) return { nome: 'CNH é na autoescola, no quarteirão ao lado', fixo: true };
     const uso = this.usoDaCasa();
     if (uso) return { nome: uso === 'cama' ? 'dormir' : 'trocar de roupa' };
+    const placa = this.placaDeCasa();
+    if (placa) {
+      const { nome, preco } = moradiaDe(placa);
+      return this.p.carreira.progresso.casas.includes(placa) ? { nome: `ver a sua ${nome}` } : { nome: `ver a ${nome}`, detalhe: `à venda por ${reais(preco)}` };
+    }
+    const guardada = this.motoGuardada();
+    if (guardada) return { nome: `usar a ${motoDaLoja(guardada).nome}` };
     const moto = this.motoPerto();
     if (moto?.deOutro) return { nome: moto.policial ? 'pegar a moto da polícia' : 'roubar a moto caída' };
     if (moto) return { nome: moto.moto.caida ? 'levantar a moto e subir' : 'subir na moto' };
@@ -1507,6 +1700,7 @@ export class Sessao {
   private descer(lugar: Pose): void {
     const { cena, personagem, modeloPersonagem: boneco } = this.p;
     this.modo = 'pe';
+    this.danca = null;
     boneco.reiniciarPose();
     boneco.usarCapacete(false);
     cena.add(boneco.raiz);
@@ -1538,7 +1732,7 @@ export class Sessao {
     const { casa } = this;
     if (casa && dentroDoLocal(casa, personagem.posicao)) {
       // Moto não entra na sala: espera na vaga dela.
-      moto.colocar({ ...doLocal(casa, CASA.moto.x, CASA.moto.z), y: CIDADE.calcada, angulo: casa.giro });
+      moto.colocar(motoEm(casa.lar!));
       avisar('Sua moto está na frente de casa');
       return;
     }

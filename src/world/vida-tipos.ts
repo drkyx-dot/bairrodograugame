@@ -66,6 +66,21 @@ export interface PoseMotoNpc {
   /** 'ninguem': estacionada. */
   piloto: 'civil' | 'policial' | 'ninguem';
   sirene: boolean;
+  /** Empinada do bonde (rad), somada à inclinação do chão. */
+  grau?: number;
   /** Braço do cassetete, na mão do policial que está perseguindo; null = guardado na moto. */
   golpe?: BracoDoCassetete | null;
+}
+
+/** O carro do baile: parado com o som, ou indo embora. */
+export interface CarroDeSom {
+  x: number;
+  z: number;
+  angulo: number;
+  tipo: number;
+  cor: string;
+  motorista?: boolean;
+  rodas?: number;
+  esterco?: number;
+  freando?: boolean;
 }

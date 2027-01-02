@@ -27,6 +27,10 @@ export const PERSONAGEM = {
   velAndar: 5,
   /** Velocidade correndo com Shift (m/s). */
   velCorrer: 8.5,
+  /** Velocidade agachado (m/s), altura da cápsula nesta pose (m) e quanto a câmera desce (m). */
+  velAgachado: 2.2,
+  alturaAgachado: 1.2,
+  cameraAgachado: 0.5,
   /** Quão rápido atinge a velocidade pedida. Maior = resposta mais seca. */
   aceleracao: 10,
   /** O mesmo, no ar. Menor = menos controle durante o pulo. */
@@ -155,7 +159,7 @@ export interface FichaMoto {
   freio?: number;
   motor: Motor;
   /** Do meio até cada eixo e raio da roda de trás (m). Sem isto, valem os de `MOTO`. */
-  medidas?: { eixo: number; raio: number };
+  medidas?: { eixo: number; raio: number; curso?: readonly [frente: number, tras: number] };
 }
 
 export const MOTO_INICIAL: FichaMoto = { nome: 'Cabrita 125', velMaxima: 25, aceleracao: 6, levanta: 1, folga: 0.2, motor: { cc: 125, marchas: 5, cilindros: 1 } };

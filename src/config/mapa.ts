@@ -51,7 +51,12 @@ export const CORES_MAPA = {
   baile: '#d6248a',
   radar: '#4b5563',
   casa: '#0f8f63',
+  /** As casas em que ele não mora. */
+  morada: '#b0672a',
   passeio: '#3f8a45',
+  hospital: '#23998f',
+  /** O bar no alto do morro. */
+  bar: '#5a2a82',
   /** Destino marcado à mão e linha do GPS. */
   marcado: '#e0218a',
   rota: '#e0218a',

@@ -11,7 +11,9 @@ const L = medidasDoLocal('casa');
 const DX = L.larg / 2 - L.parede;
 const DZ = L.prof / 2 - L.parede;
 const [CAMA, ARMARIO, SOFA, RACK, PIA, GELADEIRA, MESA, ENCOSTO] = MOVEIS.casa as readonly [Caixa, Caixa, Caixa, Caixa, Caixa, Caixa, Caixa, Caixa];
-const COR = V.cores;
+type Cores = Record<Exclude<keyof typeof V.cores, 'telha'>, string> & { telha: readonly string[] };
+/** Cores da casa que está sendo montada agora. */
+let COR: Cores = V.cores;
 
 /** Um pedaço de parede, com a pintura de fora e a de dentro. `nx`/`nz` apontam para fora. */
 function parede(o: Obra, l: number, a: number, p: number, x: number, y: number, z: number, nx: number, nz: number): void {
@@ -73,32 +75,32 @@ function janela(o: Obra, x: number, y: number, l: number, a: number): void {
 }
 
 /** Telhado de barro de duas águas, com beiral. */
-function telhado(m: Montagem, telhas: boolean): void {
-  const base = L.alt + 0.25;
+export function telhado(m: Montagem, telhas: boolean, onde: { x: number; larg: number; base: number; fora: string } = { x: 0, larg: L.larg, base: L.alt + 0.25, fora: COR.fora }): void {
+  const { x: meio, base } = onde;
   const { subida, beiral } = V.telhado;
   const meia = L.prof / 2 + beiral;
   const incl = Math.atan2(subida, meia);
   const agua = Math.hypot(subida, meia);
-  const larg = L.larg + 0.5;
+  const larg = onde.larg + 0.5;
   const fatia = (cor: string, l: number, a: number, x: number, y: number, lado: number): void => {
-    m.por(new BoxGeometry(l, a, agua).rotateX(lado * incl), cor, x, base + subida / 2 + y, (lado * meia) / 2);
+    m.por(new BoxGeometry(l, a, agua).rotateX(lado * incl), cor, meio + x, base + subida / 2 + y, (lado * meia) / 2);
   };
   for (const lado of [-1, 1]) {
-    fatia(COR.telha[0], larg, 0.08, 0, 0.04, lado);
+    fatia(COR.telha[0]!, larg, 0.08, 0, 0.04, lado);
     if (telhas) {
-      const n = 30;
+      const n = Math.round(larg * 2.66);
       for (let i = 0; i < n; i++) fatia(COR.telha[1 + (i % 2)]!, 0.16, 0.07, -larg / 2 + ((i + 0.5) * larg) / n, 0.1, lado);
     }
     // Oitão: o triângulo de parede debaixo do telhado.
-    m.por(new CylinderGeometry(1, 1, 0.12, 3, 1).rotateX(-PI / 2).scale(L.prof / Math.sqrt(3), (subida * 0.96) / 1.5, 1).rotateY(PI / 2), COR.fora, lado * (L.larg / 2 - 0.06), base + (subida * 0.96) / 3, 0);
+    m.por(new CylinderGeometry(1, 1, 0.12, 3, 1).rotateX(-PI / 2).scale(L.prof / Math.sqrt(3), (subida * 0.96) / 1.5, 1).rotateY(PI / 2), onde.fora, meio + lado * (onde.larg / 2 - 0.06), base + (subida * 0.96) / 3, 0);
   }
-  m.por(new CylinderGeometry(0.11, 0.11, larg, 8).rotateZ(PI / 2), COR.telha[1], 0, base + subida + 0.08, 0);
+  m.por(new CylinderGeometry(0.11, 0.11, larg, 8).rotateZ(PI / 2), COR.telha[1]!, meio, base + subida + 0.08, 0);
 }
 
-function fachada(o: Obra, entrada: number): void {
+function fachada(o: Obra, entrada: number, daVo: boolean): void {
   const m = o.fora;
   const f = L.prof / 2;
-  telhado(m, true);
+  if (daVo) telhado(m, true);
   // Batente e o portão de grade, aberto e encostado na parede dos dois lados.
   o.caixa(m, COR.detalhe, entrada + 0.24, 0.12, 0.3, 0, V.vao + 0.05, f - 0.1);
   for (const s of [-1, 1]) {
@@ -126,10 +128,12 @@ function fachada(o: Obra, entrada: number): void {
   m.por(new CylinderGeometry(0.11, 0.11, 0.05, 12).rotateX(PI / 2), '#5d6b70', 2.62, 1.63, f + 0.15);
   m.cano('#5d6b70', [2.62, 1.8, f + 0.05], [2.62, L.alt, f + 0.05], 0.025);
   o.cartaz('numero', 0.42, -2.62, 1.75, f + 0.02);
-  // Vaga da moto na calçada, com guia rebaixada até a rua.
+  // Vagas das motos na calçada, uma de cada lado, com guia rebaixada até a rua.
   const v = V.vaga;
-  o.caixa(o.chao, '#b9b4a8', v.larg, 0.02, v.fim - f - 0.3, v.x, 0.011, (f + 0.3 + v.fim) / 2);
-  for (const s of [-1, 1]) o.caixa(o.chao, '#e8bd45', 0.07, 0.008, v.fim - f - 0.3, v.x + s * (v.larg / 2 - 0.08), 0.025, (f + 0.3 + v.fim) / 2);
+  if (daVo) for (const x of [v.x, -v.x]) {
+    o.caixa(o.chao, '#b9b4a8', v.larg, 0.02, v.fim - f - 0.3, x, 0.011, (f + 0.3 + v.fim) / 2);
+    for (const s of [-1, 1]) o.caixa(o.chao, '#e8bd45', 0.07, 0.008, v.fim - f - 0.3, x + s * (v.larg / 2 - 0.08), 0.025, (f + 0.3 + v.fim) / 2);
+  }
   // Capacho.
   o.caixa(o.chao, '#7a4630', 1.2, 0.03, 0.42, 0, 0.02, f + 0.32);
   o.caixa(o.chao, '#c98f5a', 1.06, 0.032, 0.3, 0, 0.022, f + 0.32);
@@ -268,9 +272,11 @@ function cozinha(o: Obra): void {
   }
 }
 
-export function montarCasa(o: Obra, entrada: number): void {
+/** `cores`: das casas à venda, que não têm telhado próprio nem vaga na calçada. */
+export function montarCasa(o: Obra, entrada: number, cores?: Partial<Cores>): void {
+  COR = { ...V.cores, ...cores };
   casca(o, entrada);
-  fachada(o, entrada);
+  fachada(o, entrada, !cores);
   // Porta de madeira de duas folhas, aberta para dentro.
   for (const s of [-1, 1]) {
     o.caixa(o.dentro, '#8a5a35', 0.05, V.vao - 0.08, 1.02, s * (entrada / 2 + 0.03), V.vao / 2, DZ - 0.5);
@@ -305,6 +311,7 @@ export function montarCasa(o: Obra, entrada: number): void {
 
 /** De longe: volume, telhado, porta e janelas. */
 export function montarCasaDeLonge(m: Montagem, entrada: number): void {
+  COR = V.cores;
   const f = L.prof / 2;
   const alto = L.alt + 0.25;
   m.por(new BoxGeometry(L.larg, alto, L.prof), COR.fora, 0, alto / 2, 0);

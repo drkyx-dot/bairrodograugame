@@ -29,7 +29,7 @@ interface Vaga {
   quadra: Quadra;
   mostrando: Nivel | null;
   prontos: Map<Nivel, Object3D>;
-  obra: { nivel: Nivel; grupo: Group; faltam: Parte[] } | null;
+  obra: { nivel: Nivel; grupo: Group; faltam: Parte[]; fim: Iterator<void> | null } | null;
 }
 
 /** Mantém na cena só as quadras próximas, com mais detalhe perto do jogador. */
@@ -41,8 +41,8 @@ export class CarregadorQuadras {
     quadras: readonly Quadra[],
     /** Lista as partes do desenho de uma quadra, com coordenadas relativas ao centro dela. */
     private readonly planejar: (quadra: Quadra, nivel: Nivel) => readonly Parte[],
-    /** Último passo da obra, com todas as partes no grupo. Conta como uma parte. */
-    private readonly acabar?: (grupo: Group) => void,
+    /** Último passo da obra, com todas as partes no grupo. Cada pedaço conta como uma parte. */
+    private readonly acabar?: (grupo: Group) => Iterator<void>,
   ) {
     // As quadras não se mexem: cada uma é congelada ao ficar pronta.
     congelar(this.grupo);
@@ -81,7 +81,7 @@ export class CarregadorQuadras {
     let terminadas = 0;
     for (const { vaga, nivel } of fila) {
       if (!cabeMais()) break;
-      vaga.obra ??= { nivel, grupo: new Group(), faltam: [...this.planejar(vaga.quadra, nivel)] };
+      vaga.obra ??= { nivel, grupo: new Group(), faltam: [...this.planejar(vaga.quadra, nivel)], fim: null };
       const { grupo, faltam } = vaga.obra;
       while (faltam.length > 0 && cabeMais()) {
         grupo.add(faltam.shift()!());
@@ -89,9 +89,13 @@ export class CarregadorQuadras {
       }
       if (faltam.length > 0) break;
       if (this.acabar) {
-        if (!cabeMais()) break;
-        this.acabar(grupo);
-        feitas++;
+        vaga.obra.fim ??= this.acabar(grupo);
+        let acabou = false;
+        while (!acabou && cabeMais()) {
+          acabou = vaga.obra.fim.next().done === true;
+          feitas++;
+        }
+        if (!acabou) break;
       }
       grupo.position.set(vaga.quadra.x, 0, vaga.quadra.z);
       grupo.visible = false;

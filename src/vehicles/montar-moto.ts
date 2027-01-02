@@ -4,8 +4,11 @@ import {
 } from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { IdPecaMoto } from '../config/dano';
+import { deFabrica, type Equipamentos } from '../config/equipamentos';
 import { DESENHO, MOTO_VISUAL } from '../config/motos-visual';
 import { raioPneu, type Corte, type FormaMoto, type PecaMoto, type TintaMoto, type V3 } from '../config/motos';
+import { limitar } from '../core/matematica';
+import { montarEquipamentos, montarRetrovisor } from './acessorios';
 import { direcaoDaForma, MANOPLA } from './garfo';
 
 /** Monta as peças de uma moto a partir da ficha dela. O desenho do jogador e o do trânsito usam as mesmas. */
@@ -24,6 +27,14 @@ export interface MotoMontada {
 }
 
 const CIMA = new Vector3(0, 1, 0);
+
+/**
+ * Quanto um ponto acompanha a roda quando a suspensão trabalha: 0 é preso ao corpo da moto e 1 é preso ao eixo. No meio
+ * do caminho, a peça estica ou encolhe, como a mola e a sanfona.
+ */
+type Segue = (x: number, y: number, z: number) => number;
+/** Peças de `frente` inteiras abaixo desta altura são do pé do garfo: refletor, guarda-pó e para-lama rente ao pneu (m). */
+const PE_DO_GARFO = 0.74;
 
 /** Cortes que sobram em cada casco das motos do trânsito. */
 const CORTES_DE_LONGE = 4;
@@ -48,8 +59,10 @@ function simplificar(cortes: readonly Corte[], maximo: number): Corte[] {
 const ehAba = (perfil: readonly (readonly [z: number, ...resto: unknown[]])[]): boolean => (perfil[0]![0] + perfil.at(-1)![0]) / 2 > -0.4;
 
 /** Pinta e guarda peças. Em `leve` (trânsito) as formas têm menos faces. */
-class Bancada {
+export class Bancada {
   readonly pecas: PecaPronta[] = [];
+  /** Roda que a peça acompanha, e quanto: positivo no atributo `mola` é a da frente; negativo, a de trás. */
+  private segue: Segue | null = null;
   /** Enquanto estiver definida, tudo que for posto faz parte desta peça solta. */
   private solta: IdPecaMoto | undefined;
 
@@ -62,7 +75,22 @@ class Bancada {
   por(tinta: TintaPeca, geometria: BufferGeometry, [x, y, z]: V3 = [0, 0, 0]): this {
     // Para juntar tudo em uma malha, todas precisam de índice.
     if (!geometria.index) geometria.setIndex(Array.from({ length: geometria.getAttribute('position').count }, (_, i) => i));
-    this.pecas.push({ tinta, geometria: geometria.translate(x, y, z), ...(this.solta && { peca: this.solta }) });
+    geometria.translate(x, y, z);
+    if (this.segue && !this.leve) {
+      const pos = geometria.getAttribute('position');
+      const pesos = Array.from({ length: pos.count }, (_, i) => this.segue!(pos.getX(i), pos.getY(i), pos.getZ(i)));
+      geometria.setAttribute('mola', new Float32BufferAttribute(pesos, 1));
+    }
+    this.pecas.push({ tinta, geometria, ...(this.solta && { peca: this.solta }) });
+    return this;
+  }
+
+  /** O que `montar` puser se mexe com a suspensão. No trânsito, as peças são presas. */
+  movel(segue: Segue, montar: () => void): this {
+    const antes = this.segue;
+    this.segue = segue;
+    montar();
+    this.segue = antes;
     return this;
   }
 
@@ -285,6 +313,10 @@ export function montarRoda(f: FormaMoto, qual: 0 | 1, leve = false): PecaPronta[
       const x = (i % 2 ? 1 : -1) * larg * 0.28;
       b.tubo(f.corRaios ?? 'aro', [x, Math.cos(c) * 0.035, Math.sin(c) * 0.035], [0, Math.cos(a) * aro, Math.sin(a) * aro], leve ? 0.007 : 0.0032, undefined, 5);
     }
+  } else if (f.roda === 'cheia') {
+    // Disco liso, com o rebaixo do meio e os parafusos.
+    b.disco('aro', [0, 0, 0], aro, larg * 0.34, 48).disco('aro', [0, 0, 0], aro * 0.42, larg * 0.5, 32);
+    if (!leve) for (let i = 0; i < 5; i++) b.disco('motor', [0, Math.cos((i / 5) * Math.PI * 2) * 0.062, Math.sin((i / 5) * Math.PI * 2) * 0.062], 0.008, larg * 0.52, 8);
   } else {
     const n = f.paus ?? 5;
     for (let i = 0; i < n; i++) {
@@ -308,7 +340,7 @@ export function montarRoda(f: FormaMoto, qual: 0 | 1, leve = false): PecaPronta[
   return b.pecas;
 }
 
-export function montarMoto(f: FormaMoto, escape: string, leve = false): MotoMontada {
+export function montarMoto(f: FormaMoto, escape: string, leve = false, equipamentos: Equipamentos = deFabrica()): MotoMontada {
   const o = new Bancada(leve);
   const v = new Bancada(leve);
   const meio = f.entreEixos / 2;
@@ -320,6 +352,9 @@ export function montarMoto(f: FormaMoto, escape: string, leve = false): MotoMont
   const mesa = g.tipo === 'semi' ? g.alto + 0.02 : g.alto - 0.07;
   const meiaTras = f.pneus[1][0] / 2000 + 0.03;
   const giro = [m.y + 0.02, -0.2] as const;
+  /** Presos à balança, que gira no quadro; na scooter, o motor inteiro é a balança. */
+  const eixoDaBalanca = m.tipo === 'balanca' ? m.z + 0.2 : giro[1];
+  const balanca: Segue = (_x, _y, z) => -Math.max(0, (eixoDaBalanca - z) / (eixoDaBalanca + meio));
 
   for (const s of [1, -1]) {
     montarGarfo(v, f, s, noGarfo, mesa, rF);
@@ -342,18 +377,9 @@ export function montarMoto(f: FormaMoto, escape: string, leve = false): MotoMont
     const base: V3 = e.carenagem ? [s * 0.15, e.alto - 0.12, 0.46] : [dentro[0], g.alto, dentro[2] + 0.02];
     const espelho: V3 = [s * e.lado, e.alto - 0.04, base[2] + (e.carenagem ? -0.04 : 0.02)];
     const dono = e.carenagem ? o : v;
-    dono.soltavel(s > 0 ? 'retrovisorE' : 'retrovisorD', () => {
-      if (e.gota) {
-        // Haste curva e concha em gota, mais gorda para fora.
-        const [x, y, z] = espelho;
-        dono.cano('preto', [base, [base[0], base[1] + 0.1, base[2] + 0.01], [x - s * 0.06, y - 0.045, z]], 0.008);
-        dono.casco('preto', [[z + 0.03, y, 0.045, 0.026, x], [z + 0.012, y, 0.08, 0.046, x], [z - 0.008, y, 0.088, 0.052, x]], 2.6);
-        if (!leve) dono.casco('metal', [[z - 0.006, y, 0.079, 0.044, x], [z - 0.011, y, 0.079, 0.044, x]], 2.6);
-        return;
-      }
-      dono.tubo('preto', base, espelho, 0.007).bola('preto', espelho, [0.07, 0.043, 0.018]);
-      if (!leve) dono.bola('metal', [espelho[0], espelho[1], espelho[2] - 0.009], [0.061, 0.035, 0.012]);
-    });
+    const naPonta = equipamentos.retrovisor === 'ponta';
+    (naPonta ? v : dono).soltavel(s > 0 ? 'retrovisorE' : 'retrovisorD', () =>
+      montarRetrovisor(naPonta ? v : dono, equipamentos.retrovisor, s, base, espelho, ponta, e.gota === true));
     // Piscas.
     const [, py, pz] = noGarfo(mesa - 0.08);
     const largo = Math.max(0.17, f.tubo[1] + 0.07);
@@ -365,37 +391,52 @@ export function montarMoto(f: FormaMoto, escape: string, leve = false): MotoMont
     o.soltavel(s > 0 ? 'piscaTE' : 'piscaTD', () =>
       o.tubo('preto', [0, ly + 0.09, lz + 0.03], [s * 0.12, ly + 0.09, lz], 0.007).bola('pisca', [s * 0.145, ly + 0.09, lz - 0.005], [0.034, 0.018, 0.018]));
     // Balança e amortecedores.
-    if (f.suspensao !== 'cardan') {
+    if (f.suspensao !== 'cardan' && m.tipo !== 'balanca') {
       const grosso = f.suspensao === 'mono' ? 0.028 : 0.018;
-      o.tubo(f.suspensao === 'mono' ? 'motor' : 'preto', [s * 0.08, ...giro], [s * meiaTras, rT, -meio], grosso);
+      o.movel(balanca, () => o.tubo(f.suspensao === 'mono' ? 'motor' : 'preto', [s * 0.08, ...giro], [s * meiaTras, rT, -meio], grosso));
     }
     if (f.suspensao === 'dupla') {
       const [de, ate]: [V3, V3] = [[s * (meiaTras + 0.025), rT + 0.05, -meio + 0.07], [s * 0.12, banco.alto - 0.12, -meio + 0.19]];
-      mola(o, de, ate, 0.026);
+      // Embaixo anda com a balança; em cima é presa embaixo do banco.
+      const pe = -balanca(...de);
+      o.movel((_x, y) => -pe * limitar((ate[1] - y) / (ate[1] - de[1]), 0, 1), () => mola(o, de, ate, 0.026));
     }
     // Pedaleiras.
     const [fx, fy, fz] = f.pedaleira;
+    if (f.automatica) continue;
     o.tubo('preto', [s * 0.08, fy + 0.02, fz], [s * (fx + 0.06), fy, fz], 0.013);
-    if (!leve) o.tubo('preto', [s * 0.1, fy + 0.1, fz - 0.26], [s * (fx + 0.02), fy + 0.12, fz - 0.28], 0.011);
+    if (!leve && f.quadro !== 'custom') o.tubo('preto', [s * 0.1, fy + 0.1, fz - 0.26], [s * (fx + 0.02), fy + 0.12, fz - 0.28], 0.011);
   }
-  if (f.suspensao !== 'dupla') mola(o, [0, m.y + 0.04, -0.34], [0, banco.alto - 0.13, -0.22], 0.036);
+  if (f.suspensao !== 'dupla') {
+    const [de, ate]: [V3, V3] = [[0, m.y + 0.04, -0.34], [0, banco.alto - 0.13, -0.22]];
+    const pe = -balanca(...de);
+    o.movel((_x, y) => -pe * limitar((ate[1] - y) / (ate[1] - de[1]), 0, 1), () => mola(o, de, ate, 0.036));
+  }
   if (f.suspensao === 'cardan') {
     // Um braço só, com o eixo de transmissão dentro, do lado que não tem escape.
     const s = f.escape.esquerda ? -1 : 1;
-    o.tubo('motor', [s * 0.09, ...giro], [s * (meiaTras + 0.01), rT, -meio], 0.05, 0.045).disco('motor', [s * (meiaTras - 0.01), rT, -meio], 0.085, 0.09);
-  } else {
+    o.movel(balanca, () => o.tubo('motor', [s * 0.09, ...giro], [s * (meiaTras + 0.01), rT, -meio], 0.05, 0.045).disco('motor', [s * (meiaTras - 0.01), rT, -meio], 0.085, 0.09));
+  } else if (!f.automatica) {
     // Corrente do lado esquerdo.
     const x = meiaTras - 0.012;
     const comprida = meio - 0.14;
-    if (!leve) for (const y of [0.045, -0.045]) o.tubo('motor', [x, m.y + y * 0.7, -0.14], [x, rT + y * 1.6, -meio], 0.007, undefined, 6).desenhar('corrente', (_u, v) => [v * comprida, 0]);
-    else o.tubo('motor', [x, m.y, -0.14], [x, rT, -meio], 0.014);
-    o.disco('motor', [x, rT, -meio], 0.08, 0.008);
-    if (f.motor.tipo === 'deitado' || f.discos === 0) o.placa('preto', [[-0.16, m.y + 0.07], [-meio, rT + 0.1], [-meio - 0.05, rT + 0.05], [-0.16, m.y - 0.01]], x + 0.012, 0.012);
+    o.movel(balanca, () => {
+      if (!leve) for (const y of [0.045, -0.045]) o.tubo('motor', [x, m.y + y * 0.7, -0.14], [x, rT + y * 1.6, -meio], 0.007, undefined, 6).desenhar('corrente', (_u, v) => [v * comprida, 0]);
+      else o.tubo('motor', [x, m.y, -0.14], [x, rT, -meio], 0.014);
+      o.disco('motor', [x, rT, -meio], 0.08, 0.008);
+      if (f.motor.tipo === 'deitado' || f.discos === 0) o.placa('preto', [[-0.16, m.y + 0.07], [-meio, rT + 0.1], [-meio - 0.05, rT + 0.05], [-0.16, m.y - 0.01]], x + 0.012, 0.012);
+    });
   }
 
   montarQuadro(o, f, noGarfo(mesa - 0.1), giro);
-  montarMotor(o, f);
-  montarEscape(o, f, escape);
+  if (m.tipo === 'balanca') o.movel(balanca, () => {
+    montarMotor(o, f);
+    montarEscape(o, f, escape);
+  });
+  else {
+    montarMotor(o, f);
+    montarEscape(o, f, escape);
+  }
 
   // Painel, com os mostradores virados para o piloto.
   const guia = g.tipo === 'semi' || f.espelho.carenagem ? o : v;
@@ -403,20 +444,35 @@ export function montarMoto(f: FormaMoto, escape: string, leve = false): MotoMont
   guia.bloco('preto', [0, g.alto + 0.035, pz + 0.05], [0.15, 0.025, 0.09], -0.6);
   if (!leve) guia.bloco('farol', [0, g.alto + 0.0465, pz + 0.042], [0.128, 0.003, 0.071], -0.6).desenhar('painel', (u, v) => [1 - 2 * u, 1 - 2 * v]);
 
-  for (const p of f.pecas) (p.frente ? v : o).peca(p);
+  for (const p of f.pecas) {
+    if (p.balanca) o.movel(balanca, () => o.peca(p));
+    else if (p.frente && topoDa(p) < PE_DO_GARFO) v.movel(() => 1, () => v.peca(p));
+    else (p.frente ? v : o).peca(p);
+  }
 
   const [ty, tz, larg] = f.lanterna;
   o.bloco('lanterna', [0, ty, tz], [larg * 2, 0.045, 0.03]).desenhar('lanterna', (_u, _v, x, y) => [x, y]);
   const [ly, lz] = f.placa;
   o.tubo('preto', [0, ty - 0.02, tz + 0.06], [0, ly + 0.05, lz + 0.02], 0.016, undefined, 6)
     .soltavel('placa', () => o.bloco('placa', [0, ly, lz], [0.187, 0.136, 0.008], 0.25).desenhar('placa', (_u, _v, x, y) => [-x, y]));
-  if (!leve) montarMiudezas(o, v, f, noGarfo, rF);
-  if (!leve && m.tipo !== 'boxer') montarMecanica(o, v, f, noGarfo);
+  if (!leve) montarMiudezas(o, v, f, noGarfo, rF, balanca);
+  if (!leve && m.tipo !== 'boxer' && !f.automatica) montarMecanica(o, v, f, noGarfo, balanca);
+  montarEquipamentos(o, v, f, equipamentos, noGarfo, mesa);
   return { fixa: o.pecas, frente: v.pecas };
 }
 
+/** Altura do ponto mais alto de uma peça da ficha. */
+function topoDa(p: PecaMoto): number {
+  if ('casco' in p) return Math.max(...p.casco.map((c) => c[1] + c[3]));
+  if ('placa' in p) return Math.max(...p.placa.map(([, y]) => y));
+  if ('cano' in p) return Math.max(...p.cano.map(([, y]) => y));
+  if ('disco' in p) return p.disco[1] + p.raio;
+  if ('bola' in p) return p.bola[1] + p.tam[1];
+  return p.bloco[1] + p.tam[1] / 2;
+}
+
 /** Cabos, parafusos, descanso e pinça de trás: o que se vê de perto. */
-function montarMiudezas(o: Bancada, v: Bancada, f: FormaMoto, noGarfo: (y: number, x?: number) => V3, rF: number): void {
+function montarMiudezas(o: Bancada, v: Bancada, f: FormaMoto, noGarfo: (y: number, x?: number) => V3, rF: number, balanca: Segue): void {
   const { guidao: g, motor: m } = f;
   const meio = f.entreEixos / 2;
   const punho = (s: number): V3 => [s * (g.larg - MANOPLA.comprimento - 0.015), g.alto, g.z + MANOPLA.avanco + 0.02];
@@ -424,12 +480,13 @@ function montarMiudezas(o: Bancada, v: Bancada, f: FormaMoto, noGarfo: (y: numbe
   const naFrente = noGarfo(g.alto - 0.16);
   // Mangueira do freio da frente (mão direita) até a pinça, e cabo da embreagem, que entra pelo quadro.
   const [dx, dy, dz] = punho(-1);
-  v.cano('preto', [[dx, dy, dz], [-lado * 0.9, dy + 0.02, dz + 0.1], [0, naFrente[1], naFrente[2] + 0.07], noGarfo(rF + 0.24, lado + 0.03), [lado * 0.85, rF + 0.13, meio - 0.12]], 0.0045);
+  // A ponta de baixo é presa à pinça, que sobe com a roda.
+  v.movel((_x, y) => limitar((naFrente[1] - y) / (naFrente[1] - rF - 0.13), 0, 1), () => v.cano('preto', [[dx, dy, dz], [-lado * 0.9, dy + 0.02, dz + 0.1], [0, naFrente[1], naFrente[2] + 0.07], noGarfo(rF + 0.24, lado + 0.03), [lado * 0.85, rF + 0.13, meio - 0.12]], 0.0045));
   const [ex, ey, ez] = punho(1);
   v.cano('preto', [[ex, ey, ez], [lado * 0.8, ey + 0.015, ez + 0.09], [0.03, naFrente[1] - 0.02, naFrente[2] + 0.04], [0.02, naFrente[1] - 0.1, naFrente[2] - 0.06]], 0.0045);
   // Parafusos em volta das tampas do motor.
   const meia = m.larg / 2;
-  for (const s of [1, -1]) {
+  for (const s of f.automatica ? [] : [1, -1]) {
     const [raio, z] = s > 0 ? [0.071, m.z + 0.05] : [0.083, m.z - 0.03];
     const x = s * meia * (0.82 + 0.18) + s * 0.002;
     for (let i = 0; i < 6; i++) {
@@ -440,16 +497,16 @@ function montarMiudezas(o: Bancada, v: Bancada, f: FormaMoto, noGarfo: (y: numbe
   }
   // Descanso lateral recolhido, do lado esquerdo.
   const [, py, pz] = f.pedaleira;
-  o.tubo('preto', [0.1, py - 0.05, pz + 0.06], [0.13, py - 0.07, pz - 0.2], 0.009).bloco('preto', [0.135, py - 0.07, pz - 0.215], [0.03, 0.012, 0.045]);
+  if (!f.automatica && f.quadro !== 'custom') o.tubo('preto', [0.1, py - 0.05, pz + 0.06], [0.13, py - 0.07, pz - 0.2], 0.009).bloco('preto', [0.135, py - 0.07, pz - 0.215], [0.03, 0.012, 0.045]);
   if (f.discos > 0 && f.motor.tipo !== 'deitado') {
     const larg = f.pneus[1][0] / 1000;
     const rT = raioPneu(f.pneus[1]);
-    o.bloco('motor', [-(larg * 0.35 + 0.03), rT + 0.075, -meio + 0.07], [0.04, 0.045, 0.085], 0.5);
+    o.movel(balanca, () => o.bloco('motor', [-(larg * 0.35 + 0.03), rT + 0.075, -meio + 0.07], [0.04, 0.045, 0.085], 0.5));
   }
 }
 
 /** O que enche o meio das motos de corrente: tampas do motor, pedais, chapas, para-barro e mangueiras. A de motor boxer traz isto na ficha. */
-function montarMecanica(o: Bancada, v: Bancada, f: FormaMoto, noGarfo: (y: number, x?: number) => V3): void {
+function montarMecanica(o: Bancada, v: Bancada, f: FormaMoto, noGarfo: (y: number, x?: number) => V3, balanca: Segue): void {
   const { motor: m, guidao: g, pedaleira: [fx, fy, fz] } = f;
   const { tipo, y, z } = m;
   const meio = f.entreEixos / 2;
@@ -491,11 +548,11 @@ function montarMecanica(o: Bancada, v: Bancada, f: FormaMoto, noGarfo: (y: numbe
     const n = tipo === 'dois' ? 2 : tipo === 'tres' ? 3 : 4;
     for (let i = 0; i < n; i++) o.tubo('preto', [((i + 0.5) / n - 0.5) * m.larg * 0.8, alto - 0.03, frente - 0.08], [((i + 0.5) / n - 0.5) * m.larg * 0.7, alto + 0.01, frente - 0.19], 0.024, 0.03);
     // Mangueiras do radiador, filtro de óleo e bomba de água.
-    o.cano('preto', [[-meia * 0.8, y + 0.2, z + 0.3], [-meia * 1.02, y + 0.17, z + 0.23], [-meia * 0.98, y + 0.05, z + 0.13]], 0.015)
+    if (!m.ar) o.cano('preto', [[-meia * 0.8, y + 0.2, z + 0.3], [-meia * 1.02, y + 0.17, z + 0.23], [-meia * 0.98, y + 0.05, z + 0.13]], 0.015)
       .cano('preto', [[meia * 0.8, y + 0.02, z + 0.32], [meia * 1.02, y + 0.01, z + 0.24], [meia * 0.96, y + 0.03, z + 0.12]], 0.015)
       .disco('cinza', [meia * 0.94, y + 0.02, z + 0.12], 0.034, 0.03, 16);
     o.casco('preto', [[z + 0.22, y - 0.07, 0.036, 0.036], [z + 0.15, y - 0.07, 0.036, 0.036]], 2);
-    for (const s of [1, -1]) o.bloco('preto', [s * m.larg * 0.49, y + 0.12, z + 0.312], [0.02, 0.245, 0.045], -0.25);
+    if (!m.ar) for (const s of [1, -1]) o.bloco('preto', [s * m.larg * 0.49, y + 0.12, z + 0.312], [0.02, 0.245, 0.045], -0.25);
   }
 
   // Pedal do câmbio à esquerda e o do freio à direita, com a borracha na ponta.
@@ -510,21 +567,23 @@ function montarMecanica(o: Bancada, v: Bancada, f: FormaMoto, noGarfo: (y: numbe
     o.tubo('preto', [s * (fx - 0.03), fy + 0.003, fz], [s * (fx + 0.05), fy, fz], 0.017);
     // Eixo de trás: esticador da corrente e porca.
     const x = s * (larg / 2 + 0.03);
-    o.bloco('cinza', [x, rT, -meio + 0.01], [0.022, 0.05, 0.1]).disco('metal', [x + s * 0.014, rT, -meio], 0.016, 0.014, 6);
+    o.movel(balanca, () => o.bloco('cinza', [x, rT, -meio + 0.01], [0.022, 0.05, 0.1]).disco('metal', [x + s * 0.014, rT, -meio], 0.016, 0.014, 6));
     const lado = s * Math.max(f.tubo[1], f.pneus[0][0] / 2000 + 0.035);
-    v.disco('metal', [lado + s * f.tubo[0] * 1.3, rF, meio], 0.013, 0.014, 6);
+    v.movel(() => 1, () => v.disco('metal', [lado + s * f.tubo[0] * 1.3, rF, meio], 0.013, 0.014, 6));
   }
   // Protetor de cima da corrente, nas que têm a corrente à mostra.
   if (tipo !== 'deitado' && f.discos > 0) {
     const x = larg / 2 + 0.018 + 0.016;
-    o.placa('preto', [[-0.2, y + 0.075], [-meio + 0.1, rT + 0.105], [-meio - 0.02, rT + 0.1], [-meio - 0.02, rT + 0.085], [-0.2, y + 0.045]], x, 0.016, 0, 0, 0.008);
+    o.movel(balanca, () => o.placa('preto', [[-0.2, y + 0.075], [-meio + 0.1, rT + 0.105], [-meio - 0.02, rT + 0.1], [-meio - 0.02, rT + 0.085], [-0.2, y + 0.045]], x, 0.016, 0, 0, 0.008));
   }
   // Para-barro justo em cima da roda de trás, preso na balança.
-  o.arco('preto', [0, rT, -meio], rT + 0.02, larg + 0.02, -0.15, 1.1, 0.008);
-  for (const s of [1, -1]) {
-    o.arco('preto', [s * (larg / 2 + 0.008), rT, -meio], rT - 0.025, 0.006, -0.1, 1.08, 0.05)
-      .tubo('preto', [s * (larg / 2 + 0.014), rT * 1.72, -meio + rT * 0.72], [s * (larg / 2 + 0.02), rT + 0.06, -meio + rT * 0.72], 0.008);
-  }
+  o.movel(balanca, () => {
+    o.arco('preto', [0, rT, -meio], rT + 0.02, larg + 0.02, -0.15, 1.1, 0.008);
+    for (const s of [1, -1]) {
+      o.arco('preto', [s * (larg / 2 + 0.008), rT, -meio], rT - 0.025, 0.006, -0.1, 1.08, 0.05)
+        .tubo('preto', [s * (larg / 2 + 0.014), rT * 1.72, -meio + rT * 0.72], [s * (larg / 2 + 0.02), rT + 0.06, -meio + rT * 0.72], 0.008);
+    }
+  });
   // Suporte da placa: uma chapa que desce da rabeta.
   const [ty, tz] = f.lanterna;
   const [ly, lz] = f.placa;
@@ -544,7 +603,7 @@ function montarMecanica(o: Bancada, v: Bancada, f: FormaMoto, noGarfo: (y: numbe
 }
 
 /** Cub: o motor fica pendurado, sem chapas dos lados. */
-const baixa = (f: FormaMoto): boolean => f.quadro === 'baixo';
+const baixa = (f: FormaMoto): boolean => f.quadro === 'baixo' || f.quadro === 'custom';
 
 /** Amortecedor: haste por dentro e mola em volta. */
 function mola(o: Bancada, a: V3, b: V3, raio: number): void {
@@ -564,23 +623,38 @@ function montarGarfo(v: Bancada, f: FormaMoto, s: number, em: (y: number, x?: nu
   const embaixo = em(rF, x);
   const cima = em(mesa, x);
   const corte = em(rF + (mesa - rF) * 0.45, x);
+  /** Preso à roda. */
+  const pe = (montar: () => void): Bancada => v.movel(() => 1, montar);
+  /** Embaixo na roda e em cima no corpo: entra um no outro. */
+  const estica = (de: number, ate: number, montar: () => void): Bancada => v.movel((_x, y) => limitar((ate - y) / (ate - de), 0, 1), montar);
   if (f.garfo === 'invertido') {
     // Tubo grosso em cima e haste fina embaixo.
-    v.tubo('metal', embaixo, corte, r * 0.8).tubo(f.corGarfo ?? 'motor', em(rF + 0.2, x), cima, r * 1.2).tubo(f.corGarfo ? 'cinza' : 'preto', em(rF - 0.02, x), em(rF + 0.09, x), r * 1.15);
+    estica(rF, corte[1], () => v.tubo('metal', embaixo, corte, r * 0.8));
+    v.tubo(f.corGarfo ?? 'motor', em(rF + 0.2, x), cima, r * 1.2);
+    pe(() => v.tubo(f.corGarfo ? 'cinza' : 'preto', em(rF - 0.02, x), em(rF + 0.09, x), r * 1.15));
   } else if (f.garfo === 'coberto') {
-    v.tubo('preto', embaixo, corte, r).tubo('tinta', em(rF + 0.13, x), em(mesa - 0.06, x * 0.9), r * 1.45, r * 1.7);
+    estica(rF, corte[1], () => v.tubo('preto', embaixo, corte, r));
+    v.tubo('tinta', em(rF + 0.13, x), em(mesa - 0.06, x * 0.9), r * 1.45, r * 1.7);
+  } else if (f.garfo === 'custom') {
+    // Canos grossos cromados, com a capa larga em cima.
+    estica(rF, mesa, () => v.tubo('metal', embaixo, cima, r * 1.1, undefined, 16));
+    pe(() => v.tubo('cinza', em(rF - 0.03, x), em(rF + 0.3, x), r * 1.35, undefined, 16));
+    v.tubo('metal', em(rF + 0.34, x), em(mesa - 0.02, x), r * 1.45, undefined, 16);
   } else {
-    v.tubo('metal', embaixo, cima, r).tubo('preto', em(rF - 0.02, x), corte, r * 1.32);
+    estica(rF, mesa, () => v.tubo('metal', embaixo, cima, r));
+    pe(() => v.tubo('preto', em(rF - 0.02, x), corte, r * 1.32));
     if (f.garfo === 'sanfona') {
       if (v.leve) v.tubo('preto', corte, em(mesa - 0.19, x), r * 1.5);
-      else for (let i = 0; i < 9; i++) v.tubo('preto', em(corte[1] + i * ((mesa - 0.19 - corte[1]) / 9), x), em(corte[1] + (i + 0.8) * ((mesa - 0.19 - corte[1]) / 9), x), r * 1.6, r * 1.3);
+      else estica(corte[1], mesa - 0.19, () => {
+        for (let i = 0; i < 9; i++) v.tubo('preto', em(corte[1] + i * ((mesa - 0.19 - corte[1]) / 9), x), em(corte[1] + (i + 0.8) * ((mesa - 0.19 - corte[1]) / 9), x), r * 1.6, r * 1.3);
+      });
     }
   }
   if (s < 0) {
-    if (f.discos === 2) v.bloco(f.corPinca ?? 'metal', [x * 0.8, rF + 0.09, embaixo[2] - 0.12], [0.04, 0.1, 0.055], -0.5);
+    if (f.discos === 2) pe(() => v.bloco(f.corPinca ?? 'metal', [x * 0.8, rF + 0.09, embaixo[2] - 0.12], [0.04, 0.1, 0.055], -0.5));
     return;
   }
-  if (f.discos) v.bloco(f.corPinca ?? 'metal', [x * 0.8, rF + 0.09, embaixo[2] - 0.11], [0.04, 0.09, 0.05], -0.5);
+  if (f.discos) pe(() => v.bloco(f.corPinca ?? 'metal', [x * 0.8, rF + 0.09, embaixo[2] - 0.11], [0.04, 0.09, 0.05], -0.5));
   // Mesas que prendem os dois tubos e o para-lama, uma vez só.
   for (const y of [mesa, mesa - 0.17]) {
     const [, my, mz] = em(y);
@@ -591,20 +665,21 @@ function montarGarfo(v: Bancada, f: FormaMoto, s: number, em: (y: number, x?: nu
   if (f.paralama === 'alto') {
     const topo = rF * 2;
     v.soltavel('paralama', () => v.casco('tinta', [
-      [meio - 0.3, topo + 0.06, larg * 0.5, 0.016], [meio - 0.06, topo + 0.075, larg * 0.75, 0.022], [meio + 0.2, topo + 0.05, larg * 0.7, 0.018],
-      [meio + 0.36, topo - 0.005, larg * 0.4, 0.01],
+      // Longe do pneu, para a roda ter onde subir.
+      [meio - 0.3, topo + 0.1, larg * 0.5, 0.016], [meio - 0.06, topo + 0.115, larg * 0.75, 0.022], [meio + 0.2, topo + 0.09, larg * 0.7, 0.018],
+      [meio + 0.36, topo + 0.035, larg * 0.4, 0.01],
     ], 3));
   } else if (f.paralama !== 'nenhum') {
     const cobre = f.paralama === 'cobre';
     const cor = f.corParalama ?? 'tinta';
-    v.soltavel('paralama', () => {
+    pe(() => v.soltavel('paralama', () => {
       v.arco(cor, [0, rF, meio], rF + 0.016, larg + (cobre ? 0.05 : 0.025), cobre ? -1.5 : -1.15, cobre ? 0.7 : 0.4);
       for (const lado of [-1, 1]) {
         // Abas dos lados, que descem abraçando o pneu.
         v.arco(cor, [lado * (larg / 2 + (cobre ? 0.022 : 0.01)), rF, meio], rF - (cobre ? 0.05 : 0.03), 0.008, cobre ? -1.45 : -1.1, cobre ? 0.62 : 0.3, cobre ? 0.076 : 0.056);
         v.tubo(cor, [lado * (larg / 2 + 0.012), rF + rF * 0.98, meio - 0.06], [lado * Math.abs(x) * 0.95, rF + 0.2, em(rF + 0.2)[2]], 0.012, undefined, 6);
       }
-    });
+    }));
   }
 }
 
@@ -616,8 +691,8 @@ function montarQuadro(o: Bancada, f: FormaMoto, cabeca: V3, giro: readonly [numb
   const alto = banco.alto - 0.11;
   o.tubo('preto', [0, cy - 0.06, cz + 0.02], [0, cy + 0.1, cz - 0.05], 0.034);
   for (const s of [1, -1]) {
-    // Parte de trás, que segura o banco, e as escoras dela.
-    o.tubo('preto', [s * 0.07, alto, -0.1], [s * 0.07, fim[0], fim[1]], 0.014).tubo('preto', [s * 0.08, ...giro], [s * 0.07, (alto + fim[0]) / 2, (fim[1] - 0.1) / 2], 0.013);
+    // Parte de trás, que segura o banco, e as escoras dela. Na custom, o para-lama faz este serviço.
+    if (f.quadro !== 'custom') o.tubo('preto', [s * 0.07, alto, -0.1], [s * 0.07, fim[0], fim[1]], 0.014).tubo('preto', [s * 0.08, ...giro], [s * 0.07, (alto + fim[0]) / 2, (fim[1] - 0.1) / 2], 0.013);
     if (f.quadro === 'perfil') {
       // Duas vigas largas de alumínio abraçando o motor.
       o.casco('motor', [[cz - 0.01, cy, 0.025, 0.05, 0.05], [cz - 0.14, cy - 0.06, 0.018, 0.06, largo - 0.04], [-0.05, alto - 0.06, 0.018, 0.065, largo - 0.05], [-0.2, giro[0] + 0.04, 0.022, 0.1, 0.1]], 4, s);
@@ -647,6 +722,16 @@ function montarMotor(o: Bancada, f: FormaMoto): void {
   const { tipo, larg, y, z } = f.motor;
   const meia = larg / 2;
   const { leve } = o;
+  if (tipo === 'balanca') {
+    // Motor e câmbio em uma peça só, que balança junto com a roda de trás.
+    const [meio, rT] = [f.entreEixos / 2, raioPneu(f.pneus[1])];
+    const fora = f.pneus[1][0] / 2000 + 0.055;
+    o.casco('motor', [[z + 0.24, y + 0.03, 0.06, 0.05], [z + 0.16, y + 0.01, 0.1, 0.085], [z + 0.04, y + 0.02, 0.1, 0.09], [z - 0.02, y + 0.04, 0.07, 0.05]], 4)
+      .casco('motor', [[z + 0.2, y + 0.03, 0.02, 0.05, fora], [z + 0.1, y + 0.02, 0.038, 0.08, fora], [-meio + 0.06, rT + 0.005, 0.038, 0.08, fora], [-meio - 0.07, rT, 0.02, 0.045, fora]], 3.4)
+      .casco('preto', [[z + 0.16, y + 0.03, 0.01, 0.03, fora + 0.034], [z + 0.06, y + 0.02, 0.012, 0.055, fora + 0.036], [-meio + 0.07, rT + 0.01, 0.012, 0.05, fora + 0.036], [-meio, rT, 0.008, 0.025, fora + 0.034]], 3.4)
+      .tubo('motor', [-0.07, y + 0.02, z + 0.1], [-fora, rT, -meio], 0.022);
+    return;
+  }
   // Cárter e tampas redondas dos lados.
   o.casco('motor', [[z - 0.2, y + 0.02, meia * 0.6, 0.07], [z - 0.12, y, meia * 0.8, 0.105], [z + 0.06, y - 0.01, meia * 0.85, 0.11], [z + 0.15, y - 0.01, meia * 0.6, 0.075]], 4);
   for (const s of [1, -1]) o.disco(s > 0 ? 'metal' : 'motor', [s * meia * 0.82, y, z + (s > 0 ? 0.05 : -0.03)], s > 0 ? 0.082 : 0.095, meia * 0.36);
@@ -686,6 +771,17 @@ function montarMotor(o: Bancada, f: FormaMoto): void {
     }
     return;
   }
+  if (tipo === 'v2') {
+    // Dois cilindros em V, um de cada lado do carburador, com as varetas cromadas.
+    for (const k of [1, -1]) {
+      const [de, ate]: [V3, V3] = [[0, y + 0.08, z + k * 0.05], [0, y + 0.33, z + k * 0.165]];
+      cilindro(de, ate, larg * 0.62, 0.15, 11);
+      o.casco('metal', [[ate[2] + 0.075, ate[1] + 0.02, larg * 0.22, 0.025], [ate[2], ate[1] + 0.035, larg * 0.32, 0.045], [ate[2] - 0.075, ate[1] + 0.02, larg * 0.22, 0.025]], 3.2);
+      if (!leve) for (const dz of [-0.02, 0.02]) o.tubo('metal', [-larg * 0.34, de[1] - 0.02, de[2] + dz], [-larg * 0.34, ate[1], ate[2] + dz], 0.009);
+    }
+    o.casco('motor', [[z + 0.05, y + 0.24, 0.05, 0.05], [z - 0.05, y + 0.24, 0.05, 0.05]], 3);
+    return;
+  }
   if (tipo === 'um') {
     cilindro([0, y + 0.08, z + 0.05], [0, y + 0.31, z + 0.13], larg * 0.8, 0.16, 9);
     o.tubo('preto', [0, y + 0.24, z + 0.02], [0, y + 0.26, z - 0.16], 0.03, 0.05);
@@ -693,10 +789,10 @@ function montarMotor(o: Bancada, f: FormaMoto): void {
   }
   // Dois, três ou quatro cilindros em linha, com radiador na frente.
   cilindro([0, y + 0.08, z + 0.07], [0, y + 0.28, z + 0.16], larg * 0.94, 0.18, 5);
-  o.bloco('preto', [0, y + 0.12, z + 0.31], [larg * 0.95, 0.24, 0.035], -0.25);
-  if (!leve) for (let i = 0; i < 7; i++) o.bloco('motor', [0, y + 0.03 + i * 0.03, z + 0.333 - i * 0.0077], [larg * 0.88, 0.006, 0.04], -0.25);
+  if (!f.motor.ar) o.bloco('preto', [0, y + 0.12, z + 0.31], [larg * 0.95, 0.24, 0.035], -0.25);
+  if (!leve && !f.motor.ar) for (let i = 0; i < 7; i++) o.bloco('motor', [0, y + 0.03 + i * 0.03, z + 0.333 - i * 0.0077], [larg * 0.88, 0.006, 0.04], -0.25);
   const n = tipo === 'dois' ? 2 : tipo === 'tres' ? 3 : 4;
-  if (tipo !== 'quatro' && !leve) {
+  if (tipo !== 'quatro' && !leve && !f.motor.ar) {
     for (let i = 0; i < n; i++) {
       const x = ((i + 0.5) / n - 0.5) * larg * 0.75;
       o.cano('metal', [[x, y + 0.2, z + 0.2], [x, y + 0.04, z + 0.27], [x * 0.5 - 0.03, y - 0.13, z + 0.14]], 0.018);
@@ -705,12 +801,13 @@ function montarMotor(o: Bancada, f: FormaMoto): void {
 }
 
 function montarEscape(o: Bancada, f: FormaMoto, escape: string): void {
-  const { cano, ponteira: [a, b], raio: [r0, r1], esquerda, ponta } = f.escape;
+  const { cano, ponteira: [a, b], raio: [r0, r1], esquerda, ponta, par } = f.escape;
   const direita = esquerda ? 1 : -1;
   // Na rabeta, dois lados cairiam no mesmo lugar: a ponteira dupla abre um pouco.
   const meio = b[0] < 0.05 ? 0.075 : 0;
-  for (const s of escape === 'duplo' ? [direita, -direita] : [direita]) {
-    const e = ([x, y, z]: V3): V3 => [s * (escape === 'duplo' ? Math.max(x, meio) : x), y, z];
+  const dois = escape === 'duplo' || par === true;
+  for (const s of dois ? [direita, -direita] : [direita]) {
+    const e = ([x, y, z]: V3): V3 => [s * (dois ? Math.max(x, meio) : x), y, z];
     const fino = Math.max(0.017, Math.min(0.024, r0 * 0.45));
     o.cano('metal', [...cano.map(e), e(a)], fino);
     o.soltavel(s === direita ? 'ponteira' : undefined, () => {
@@ -725,6 +822,30 @@ function montarEscape(o: Bancada, f: FormaMoto, escape: string): void {
       const d = new Vector3(...b).sub(new Vector3(...a)).normalize();
       const em = (t: number): V3 => e([a[0] + d.x * t, a[1] + d.y * t, a[2] + d.z * t]);
       const total = new Vector3(...a).distanceTo(new Vector3(...b));
+      if (escape === 'esportivo') {
+        // Corpo sextavado de carbono, com a boca inclinada de metal e o anel queimado.
+        const fim = Math.min(total, 0.46);
+        o.tubo('metal', em(0), em(0.07), fino, r0 * 0.95, 6).tubo('preto', em(0.07), em(fim - 0.07), r0 * 1.02, r1 * 1.05, 6)
+          .tubo('queimado', em(fim - 0.08), em(fim - 0.055), r1 * 1.08, undefined, 6).tubo('metal', em(fim - 0.06), em(fim), r1 * 1.02, r1 * 0.7, 6).tubo('preto', em(fim - 0.01), em(fim + 0.003), r1 * 0.5, undefined, 12);
+        return;
+      }
+      if (escape === 'megafone') {
+        // Cone que abre até a boca.
+        const fim = Math.min(total, 0.5);
+        o.tubo('metal', em(0), em(fim), fino * 1.05, r1 * 1.3, 20).tubo('cinza', em(fim - 0.012), em(fim + 0.004), r1 * 1.36, undefined, 20).tubo('preto', em(fim), em(fim + 0.006), r1 * 1.15, undefined, 20);
+        return;
+      }
+      if (escape === 'gp') {
+        // De corrida: curtinho, com a tela na boca.
+        o.tubo('cinza', em(0), em(0.05), fino, r1 * 0.8, 18).tubo('motor', em(0.05), em(0.2), r1 * 0.86, r1, 18).tubo('ouro', em(0.2), em(0.222), r1 * 1.05, undefined, 18).tubo('preto', em(0.221), em(0.226), r1 * 0.85, undefined, 18);
+        return;
+      }
+      if (escape === 'reto') {
+        // Só o cano, cortado e queimado na ponta.
+        const fim = Math.min(total, 0.3);
+        o.tubo('metal', em(0), em(fim), fino, undefined, 12).tubo('queimado', em(fim - 0.07), em(fim + 0.002), fino * 1.12, undefined, 12).tubo('preto', em(fim), em(fim + 0.004), fino * 0.9, undefined, 12);
+        return;
+      }
       o.tubo('motor', em(0), em(0.06), fino, r0, 16).tubo('metal', em(0.06), em(total), r0, r1, 18);
       if (ponta) o.tubo(ponta, em(total * 0.78), em(total + 0.002), (r0 + (r1 - r0) * 0.78) * 1.03, r1 * 1.03, 18);
       o.tubo('preto', em(total), em(total + 0.012), r1 * 1.04, r1 * 0.95, 16);

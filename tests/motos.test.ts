@@ -1,5 +1,6 @@
 import { Box3, Vector3, type SkinnedMesh } from 'three';
 import { describe, expect, it } from 'vitest';
+import { MOTOS_DO_BONDE } from '../src/config/morro';
 import { MOTOS, PINTURAS } from '../src/config/economia';
 import { FORMAS, FORMAS_DA_RUA, formaDaRua, medidasDa, raioPneu } from '../src/config/motos';
 import { interpretar, motoDeFabrica, progressoInicial } from '../src/core/save';
@@ -40,7 +41,7 @@ describe('forma das motos', () => {
 
   it('as rodas tocam o chão, e nada passa para baixo dele', () => {
     for (const { estilo } of MOTOS) {
-      for (const escape of ['original', 'curto', 'duplo']) {
+      for (const escape of ['original', 'curto', 'duplo', 'esportivo', 'megafone', 'gp', 'reto']) {
         const y = new Box3().setFromObject(montar(estilo, escape).raiz, true).min.y;
         expect(Math.abs(y), `${estilo} ${escape}`).toBeLessThan(0.01);
       }
@@ -57,7 +58,7 @@ describe('forma das motos', () => {
   });
 
   it('a cor da moto do trânsito decide o modelo, e todos os modelos aparecem', () => {
-    const cores = ['#1769d2', '#24282c', '#e5322d', '#f4f4f0', '#1f8a4c', '#7a2bbf', '#e07b1a'];
+    const cores = ['#1769d2', '#24282c', '#e5322d', '#f4f4f0', '#1f8a4c', '#7a2bbf', '#e07b1a', ...MOTOS_DO_BONDE];
     expect(new Set(cores.map(formaDaRua))).toEqual(new Set(FORMAS_DA_RUA));
     expect(medidasDa(FORMAS.pops).eixo).toBeLessThan(medidasDa(FORMAS.ges).eixo);
   });

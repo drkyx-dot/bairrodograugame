@@ -2,6 +2,9 @@ import {
   DESAFIOS, ESCAPES, MELHORIAS, MOTOS, NIVEL_MAXIMO, PINTURAS, RODAS, type Estatistica, type Melhoria,
 } from '../config/economia';
 import { ITENS, type ItemIlegal } from '../config/blitz';
+import { deFabrica as equipamentosDeFabrica, cabeNaMoto, ENCAIXES, EQUIPAMENTOS, type Equipamentos } from '../config/equipamentos';
+import { MORADIAS, type IdMoradia } from '../config/moradias';
+import { FORMAS } from '../config/motos';
 import { RELOGIO } from '../config/clima';
 import { PECAS_MOTO } from '../config/dano';
 import { MISSOES } from '../config/missoes';
@@ -18,6 +21,8 @@ export interface MotoGuardada {
   roda: string;
   escape: string;
   melhorias: Record<Melhoria, number>;
+  /** Retrovisor, baú, proteção... Save antigo começa com tudo de fábrica. */
+  equipamentos: Equipamentos;
   /** Amassados e peças perdidas. Save antigo começa com a moto inteira. */
   dano: Dano;
 }
@@ -28,6 +33,14 @@ export interface Progresso {
   /** Moto em uso; sempre uma das que estão na garagem. */
   moto: string;
   garagem: Record<string, MotoGuardada>;
+  /** Onde ele mora: é a garagem desta casa que guarda as motos. Save antigo começa na casa da vó. */
+  casa: IdMoradia;
+  /** As casas que ele comprou, na ordem da lista. */
+  casas: IdMoradia[];
+  /** Amizade com o pessoal do morro, de 0 a 100. Save antigo começa em 0. */
+  amizadeMorro: number;
+  /** Já ganhou a bag das entregas. */
+  bag: boolean;
   desafios: string[];
   /** Missões já cumpridas, na ordem. */
   missoes: string[];
@@ -50,7 +63,7 @@ type Armario = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 type Bruto = Record<string, unknown>;
 
 export const motoNova = (pintura: string = PINTURAS[0].id): MotoGuardada => ({
-  pintura, roda: RODAS[0].id, escape: ESCAPES[0].id, melhorias: { motor: 0, freio: 0, equilibrio: 0 }, dano: semDano(),
+  pintura, roda: RODAS[0].id, escape: ESCAPES[0].id, melhorias: { motor: 0, freio: 0, equilibrio: 0 }, equipamentos: equipamentosDeFabrica(), dano: semDano(),
 });
 
 /** Uma moto igual à da vitrine, com as cores de fábrica do modelo. */
@@ -64,6 +77,10 @@ export const progressoInicial = (): Progresso => ({
   dinheiro: 0,
   moto: MOTOS[0].id,
   garagem: { [MOTOS[0].id]: motoNova() },
+  casa: MORADIAS[0].id,
+  casas: [MORADIAS[0].id],
+  amizadeMorro: 0,
+  bag: false,
   desafios: [],
   missoes: [],
   cnh: false,
@@ -132,7 +149,7 @@ export function interpretar(texto: string, conversoes = CONVERSOES, versaoAtual 
   if (typeof bruto['acordou'] === 'number') p.acordou = numero(bruto['acordou'], 23.99);
   p.dinheiro = Math.floor(numero(bruto['dinheiro']));
   const garagem = objeto(bruto['garagem']);
-  for (const { id } of MOTOS) {
+  for (const { id, estilo } of MOTOS) {
     if (!(id in garagem)) continue;
     const g = objeto(garagem[id]);
     const melhorias = objeto(g['melhorias']);
@@ -140,10 +157,20 @@ export function interpretar(texto: string, conversoes = CONVERSOES, versaoAtual 
     nova.roda = umDe(RODAS, g['roda']);
     nova.escape = umDe(ESCAPES, g['escape']);
     for (const m of Object.keys(MELHORIAS) as Melhoria[]) nova.melhorias[m] = Math.floor(numero(melhorias[m], NIVEL_MAXIMO));
+    const equipamentos = objeto(g['equipamentos']);
+    for (const e of ENCAIXES) {
+      const item = umDe(EQUIPAMENTOS[e].itens, equipamentos[e]);
+      if (cabeNaMoto(FORMAS[estilo], e, item)) nova.equipamentos[e] = item;
+    }
     nova.dano = lerDano(g['dano'], PECAS_MOTO);
     p.garagem[id] = nova;
   }
   if (typeof bruto['moto'] === 'string' && Object.hasOwn(p.garagem, bruto['moto'])) p.moto = bruto['moto'];
+  const casas: readonly unknown[] = Array.isArray(bruto['casas']) ? bruto['casas'] : [];
+  p.casas = MORADIAS.filter((m, i) => i === 0 || casas.includes(m.id)).map((m) => m.id);
+  p.casa = p.casas.find((id) => id === bruto['casa']) ?? p.casas[0]!;
+  p.amizadeMorro = numero(bruto['amizadeMorro'], 100);
+  p.bag = bruto['bag'] === true;
   const feitos = Array.isArray(bruto['desafios']) ? bruto['desafios'] : [];
   p.desafios = DESAFIOS.map((d) => d.id).filter((id) => feitos.includes(id));
   const missoes = Array.isArray(bruto['missoes']) ? bruto['missoes'] : [];

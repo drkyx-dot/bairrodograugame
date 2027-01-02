@@ -41,11 +41,26 @@ export const BAILE = {
   /** Abrem espaço: distância de quem anda a pé, meia largura de quem vem de moto, quanto antes percebem (s) e velocidade. */
   espaco: { pe: 0.75, veiculo: 1.5, antes: 1.1, velocidade: 6.5 },
   luzes: { cores: ['#ff2f8e', '#22d3ff', '#ffd23a', '#57ff6a'], altura: 3.55, raio: 2.1, facho: 0.34, chao: 0.5, clarao: 0.1 },
+  /**
+   * O fim: aplaudem, cada um vai embora a seu tempo, o som é guardado no carro, e ele sai por último. Tempos em segundos,
+   * velocidades em m/s.
+   */
+  saida: {
+    aplauso: 2.6, espera: 9, andar: [1.3, 1.9], correndo: 3.4,
+    /** Até onde vão pela calçada, a partir do meio do campo, e a que distância somem quando ninguém está olhando. */
+    ate: 92, some: 24,
+    /** Começa a guardar o som, intervalo entre as peças e quanto cada uma leva. */
+    guarda: 4, entrePecas: 1.3, peca: 1.7,
+    /** O carro espera a pista esvaziar, mas não mais do que isto. */
+    carroEspera: 26,
+    /** Ré até este X, velocidades e menor raio de curva do carro. */
+    ateX: -4, re: 1.8, noCampo: 3, naRua: 8, raio: 5,
+  },
   /** Quanto as luzes clareiam as pessoas (0 a 1). */
   clareia: 0.55,
 } as const;
 
-export const PASSOS: readonly PassoDeDanca[] = ['passinho', 'gingado', 'pulo', 'maos-pro-alto', 'gingado', 'passinho'];
+export const PASSOS: readonly PassoDeDanca[] = ['passinho', 'gingado', 'pulo', 'maos-pro-alto', 'treme', 'gingado', 'robo', 'passinho'];
 
 /** Quem vai ao baile, além dos moradores de sempre. */
 export const GENTE_DO_BAILE: readonly Aparencia[] = [

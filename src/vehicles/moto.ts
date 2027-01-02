@@ -7,6 +7,8 @@ import { EFEITO } from '../config/dano';
 import { SEM_DESGASTE, type Batida, type Desgaste } from '../gameplay/dano';
 import { frenteNoAr, grauInicial, moverGrau, type EstadoGrau, type EventoGrau } from '../gameplay/grau';
 import type { Ponto, Pose } from '../player/personagem';
+import { SUSPENSAO } from '../config/suspensao';
+import { Suspensao } from './suspensao';
 import { pilotar, SEM_COMANDO, type ComandoMoto, type EstadoPilotagem } from './pilotar';
 
 export interface PoseMoto extends Pose {
@@ -21,6 +23,9 @@ export interface PoseMoto extends Pose {
   guidao: number;
   /** Quanto o guidão e a roda da frente estão virados (rad, positivo para a direita). */
   esterco: number;
+  /** Quanto a roda da frente e a de trás entraram na suspensão (m); negativo, esticaram. */
+  garfo?: number;
+  balanca?: number;
   /** Moto caída: posição e giro livres no espaço, em vez dos ângulos acima. */
   solta?: { pos: Vector3; rot: Quaternion };
 }
@@ -68,6 +73,9 @@ export class Moto {
   golpe: GolpeNaMoto | null = null;
   /** Para que lado ela tombou: 1 esquerda (+X), -1 direita. */
   tombou = 1;
+  /** Quem está em cima: 0 ninguém, 1 o piloto. Só muda a altura das molas. */
+  peso = 1;
+  private readonly suspensao = new Suspensao();
   /** Ficha e comando já com o desgaste, refeitos só quando algo muda. */
   private gasta: { de: FichaMoto; desgaste: Desgaste; ficha: FichaMoto } | null = null;
   private readonly puxado: { -readonly [K in keyof ComandoMoto]: ComandoMoto[K] } = { ...SEM_COMANDO };
@@ -203,6 +211,7 @@ export class Moto {
     this.grau = grauInicial();
     this.direcao = { angulo: pose.angulo, velocidade: 0, guidao: 0, esterco: 0, inclinacao: 0 };
     this.velVertical = this.subida = 0;
+    this.suspensao.reiniciar();
     this.atual = this.poseParada(pose);
     this.anterior = this.atual;
     const centro = { x: pose.x, y: pose.y + CENTRO, z: pose.z };
@@ -223,10 +232,11 @@ export class Moto {
 
   interpolar(alfa: number): PoseMoto {
     const { anterior: a, atual: b } = this;
-    const m = (k: Exclude<keyof PoseMoto, 'solta'>): number => misturar(a[k], b[k], alfa);
+    const m = (k: Exclude<keyof PoseMoto, 'solta'>): number => misturar(a[k] ?? 0, b[k] ?? 0, alfa);
     return {
       x: m('x'), y: m('y'), z: m('z'), angulo: misturarAngulo(a.angulo, b.angulo, alfa),
       th: m('th'), rolagem: m('rolagem'), ladeira: m('ladeira'), rodas: m('rodas'), guidao: m('guidao'), esterco: m('esterco'),
+      garfo: m('garfo'), balanca: m('balanca'),
       ...(b.solta && {
         solta: {
           pos: (a.solta ?? b.solta).pos.clone().lerp(b.solta.pos, alfa),
@@ -244,7 +254,7 @@ export class Moto {
   }
 
   /** Entre-eixos e roda desta moto. */
-  private get medidas(): { eixo: number; raio: number } {
+  private get medidas(): NonNullable<FichaMoto['medidas']> {
     return this.ficha.medidas ?? { eixo: M.eixo, raio: M.raioRoda };
   }
 
@@ -319,6 +329,9 @@ export class Moto {
         x: meio.x, y: chao ? meio.y - chao.timeOfImpact : meio.y - 0.6, z: meio.z, angulo: Math.atan2(frente.x, frente.z),
       }),
       rodas: this.atual.rodas,
+      // Sem peso em cima, as molas voltam devagar ao normal.
+      garfo: (this.atual.garfo ?? 0) * 0.9,
+      balanca: (this.atual.balanca ?? 0) * 0.9,
       esterco,
       solta: { pos, rot },
     };
@@ -394,18 +407,33 @@ export class Moto {
     }
 
     const nova = { x: x + feito.x, y: y + feito.y, z: z + feito.z };
+    const ladeira = this.medirLadeira(nova, frente, dt);
+    this.passoMolas(nova.y, ladeira, d.angulo - this.atual.angulo, dt);
     this.atual = {
       ...nova,
       angulo: d.angulo,
       th: this.grau.th,
       rolagem: d.inclinacao,
-      ladeira: this.medirLadeira(nova, frente, dt),
+      ladeira,
       rodas: this.atual.rodas + (d.velocidade / this.medidas.raio) * dt,
       guidao: d.guidao,
       esterco: d.esterco,
+      garfo: this.suspensao.frente,
+      balanca: this.suspensao.tras,
     };
     this.corpo.setNextKinematicTranslation({ x: nova.x, y: nova.y + CENTRO, z: nova.z });
     return impacto;
+  }
+
+  /** As molas leem o chão como a moto é desenhada nele; nada do que fazem volta para a física. */
+  private passoMolas(y: number, ladeira: number, virou: number, dt: number): void {
+    const { eixo, curso = SUSPENSAO.curso.rua } = this.medidas;
+    const v = this.direcao.velocidade;
+    const sobe = Math.sin(ladeira) * eixo;
+    this.suspensao.passo(dt, {
+      frente: y + sobe, tras: y - sobe, velocidade: v, curva: (Math.atan2(Math.sin(virou), Math.cos(virou)) / dt) * v,
+      th: this.grau.th, noChao: this.noChao, peso: this.peso, entreEixos: eixo * 2,
+    }, curso);
   }
 
   /** Um meio-fio baixo tem lateral vertical, mas a moto sobe nele: só conta o que é alto. */

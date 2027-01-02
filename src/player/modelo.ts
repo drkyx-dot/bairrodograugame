@@ -1,4 +1,5 @@
 import {
+  Euler,
   Bone, BoxGeometry, CapsuleGeometry, Color, CylinderGeometry, Group, Matrix4, Mesh, Object3D, Quaternion, Skeleton, SkinnedMesh, Sphere, SphereGeometry, TorusGeometry,
   Vector3, type BufferGeometry,
 } from 'three';
@@ -8,6 +9,9 @@ import { ROSTO } from '../config/rosto';
 import type { NivelQualidade } from '../config/qualidade';
 import { limitar, misturar, suavizar } from '../core/matematica';
 import { descartar } from '../world/nivel';
+import { MATERIAL_CORES } from '../world/natureza';
+import { geometriaDaArma, geometriaDoCopo } from './adereco';
+import { geometriaDaBag } from './bag';
 import { juntarComTinta, MaterialPaleta, type Tinta } from '../world/paleta';
 import { cabeloRente, cachos, mecha, montarCorpo, topoCrespo } from './corpo';
 import { ESTAMPAS, MaterialPessoa, type Estampa, type Feitio } from './material-pessoa';
@@ -58,7 +62,12 @@ export interface Aparencia {
 export type GestoLigacao = 'espera' | 'ouve' | 'fala' | 'comemora' | 'apavora';
 
 /** Como cada um dança no baile. */
-export type PassoDeDanca = 'passinho' | 'gingado' | 'pulo' | 'maos-pro-alto';
+export type PassoDeDanca = 'passinho' | 'gingado' | 'pulo' | 'maos-pro-alto' | 'robo' | 'moonwalk' | 'samba' | 'frevo' | 'ginga' | 'treme';
+
+/** Braços do robô: a cada batida ele trava em uma destas poses. Mãos: [direita (-X), esquerda (+X)]. */
+const ROBO: readonly (readonly [readonly [number, number, number], readonly [number, number, number]])[] = [
+  [[-0.26, 1.12, 0.3], [0.3, 0.92, 0.1]], [[-0.3, 1.62, 0.2], [0.3, 1.12, 0.3]], [[-0.26, 1.12, 0.3], [0.3, 1.62, 0.2]], [[-0.52, 1.36, 0.12], [0.52, 1.36, 0.12]],
+];
 
 /** Uma parte do corpo que o ragdoll transforma em corpo físico. */
 export interface Parte {
@@ -407,6 +416,11 @@ const RAIO_CORPO = 1.5;
  * O esqueleto é uma árvore de ossos (ombro > cotovelo > mão, quadril > joelho > pé) e o corpo é uma malha só,
  * que acompanha os ossos: a pele e o pano dobram nas juntas.
  */
+const ARMA_NO_PEITO = new Quaternion().setFromEuler(new Euler(0.55, 1.15, 0));
+const ARMA_MIRANDO = new Quaternion();
+/** Onde cada mão pega a arma, no espaço dela: direita no punho, esquerda na frente. */
+const PUNHOS_DA_ARMA: readonly [P3, P3] = [[0, -0.07, -0.07], [0.01, -0.03, 0.24]];
+
 export class ModeloPersonagem {
   readonly raiz = new Group();
   readonly partes: Parte[] = [];
@@ -429,6 +443,14 @@ export class ModeloPersonagem {
   private proximaPiscada: number = ROSTO.pisca.cada;
   /** Celular na mão, criado na primeira ligação. */
   private aparelho: Mesh | null = null;
+  /** Mochila das entregas, criada na primeira vez. */
+  private bag: Mesh | null = null;
+  /** Arma de quem vigia o morro e copo de quem está no bar. */
+  private arma: Mesh | null = null;
+  private copo: Mesh | null = null;
+  /** Agachado: o que foi pedido e quanto já desceu (0 a 1). */
+  private querBaixo = false;
+  private baixo = 0;
   private readonly maosAgora = [new Vector3(), new Vector3()] as const;
   /** Como o corpo estava quando começou a levantar. */
   private caido: { roteiro: readonly Quadro[]; partes: { pos: Vector3; rot: Quaternion }[] } | null = null;
@@ -564,6 +586,7 @@ export class ModeloPersonagem {
 
   /** Desfaz pilotagem e ragdoll, devolvendo cada parte ao lugar. */
   reiniciarPose(): void {
+    this.baixo = 0;
     this.partes.forEach((p, i) => {
       p.grupo.position.copy(this.repouso[i] ?? p.grupo.position);
       p.grupo.rotation.set(0, 0, 0);
@@ -756,6 +779,76 @@ export class ModeloPersonagem {
     this.raiz.position.y += pulo;
   }
 
+  /** Veste ou tira a mochila das entregas. */
+  usarBag(sim: boolean): void {
+    if (!this.bag) {
+      if (!sim) return;
+      this.bag = new Mesh(geometriaDaBag(), MATERIAL_CORES);
+      this.bag.name = 'corpo-bag';
+      this.bag.castShadow = this.bag.receiveShadow = true;
+      this.tronco.add(this.bag);
+    }
+    this.bag.visible = sim;
+  }
+
+  /**
+   * Segura a arma: atravessada no peito ou, com `mira` em 1, apontada para a frente. Chame depois de `animar`.
+   * É uma arma inventada, de brinquedo no traço: o jogo não mostra ferimento.
+   */
+  segurarArma(mira: number): void {
+    if (!this.arma) {
+      this.arma = new Mesh(geometriaDaArma(), MATERIAL_CORES);
+      this.arma.name = 'corpo-arma';
+      this.arma.castShadow = true;
+      this.tronco.add(this.arma);
+    }
+    const { arma } = this;
+    arma.position.set(misturar(0.02, -0.13, mira), misturar(0.24, 0.47, mira), misturar(0.235, 0.27, mira));
+    arma.quaternion.copy(ARMA_NO_PEITO).slerp(ARMA_MIRANDO, mira);
+    arma.updateMatrix();
+    for (const { ombro, cotovelo, lado } of this.bracos) alcancar(ombro, cotovelo, new Vector3(...PUNHOS_DA_ARMA[lado < 0 ? 0 : 1]).applyMatrix4(arma.matrix), BRACO, -1);
+    this.cabeca.rotation.z = -0.14 * mira;
+  }
+
+  /** Ponta do cano, no mundo. */
+  pontaDaArma(em: Vector3): Vector3 {
+    return this.arma ? this.arma.localToWorld(em.set(0, 0.02, 0.52)) : em.copy(this.raiz.position);
+  }
+
+  /** Sentado em uma cadeira com o assento a `alto` metros, bebendo de vez em quando. A raiz fica no meio do assento. */
+  sentar(alto: number, t: number, dt: number): void {
+    this.comCopo();
+    const volta = t % 7;
+    const gole = limitar(Math.min((volta - 4) / 0.7, (6.6 - volta) / 0.7), 0, 1);
+    const k = gole * gole * (3 - 2 * gole);
+    const cintura = alto + 0.1;
+    const conversa = Math.sin(t * 1.7) * 0.05 * (1 - k);
+    this.viverRosto(dt);
+    this.posarNaMoto({
+      assento: { y: cintura, z: -0.04, tronco: 0.1 - k * 0.12 }, emPe: 0, maoSolta: 0, grau: 0,
+      mao: (lado) => (lado < 0
+        ? [misturar(-0.2, -0.05, k), misturar(0.8, cintura + 0.57, k), misturar(0.4, 0.24, k)]
+        : [0.2 + conversa, 0.78 + Math.abs(conversa) * 1.6, 0.34]),
+      pe: (lado) => [lado * 0.13, 0.02, 0.36 + lado * 0.06],
+    });
+    this.cabeca.rotation.set(-0.05 - k * 0.22, Math.sin(t * 0.6) * 0.3 * (1 - k), 0);
+    for (const { mao, lado } of this.bracos) if (lado < 0) mao.rotation.set(-0.5 + k * 0.3, 0, 0);
+  }
+
+  /** Copo na mão direita. */
+  private comCopo(): void {
+    if (this.copo) return;
+    this.copo = new Mesh(geometriaDoCopo(), MATERIAL_CORES);
+    this.copo.name = 'corpo-copo';
+    this.copo.position.set(0.01, -0.1, 0.045);
+    this.bracos.find((b) => b.lado < 0)?.mao.add(this.copo);
+  }
+
+  /** Pede para ele se abaixar ou levantar; quem move o corpo aos poucos é `animar`. */
+  agachar(sim: boolean): void {
+    this.querBaixo = sim;
+  }
+
   /** Mostra ou guarda o celular da mão direita. */
   comCelular(sim: boolean): void {
     if (!sim) {
@@ -833,6 +926,64 @@ export class ModeloPersonagem {
       giro = [0.05, onda(0.25) * 0.15, 0];
       maos = [[-0.24, 1.78 + quica * 0.1, 0.16], [0.31, 1.06 + quica * 0.05, 0.24]];
       pes = [[-0.14, 0.02 + Math.max(0, alto - 0.03), 0], [0.14, 0.02 + Math.max(0, alto - 0.03), 0]];
+    } else if (passo === 'robo') {
+      // Trava em uma pose por batida, com um tranco seco entre elas.
+      const n = Math.floor(b);
+      const k = Math.min(1, (b - n) * 4.5);
+      const [a, c] = [ROBO[(n + 3) % 4]!, ROBO[n % 4]!];
+      const lado = (i: number): number => (i % 2 ? 1 : -1);
+      const vira = misturar(lado(n + 1), lado(n), k);
+      const entre = (i: 0 | 1): P3 => [misturar(a[i][0], c[i][0], k), misturar(a[i][1], c[i][1], k), misturar(a[i][2], c[i][2], k)];
+      meio = [vira * 0.03, cintura - 0.04, 0];
+      giro = [0.02, vira * 0.38, 0];
+      maos = [entre(0), entre(1)];
+      pes = [[-0.13, 0.02, 0.03], [0.13, 0.02, -0.03]];
+    } else if (passo === 'moonwalk') {
+      // Um pé desliza para trás, chapado; o outro espera na ponta. Uma mão na aba do chapéu.
+      const fase = (b / 2) % 1;
+      const desliza = (f: number): P3 => {
+        const volta = f < 0.5;
+        const k = suave(volta ? f * 2 : f * 2 - 1);
+        return [0, volta ? 0.02 : 0.02 + Math.sin(k * Math.PI) * 0.05, volta ? 0.2 - k * 0.4 : -0.2 + k * 0.4];
+      };
+      const [d, e] = [desliza(fase), desliza((fase + 0.5) % 1)];
+      meio = [0, cintura - 0.07, -0.02];
+      giro = [0.16, onda(0.5) * 0.14, 0];
+      maos = [[-0.15, 1.66, 0.2], [0.34, 0.95 + onda(0.5) * 0.04, onda(0.5) * 0.2]];
+      pes = [[-0.09, d[1], d[2]], [0.09, e[1], e[2]]];
+    } else if (passo === 'samba') {
+      // Pés miúdos e ligeiros, com os braços abertos acompanhando.
+      const pe = (atraso: number): P3 => [0, 0.02 + Math.max(0, onda(1, atraso)) * 0.07, onda(1, atraso + 0.25) * 0.13];
+      const [d, e] = [pe(0), pe(0.5)];
+      meio = [onda(0.5) * 0.035, cintura - 0.07 + Math.abs(onda(1)) * 0.02, 0];
+      giro = [0.05, onda(0.5) * 0.22, onda(0.5) * 0.05];
+      maos = [[-0.46, 1.2 + onda(0.5) * 0.1, 0.2], [0.46, 1.2 - onda(0.5) * 0.1, 0.2]];
+      pes = [[-0.11, d[1], d[2]], [0.11, e[1], e[2]]];
+    } else if (passo === 'frevo') {
+      // Salta trocando a perna que chuta, com a sombrinha de mentira no alto.
+      const chuta = onda(0.5);
+      const [d, e] = [Math.max(0, chuta), Math.max(0, -chuta)];
+      const salto = Math.abs(chuta) * 0.07;
+      meio = [0, cintura - 0.1 + salto, 0];
+      giro = [-0.04, chuta * 0.2, chuta * 0.06];
+      maos = [[-0.24, 1.84 + quica * 0.04, 0.14], [0.52, 1.28 + chuta * 0.08, 0.1]];
+      pes = [[-0.12 + d * 0.2, 0.02 + salto * 0.6 + d * 0.3, d * 0.42], [0.12 - e * 0.2, 0.02 + salto * 0.6 + e * 0.3, e * 0.42]];
+    } else if (passo === 'ginga') {
+      // Um pé vai para trás enquanto o braço do mesmo lado protege o rosto.
+      const vai = onda(0.25);
+      const [d, e] = [Math.max(0, vai), Math.max(0, -vai)];
+      const passa = Math.max(0, 0.5 - Math.abs(vai)) * 0.14;
+      meio = [vai * 0.1, cintura - 0.2 - Math.abs(vai) * 0.05, -Math.abs(vai) * 0.1];
+      giro = [0.32, vai * -0.35, vai * -0.06];
+      maos = [[misturar(-0.5, 0.02, d), misturar(1.0, 1.42, d), misturar(-0.05, 0.42, d)], [misturar(0.5, -0.02, e), misturar(1.0, 1.42, e), misturar(-0.05, 0.42, e)]];
+      pes = [[-0.24 + d * 0.06, 0.02 + passa + d * 0.05, 0.1 - d * 0.62], [0.24 - e * 0.06, 0.02 + passa + e * 0.05, 0.1 - e * 0.62]];
+    } else if (passo === 'treme') {
+      // Os ombros tremem depressa, e o corpo vai descendo e subindo.
+      const desce = (1 - Math.cos((b / 8) * Math.PI * 2)) * 0.07;
+      meio = [onda(0.5) * 0.03, cintura - 0.07 - desce, -0.02];
+      giro = [0.12 + desce, onda(3) * 0.13, onda(0.5) * 0.04];
+      maos = [[-0.42, 1.08 - desce + onda(3) * 0.03, 0.2 - onda(3) * 0.05], [0.42, 1.08 - desce - onda(3) * 0.03, 0.2 + onda(3) * 0.05]];
+      pes = [[-0.19, 0.02, 0.03], [0.19, 0.02, -0.01]];
     } else {
       // Mãos para o alto, de um lado para o outro.
       meio = [onda(0.25) * 0.07, cintura - 0.05 - quica * 0.03, 0];
@@ -899,5 +1050,42 @@ export class ModeloPersonagem {
     this.tronco.rotation.y = -onda * 0.12;
     // A cabeça não balança junto com os ombros.
     this.cabeca.rotation.set(-b * 0.1, onda * 0.1, 0);
+    this.abaixar(velocidade, dt);
+  }
+
+  /** Agachado: quadril baixo, tronco à frente e passos curtos. Mistura com a pose de pé enquanto desce e sobe. */
+  private abaixar(velocidade: number, dt: number): void {
+    if (!this.querBaixo && this.baixo === 0) return;
+    this.baixo += ((this.querBaixo ? 1 : 0) - this.baixo) * suavizar(12, dt);
+    if (!this.querBaixo && this.baixo < 0.01) {
+      this.baixo = 0;
+      this.tronco.position.z = 0;
+      for (const { quadril, lado } of this.pernas) quadril.position.set(lado * J.quadril[0], J.quadril[1], 0);
+      return;
+    }
+    const k = this.baixo;
+    const passo = Math.min(1, velocidade / 1.5);
+    const y = 0.42 * k;
+    const z = -0.1 * k;
+    this.tronco.position.y -= y;
+    this.tronco.position.z = z;
+    this.tronco.rotation.x = misturar(this.tronco.rotation.x, 0.62, k);
+    this.cabeca.rotation.x = misturar(this.cabeca.rotation.x, -0.45, k);
+    for (const { ombro, cotovelo, lado } of this.bracos) {
+      ombro.rotation.x = misturar(ombro.rotation.x, -0.75 + Math.sin(this.fase) * lado * 0.18 * passo, k);
+      cotovelo.rotation.x = misturar(cotovelo.rotation.x, -1.15, k);
+    }
+    for (const perna of this.pernas) {
+      const { quadril, joelho, lado } = perna;
+      const [coxa, canela] = [quadril.quaternion.clone(), joelho.rotation.x];
+      quadril.position.set(lado * J.quadril[0], J.quadril[1] - y, z);
+      const frente = -Math.sin(this.fase) * lado * -0.24 * passo + (1 - passo) * lado * 0.1;
+      const alto = Math.max(0, Math.cos(this.fase) * -lado) * 0.1 * passo;
+      alcancar(quadril, joelho, new Vector3(lado * 0.13, 0.02 + alto, frente), PERNA, 1);
+      const quanto = Math.min(1, k * 1.6);
+      quadril.quaternion.copy(coxa.slerp(quadril.quaternion, quanto));
+      joelho.rotation.x = misturar(canela, joelho.rotation.x, quanto);
+      this.assentarPe(perna);
+    }
   }
 }

@@ -5,11 +5,13 @@ import type { PerspectiveCamera } from 'three';
 import {
   ESCAPES, MELHORIAS, MOTOS, NIVEL_MAXIMO, PINTURAS, PRECO_PINTURA, RODAS, type Melhoria,
 } from '../config/economia';
+import { ENCAIXES, EQUIPAMENTOS, itensPara, type Encaixe } from '../config/equipamentos';
+import { FORMAS } from '../config/motos';
 import { motoDeFabrica, type Progresso } from '../core/save';
 import type { Carreira } from '../gameplay/carreira';
 import {
-  comprarMelhoria, comprarPeca, consertar, consertoBasico, escolherMoto, fichaCompleta, listaDeConserto, motoDaLoja, podeBasico,
-  precoMelhoria, type Peca,
+  comprarMelhoria, comprarPeca, consertar, consertoBasico, equipar, escolherMoto, fichaCompleta, listaDeConserto, motoDaLoja, podeBasico,
+  precoMelhoria, quantasMotos, temVaga, vagasDe, valorDaVenda, venderMoto, type Peca,
 } from '../gameplay/garagem';
 import { somar } from '../gameplay/dano';
 
@@ -24,6 +26,8 @@ export class OficinaUI {
   /** Moto que está sendo olhada; pode ainda não ser do jogador. */
   private vendo: string;
   private readonly lista = [...MOTOS].sort((a, b) => a.preco - b.preco);
+  /** Pediu para vender: falta confirmar. */
+  private vendendo = false;
   private giro = 0.7;
 
   constructor(
@@ -53,6 +57,7 @@ export class OficinaUI {
     if (this.aberta) return;
     this.aoFechar = aoFechar;
     this.vendo = this.carreira.progresso.moto;
+    this.vendendo = false;
     this.raiz.hidden = false;
     this.desenhar();
     this.raiz.querySelector<HTMLButtonElement>('[data-sair]')?.focus();
@@ -84,7 +89,9 @@ export class OficinaUI {
 
   private clicar(botao: HTMLButtonElement): void {
     const p = this.carreira.progresso;
-    const { sair, moto, comprar, peca, item, melhoria, conserto } = botao.dataset;
+    const { sair, moto, comprar, peca, item, melhoria, conserto, vender, encaixe } = botao.dataset;
+    const confirmou = this.vendendo;
+    this.vendendo = vender !== undefined && !confirmou;
     if (sair !== undefined) {
       this.fechar();
       return;
@@ -95,6 +102,12 @@ export class OficinaUI {
       if (p.garagem[moto]) this.guardar(escolherMoto(p, moto));
       else this.mostrarMoto({ ...p, moto, garagem: { ...p.garagem, [moto]: motoDeFabrica(moto) } });
     } else if (comprar) this.guardar(escolherMoto(p, comprar));
+    else if (vender !== undefined) {
+      if (confirmou && venderMoto(p, p.moto)) {
+        this.vendo = p.moto;
+        this.guardar(true);
+      }
+    } else if (encaixe && item) this.guardar(equipar(p, encaixe as Encaixe, item));
     else if (peca && item) this.guardar(comprarPeca(p, peca as Peca, item));
     else if (melhoria) this.guardar(comprarMelhoria(p, melhoria as Melhoria));
     else if (conserto) this.guardar(conserto === 'basico' ? consertoBasico(p) : consertar(p, conserto));
@@ -125,6 +138,36 @@ export class OficinaUI {
       ${falta && podeBasico(p) ? '<button class="of-basico" data-conserto="basico">Desentortar de graça<small>O bastante para rodar. Não repõe as peças.</small></button>' : ''}`;
   }
 
+  /** O que se pode pôr nesta moto: só aparece o que tem encaixe nela. */
+  private equipamentos(p: Progresso): string {
+    const minha = p.garagem[this.vendo]!;
+    const forma = FORMAS[motoDaLoja(this.vendo).estilo];
+    return ENCAIXES.map((e) => {
+      const itens = itensPara(forma, e);
+      if (itens.length < 2) return '';
+      return `<h3>${EQUIPAMENTOS[e].nome}</h3><div class="of-pecas">${itens.map(({ id, nome, preco }) => {
+        const usando = minha.equipamentos[e] === id;
+        return `<button data-encaixe="${e}" data-item="${id}" aria-pressed="${usando}" ${!usando && preco > p.dinheiro ? 'disabled' : ''}><span>${nome}</span><small>${usando ? 'Em uso' : reais(preco)}</small></button>`;
+      }).join('')}</div>`;
+    }).join('');
+  }
+
+  private venda(p: Progresso): string {
+    if (quantasMotos(p) < 2) return '<h3>Vender</h3><p>É a sua única moto: esta ninguém vende.</p>';
+    const valor = reais(valorDaVenda(this.vendo));
+    return `<h3>Vender</h3><p>A loja paga uma parte do preço, e as peças vão junto.</p>
+      <button class="of-basico" data-vender="">${this.vendendo ? `Vender mesmo por ${valor}?` : `Vender por ${valor}`}</button>`;
+  }
+
+  private compra(p: Progresso, loja: ReturnType<typeof motoDaLoja>): string {
+    const cheia = !temVaga(p);
+    const falta = loja.preco - p.dinheiro;
+    return `${cheia ? `<p class="of-cheia">Garagem cheia: ${quantasMotos(p)} de ${vagasDe(p)} vagas. Venda uma moto ou compre uma casa maior, no celular.</p>` : ''}
+      <button class="of-comprar" data-comprar="${loja.id}" ${cheia || falta > 0 ? 'disabled' : ''}>
+        ${falta > 0 ? `Faltam ${reais(falta)}` : cheia ? 'Sem vaga na garagem' : `Comprar por ${reais(loja.preco)}`}</button>
+      <p>Pintura, peças e melhorias ficam disponíveis depois da compra.</p>`;
+  }
+
   private desenhar(): void {
     const p = this.carreira.progresso;
     const loja = motoDaLoja(this.vendo);
@@ -144,11 +187,12 @@ export class OficinaUI {
       <div class="of-painel">
         <header><h2>Oficina Giro Alto</h2><p class="of-saldo">R$ ${p.dinheiro.toLocaleString('pt-BR')}</p></header>
         <div class="of-corpo">
+          <p class="of-vagas">Garagem: ${quantasMotos(p)} de ${vagasDe(p)} vagas</p>
           <div class="of-motos" role="group" aria-label="Motos">${this.lista.map((m) =>
             `<button data-moto="${m.id}" aria-pressed="${m.id === this.vendo}"><span>${m.nome}</span>
               <small>${m.id === p.moto ? 'Em uso' : p.garagem[m.id] ? 'Sua' : reais(m.preco)}</small></button>`).join('')}</div>
           <h3>${loja.nome}</h3><p>${loja.info}</p>
-          <p class="of-motor">${loja.motor.cc} cc, ${loja.motor.marchas} marchas, ${loja.motor.cilindros === 1 ? '1 cilindro' : `${loja.motor.cilindros} cilindros`}</p>
+          <p class="of-motor">${loja.motor.cc} cc, ${loja.motor.marchas === 1 ? 'automática' : `${loja.motor.marchas} marchas`}, ${loja.motor.cilindros === 1 ? '1 cilindro' : `${loja.motor.cilindros} cilindros`}</p>
           ${barra('Velocidade', ficha.velMaxima, CHEIO.velocidade, `${Math.round(ficha.velMaxima * 3.6)} km/h`)}
           ${barra('Arranque', ficha.aceleracao, CHEIO.arranque, ficha.aceleracao.toFixed(1).replace('.', ','))}
           ${barra('Força no grau', ficha.levanta, CHEIO.levanta, ficha.levanta.toFixed(2).replace('.', ','))}
@@ -164,10 +208,9 @@ export class OficinaUI {
           }).join('')}</div>
           <h3>Pintura</h3><div class="of-pecas">${pecas('pintura', PINTURAS)}</div>
           <h3>Rodas</h3><div class="of-pecas">${pecas('roda', RODAS)}</div>
-          <h3>Escapamento</h3><div class="of-pecas">${pecas('escape', ESCAPES)}</div>` : `
-          <button class="of-comprar" data-comprar="${loja.id}" ${loja.preco > p.dinheiro ? 'disabled' : ''}>
-            ${loja.preco > p.dinheiro ? `Faltam ${reais(loja.preco - p.dinheiro)}` : `Comprar por ${reais(loja.preco)}`}</button>
-          <p>Pintura, peças e melhorias ficam disponíveis depois da compra.</p>`}
+          <h3>Escapamento</h3><div class="of-pecas">${pecas('escape', ESCAPES.filter((e) => e.id !== 'duplo' || !FORMAS[loja.estilo].escape.par))}</div>
+          ${this.equipamentos(p)}
+          ${this.venda(p)}` : this.compra(p, loja)}
         </div>
         <footer><button data-sair="">Sair da oficina</button></footer>
       </div>`;

@@ -11,6 +11,8 @@ import { CORES_MAPA } from './config/mapa';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { criarMundoFisico, SO_CENARIO } from './core/fisica';
 import { guardarParaOffline, repararERecarregar, usarVersaoPendente } from './core/instalacao';
+import { emFatias } from './core/preparo';
+import { adiantarGente } from './gameplay/adiantar';
 import { iniciarLoop, PassoFixo, respirar } from './core/loop';
 import { carregarModelo } from './core/modelos';
 import {
@@ -37,7 +39,10 @@ import { EfeitosDoJogo } from './gameplay/efeitos';
 import { Elenco } from './gameplay/elenco';
 import { Entregas } from './gameplay/entregas';
 import { Gps } from './gameplay/gps';
-import { fichaCompleta, visualDa } from './gameplay/garagem';
+import { comprarCasa, escolherMoto, fichaCompleta, morar, motoDaLoja, visualDa } from './gameplay/garagem';
+import { GaragemVisivel } from './gameplay/garagem-visivel';
+import { DANCAR } from './config/dancas';
+import { moradiaDe, type IdMoradia } from './config/moradias';
 import { aparenciaDe } from './gameplay/guarda-roupa';
 import { Missoes, premiar } from './gameplay/missoes';
 import { Sessao } from './gameplay/sessao';
@@ -49,13 +54,18 @@ import { ModeloPersonagem, qualidadeDasPessoas } from './player/modelo';
 import { Personagem } from './player/personagem';
 import { BoletimUI } from './ui/boletim';
 import { CelularUI } from './ui/celular';
+import { DancasUI } from './ui/dancas';
 import { DialogoUI } from './ui/dialogo';
 import { GpsUI } from './ui/gps';
 import { GuardaRoupaUI, SonoUI } from './ui/guarda-roupa';
 import { GirarUI } from './ui/girar';
 import { Interface } from './ui/interface';
 import { Mapa } from './ui/mapa';
+import { ApagadoUI } from './ui/apagado';
 import { PresoUI } from './ui/preso';
+import { Favor } from './gameplay/morro';
+import { MORRO } from './config/morro';
+import { portaDoHospital } from './world/morro-vivo';
 import { SmsUI } from './ui/sms';
 import { Prova } from './gameplay/prova';
 import { listarRadares } from './gameplay/radares';
@@ -85,7 +95,7 @@ import { MarcasDeRoubo } from './world/marca-roubo';
 import { Chuva } from './world/chuva';
 import { TelaInicio } from './world/tela-inicio';
 import { NivelAutomatico } from './world/nivel-automatico';
-import { dentroDoLocal, doLocal } from './world/cidade-dados';
+import { acordarEm, dentroDoLocal, doLocal, motoEm, type Lar } from './world/cidade-dados';
 import { MarcadorLocal } from './world/locais';
 import { criarBairro, criarPista } from './world/lugares';
 import { MarcasDePneu, Particulas } from './world/particulas';
@@ -137,7 +147,13 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   qualidadeDoChao(cenario.qualidade);
   qualidadeDasFachadas(cenario.qualidade);
   qualidadeDasPessoas(cenario.qualidade);
-  await lugar.montar(cenario, (f) => ui.carregar(0.25 + f * 0.53, 'Montando o bairro'));
+  const salvo = lerProgresso();
+  const locais = lugar.planta?.quadras.flatMap((q) => q.locais) ?? [];
+  /** A casa em que ele mora; na pista de testes, nenhuma. */
+  const larDe = (p: Progresso): Lar | null => locais.find((l) => l.lar?.id === p.casa)?.lar ?? null;
+  const larAoAbrir = larDe(salvo);
+  const acorda = larAoAbrir ? acordarEm(larAoAbrir) : lugar.inicio;
+  await lugar.montar(cenario, (f) => ui.carregar(0.25 + f * 0.53, 'Montando o bairro'), acorda);
   ui.carregar(0.78, 'Carregando a física');
   const mundo = await fisica;
   const casasDePerto = lugar.criarColisores(mundo);
@@ -166,9 +182,9 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   const gps = new Gps();
   const gpsUI = new GpsUI(raizInterface);
   const mapa = lugar.planta ? new Mapa(raizInterface, lugar.planta, gps) : null;
-  const personagem = new Personagem(mundo, lugar.inicio);
+  const personagem = new Personagem(mundo, acorda);
   const avisar = (texto: string): void => painel.avisar(texto);
-  const carreira = new Carreira(lerProgresso(), avisar);
+  const carreira = new Carreira(salvo, avisar);
   clima.hora = carreira.progresso.acordou;
   const modelo = new ModeloPersonagem(aparenciaDe(carreira.progresso.roupas.vestindo));
   const minhaMoto = (p: Progresso) => {
@@ -176,11 +192,11 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     return { ficha: fichaCompleta(p.moto, guardada), modelo: new ModeloMoto(visualDa(p.moto, guardada), modeloExterno) };
   };
   const { ficha, modelo: modeloMoto } = minhaMoto(carreira.progresso);
-  const moto = new Moto(mundo, lugar.inicioMoto, ficha);
+  const moto = new Moto(mundo, larAoAbrir ? motoEm(larAoAbrir) : lugar.inicioMoto, ficha);
   cenario.cena.add(modelo.raiz, modeloMoto.raiz);
   // No menu, a câmera começa vendo o personagem de frente.
-  const camera = new CameraTerceiraPessoa(cenario.camera, mundo, personagem.colisor, lugar.inicio.angulo + Math.PI * 0.85);
-  const entregas = lugar.planta ? new Entregas(lugar.planta, lugar.inicio, Math.random) : null;
+  const camera = new CameraTerceiraPessoa(cenario.camera, mundo, personagem.colisor, acorda.angulo + Math.PI * 0.85);
+  const entregas = lugar.planta ? new Entregas(lugar.planta, acorda, Math.random) : null;
   const marcadorEntrega = new MarcadorLocal(CORES_MAPA.destino);
   marcadorEntrega.grupo.scale.set(2, 4, 2);
   if (entregas) cenario.cena.add(marcadorEntrega.grupo);
@@ -188,14 +204,16 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     ? new Vida({
         mundo, cena: cenario.cena, planta: lugar.planta, audio, avisar,
         prepararMateriais: (o) => cenario.prepararMateriais(o), qualidade: () => cenario.qualidade,
-        noite: () => quantoNoite(clima.hora), camera: cenario.camera,
+        noite: () => quantoNoite(clima.hora), camera: cenario.camera, carreira,
         movimento: () => misturar(1, PEDESTRES.noite, quantoNoite(clima.hora)) * misturar(1, PEDESTRES.chuva, clima.chuva),
       })
     : null;
   await respirar();
-  vida?.preencher(lugar.inicio.x, lugar.inicio.z);
+  vida?.preencher(acorda.x, acorda.z);
+  if (vida) await emFatias(adiantarGente(), vida.bonde?.gente.preparando() ?? []);
   const baile = vida && new Baile({
     mundo, cena: cenario.cena, prepararMateriais: (o) => cenario.prepararMateriais(o), altura: (x, z) => vida.alturaChao(x, z), sorteio: Math.random, avisar,
+    empurrar: (p, raio) => vida.solidos.empurrar(p, raio),
     campos: CAMPOS.map(([i, j]) => ({ x: (i + 0.5) * CIDADE.passo, z: (j + 0.5) * CIDADE.passo, nome: NOMES_LUGARES[`${i},${j}`] ?? 'campinho' })),
   });
   const marcasDeRoubo = new MarcasDeRoubo();
@@ -219,22 +237,31 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   if (radares) cenario.cena.add(radares.grupo);
   const elenco = new Elenco(cenario.cena, (x, z) => vida?.alturaChao(x, z) ?? 0, (o) => cenario.prepararMateriais(o));
   carreira.aoContar = (o, valor) => missoes?.receber(o, valor);
-  const locais = lugar.planta?.quadras.flatMap((q) => q.locais) ?? [];
-  const casa = locais.find((l) => l.tipo === 'casa');
   const qg = locais.find((l) => l.tipo === 'qg');
-  // Em casa, os marcadores ficam na cama e no guarda-roupa.
-  const marcadores = locais.flatMap((local) => (local.usos ?? [local.ponto]).map((ponto) => {
-    const marcador = new MarcadorLocal(CORES_MAPA[local.tipo]);
-    if (local.usos) marcador.grupo.scale.setScalar(CASA.marcador);
-    cenario.cena.add(marcador.grupo);
-    return { marcador, ponto: { x: ponto.x, z: ponto.z, y: CIDADE.calcada } };
-  }));
+  // Onde ele mora, os marcadores ficam na cama e no guarda-roupa; nas outras casas, na placa.
+  const marcadores = locais.flatMap((local) => {
+    const criar = (ponto: { x: number; z: number }, cor: string, mostra: () => boolean, pequeno = false) => {
+      const marcador = new MarcadorLocal(cor);
+      if (pequeno) marcador.grupo.scale.setScalar(CASA.marcador);
+      cenario.cena.add(marcador.grupo);
+      return { marcador, mostra, ponto: { x: ponto.x, z: ponto.z, y: CIDADE.calcada } };
+    };
+    const { lar } = local;
+    if (!lar) return [criar(local.ponto, CORES_MAPA[local.tipo], () => true)];
+    const mora = (): boolean => carreira.progresso.casa === lar.id;
+    return [...(local.usos ?? []).map((uso) => criar(uso, CORES_MAPA.casa, mora, true)), criar(local.ponto, CORES_MAPA.morada, () => !mora(), true)];
+  });
+  const garagem = lugar.planta ? new GaragemVisivel(mundo, cenario.cena) : null;
+  mapa?.morar(carreira.progresso.casa);
   const telefone = new TelefoneUI(raizInterface);
   telefone.aoSoar = (som) => audio.efeitos?.[som]();
   await respirar();
+  const bonde = vida?.bonde ?? null;
+  const favor = lugar.planta && bonde ? new Favor(lugar.planta, Math.random) : null;
   const sessao = new Sessao({
+    favor, hospital: lugar.planta ? portaDoHospital(lugar.planta.fora) : null,
     mundo, casasDePerto, cena: cenario.cena, personagem, moto, modeloPersonagem: modelo, modeloMoto, camera, audio,
-    avisar, vida, soltos, locais, entregas, corridas, missoes, carreira, prova, hora: () => clima.relogio,
+    avisar, vida, soltos, locais, garagem, entregas, corridas, missoes, carreira, prova, hora: () => clima.relogio,
     criarMoto: (pose, cor, policial) => {
       const ficha = {
         ...(policial ? MOTO_DA_POLICIA : MOTO_DA_RUA), motor: motorDaRua(cor, policial),
@@ -425,7 +452,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     sessao.trocarMoto(nova.ficha, nova.modelo, p.garagem[p.moto]?.dano);
   });
   /** Telas que param o jogo e usam o mouse solto. */
-  const janelaDeMouse = (): boolean => telefone.aberto || oficina.aberta || boletim.aberto || celular?.aberto === true || mapa?.aberto === true || armario.aberto;
+  const janelaDeMouse = (): boolean => dancas.aberta || telefone.aberto || oficina.aberta || boletim.aberto || celular?.aberto === true || mapa?.aberto === true || armario.aberto;
   const mouseSolto = (): boolean => janelaDeMouse() || girar.aberto;
   const janelaAberta = (): boolean => mouseSolto() || dialogo.aberto || sono.dormindo || destravar.aberto;
   const sono = new SonoUI(raizInterface);
@@ -441,11 +468,60 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
       ui.mostrar('menu');
     });
   };
+  const dancas = new DancasUI(raizInterface, () => estado === 'jogando');
+  sessao.batida = () => {
+    const d = baile?.distancia(personagem.posicao);
+    return d != null && d < DANCAR.seguirMusica ? audio.baile?.batida ?? null : null;
+  };
+  sessao.aoEscolherDanca = () => {
+    dancas.abrir((passoEscolhido) => {
+      entrada.limpar();
+      if (passoEscolhido) sessao.dancar(passoEscolhido);
+      if (estado === 'jogando') entrada.travarMouse();
+    });
+    entrada.limpar();
+    entrada.soltarMouse();
+  };
+  sessao.aoTrocarNaGaragem = (id) => {
+    const p = carreira.progresso;
+    const lar = larDe(p);
+    const antiga = p.moto;
+    if (!lar || !escolherMoto(p, id)) return;
+    carreira.mudou = true;
+    garagem?.trocar(id, antiga);
+    const nova = minhaMoto(p);
+    sessao.trocarMoto(nova.ficha, nova.modelo, p.garagem[id]?.dano);
+    const minha = sessao.motos[0]!.moto;
+    if (minha.caida) minha.erguer();
+    minha.colocar(motoEm(lar));
+    avisar(`${motoDaLoja(id).nome} na calçada, pronta para sair`);
+    gravar();
+  };
+  /** Comprou ou mudou de casa. */
+  const mudouDeCasa = (texto: string): void => {
+    carreira.mudou = true;
+    mapa?.morar(carreira.progresso.casa);
+    audio.efeitos?.conquista();
+    avisar(texto);
+    gravar();
+  };
   const destravar = new DestravarUI(raizInterface, () => estado === 'jogando');
   destravar.aoSoar = (som) => audio.efeitos?.fechadura(som);
   const dialogo = new DialogoUI(raizInterface, () => estado === 'jogando');
   const celular = missoes && entregas && corridas
-    ? new CelularUI(raizInterface, missoes, entregas, corridas, {
+    ? new CelularUI(raizInterface, missoes, entregas, corridas, favor, {
+        bonde: () => ({ valor: bonde?.amizade.valor ?? 0, situacao: bonde?.amizade.situacao ?? 'estranho', esquecem: bonde?.amizade.desconfianca ?? 0 }),
+        pedirFavor: (sim) => {
+          favor?.ligar(sim);
+          avisar(sim ? `${favor?.objetivo}. Siga o marcador` : 'Favor cancelado');
+        },
+        mandarAgrado: () => {
+          if (!bonde || carreira.dinheiro < MORRO.agrado) return;
+          carreira.dinheiro -= MORRO.agrado;
+          avisar(`O pessoal agradeceu a força na festa: amizade +${MORRO.ganha.agrado}`);
+          bonde.amizade.ganhar(MORRO.ganha.agrado);
+          gravar();
+        },
         iniciarMissao: (id) => {
           entregas.ligar(false, sessao.jogador());
           missoes.iniciar(id);
@@ -453,7 +529,12 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
         desistir: () => missoes.desistir(),
         ligarEntregas: (sim) => {
           entregas.ligar(sim, sessao.jogador());
-          avisar(sim ? 'Pedido novo! Siga o marcador' : 'Entregas desligadas');
+          const ganhou = sim && !carreira.progresso.bag;
+          if (ganhou) {
+            carreira.progresso.bag = true;
+            carreira.mudou = true;
+          }
+          avisar(ganhou ? 'Você recebeu a bag do Já Levo! Agora siga o marcador' : sim ? 'Bag nas costas e pedido novo! Siga o marcador' : 'Entregas desligadas');
         },
         ligarCorridas: (sim) => {
           if (corridas.levando) deixarPassageiro(sessao.jogador());
@@ -476,6 +557,21 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
           if (!a) return;
           gps.marcar({ id: 'autoescola', nome: a.nome, x: a.ponto.x, z: a.ponto.z });
           avisar('Siga o GPS até a autoescola');
+        },
+        progresso: () => carreira.progresso,
+        comprarCasa: (id) => {
+          if (!comprarCasa(carreira.progresso, id)) return;
+          const { nome } = moradiaDe(id);
+          mudouDeCasa(carreira.progresso.casa === id ? `Casa comprada: ${nome}! Você já mora lá` : `Casa comprada: ${nome}! Venda motos para poder mudar`);
+        },
+        morar: (id) => {
+          if (morar(carreira.progresso, id)) mudouDeCasa(`Agora você mora em: ${moradiaDe(id).nome}`);
+        },
+        verCasa: (id) => {
+          const l = locais.find((x) => x.lar?.id === id);
+          if (!l) return;
+          gps.marcar({ id: `casa-${id}`, nome: l.nome, x: l.ponto.x, z: l.ponto.z });
+          avisar(`Siga o GPS até: ${l.nome}`);
         },
         impedimento: () => prova?.ativa ? 'Termine a prova da CNH antes.' : ((vida?.procurado.nivel ?? 0) > 0 ? 'Despiste a polícia antes.' : null),
       })
@@ -502,15 +598,16 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     entrada.limpar();
     entrada.soltarMouse();
   };
-  const abrirCelular = (): void => {
+  const abrirCelular = (casa?: IdMoradia): void => {
     if (!celular) return;
     celular.abrir(() => {
       entrada.limpar();
       if (estado === 'jogando') entrada.travarMouse();
-    }, sms.visivel ? 'cnh' : undefined);
+    }, casa ? 'casas' : sms.visivel ? 'cnh' : undefined, casa);
     entrada.limpar();
     entrada.soltarMouse();
   };
+  sessao.aoVerCasa = (id) => abrirCelular(id);
   if (missoes) {
     missoes.aoEvento = (e) => {
       if (e.tipo === 'objetivo') avisar(e.texto);
@@ -563,6 +660,22 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     entrada.soltarMouse();
   };
   const preso = new PresoUI(raizInterface, tela, personagem.colisor);
+  const apagado = new ApagadoUI(raizInterface);
+  if (bonde) bonde.aoAtirar = (distancia) => audio.efeitos?.tiro(Math.max(0.25, 1 - distancia / 70));
+  sessao.aoApagar = () => {
+    dialogo.fechar();
+    sms.fechar();
+    favor?.ligar(false);
+    if (corridas?.ativa) corridas.ligar(false, sessao.jogador());
+    audio.efeitos?.preso();
+    vibrarNoToque(VIBRA.batidaMin);
+  };
+  sessao.aoAcordar = () => {
+    // Da rua, olhando para a fachada: atrás dele só há parede.
+    camera.angulo = personagem.posicao.angulo + Math.PI - 0.5;
+    entrada.limpar();
+    gravar();
+  };
   const sms = new SmsUI(raizInterface);
   sms.aoChegar = () => {
     audio.efeitos?.mensagem();
@@ -638,6 +751,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     missoes?.desistir();
     // Janela que ficou aberta por trás da pausa mostraria o progresso antigo.
     destravar.desistir();
+    dancas.fechar();
     dialogo.fechar();
     mapa?.fechar();
     gps.tirar();
@@ -650,6 +764,8 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     sono.cancelar();
     entregas?.ligar(false, sessao.jogador());
     corridas?.ligar(false, sessao.jogador());
+    favor?.ligar(false);
+    bonde?.acabar();
     carreira.progresso = progressoInicial();
     carreira.mudou = true;
     gravar();
@@ -657,6 +773,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     sessao.trocarMoto(nova.ficha, nova.modelo, carreira.progresso.garagem[carreira.progresso.moto]?.dano);
     if (clima.opcaoHora === 'passa') clima.hora = carreira.progresso.acordou;
     modelo.vestir(aparenciaDe(carreira.progresso.roupas.vestindo));
+    mapa?.morar(carreira.progresso.casa);
     sessao.voltarParaCasa(lugar.inicio, lugar.inicioMoto);
     camera.angulo = lugar.inicio.angulo;
     listarDesafios();
@@ -696,7 +813,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
 
   /** O trabalho aceito no celular, na mesma ordem em que o destino é escolhido. */
   const nomeDoTrabalho = (): string =>
-    prova?.ativa ? 'Prova da CNH' : missoes?.destino ? (missoes.ativa?.nome ?? 'Missão') : entregas?.ativa ? 'Entrega' : (corridas?.passageiro.nome ?? 'Passageiro');
+    prova?.ativa ? 'Prova da CNH' : missoes?.destino ? (missoes.ativa?.nome ?? 'Missão')   : entregas?.ativa ? 'Entrega' : favor?.ativa ? 'Favor do Bonde' : (corridas?.passageiro.nome ?? 'Passageiro');
 
   const passarOTempo = (dt: number): void => {
     const evento = clima.passo(dt);
@@ -739,6 +856,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
           y: direcao.y,
           correr: entrada.segurando('freioTraseiro'),
           pular: entrada.consumir('puxar'),
+          agachar: entrada.consumir('agachar'),
           anguloCamera: camera.angulo,
         },
         moto: {
@@ -754,6 +872,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
         chamarMoto: entrada.consumir('chamarMoto'),
         buzina: entrada.consumir('buzina'),
         capacete: entrada.consumir('capacete'),
+        dancar: entrada.consumir('dancar'),
       },
       dt,
     );
@@ -780,6 +899,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     // O Esc que tirou da tela cheia já pausou: não pode também continuar o jogo.
     if (entrada.consumir('pausa') && !telaCheia.acabouDeSair) {
       if (estado === 'jogando' && destravar.aberto) destravar.desistir();
+      else if (estado === 'jogando' && dancas.aberta) dancas.fechar();
       else if (estado === 'jogando' && celular?.aberto) celular.fechar();
       else if (estado !== 'pausado' && armario.aberto) armario.fechar();
       else if (estado === 'jogando' && telefone.escolhendo) telefone.fechar();
@@ -800,6 +920,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
       if (entrada.botaoNovo(B.mais)) ui.acionar(1);
       if (entrada.botaoNovo(B.voltar) && !ui.voltar() && estado !== 'pausado') {
         celular?.fechar();
+        dancas.fechar();
         mapa?.fechar();
         armario.fechar();
         if (telefone.escolhendo) telefone.fechar();
@@ -816,7 +937,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     if (estado === 'jogando') {
       if (entrada.consumir('mapa')) {
         if (mapa?.aberto) mapa.fechar();
-        else if (!janelaAberta() && !sessao.rendendo) abrirMapa();
+        else if (!janelaAberta() && !sessao.rendendo && sessao.apagando === null) abrirMapa();
       }
       if (mapa?.aberto) {
         mapa.comandar({
@@ -833,7 +954,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
       }
       if (entrada.consumir('celular') && !mapa?.aberto) {
         if (celular?.aberto) celular.fechar();
-        else if (!janelaAberta() && !sessao.rendendo) {
+        else if (!janelaAberta() && !sessao.rendendo && sessao.apagando === null) {
           // Ao lado de um veículo com o marcador, a mesma tecla mexe na fechadura.
           if (sessao.podeDestravar) sessao.destravar();
           else abrirCelular();
@@ -857,20 +978,25 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     // Na oficina, a câmera dá a volta na moto, que fica à direita do painel.
     painel.visivel(estado !== 'menu' && !oficina.aberta && !armario.aberto && !telefone.aberto && !sessao.rendendo);
     mapa?.visivel(estado !== 'menu' && !telefone.aberto && !sessao.rendendo);
+    apagado.atualizar(sessao.apagando, estado === 'pausado' ? 0 : dt);
     preso.atualizar(sessao.rendendo, cenario.camera, mundo, cenario.qualidade);
     if (!parado) sms.atualizar(dt);
     cones?.atualizar(foco, cenario.alcance);
     radares?.atualizar(foco, cenario.alcance, parado ? 0 : dt);
     if (qg && telefone.aberto) telefone.encenar(cenario.camera, modelo, qg, CIDADE.calcada, estado === 'jogando' ? dt : 0);
-    if (casa && armario.aberto) {
-      modelo.raiz.rotation.y = armario.enquadrar(cenario.camera, casa, CIDADE.calcada, estado === 'pausado' ? 0 : dt);
+    const lar = larDe(carreira.progresso);
+    if (lar && armario.aberto) {
+      modelo.raiz.rotation.y = armario.enquadrar(cenario.camera, lar, CIDADE.calcada, estado === 'pausado' ? 0 : dt);
     }
-    if (casa && sono.deitado) {
+    if (lar && sono.deitado) {
       // Deitado na cama, com a cabeça no travesseiro.
-      const cama = doLocal(casa, CASA.deitado.x, CASA.deitado.z);
+      const cama = doLocal(lar, CASA.deitado.x, CASA.deitado.z);
       modelo.raiz.position.set(cama.x, CIDADE.calcada + CASA.colchao, cama.z);
-      modelo.raiz.rotation.set(-Math.PI / 2, 0, casa.giro + Math.PI / 2);
+      modelo.raiz.rotation.set(-Math.PI / 2, 0, lar.giro + Math.PI / 2);
     }
+    garagem?.atualizar(lar, carreira.progresso, foco, sessao.motos[0]!.moto.posicao, parado ? 0 : dt);
+    // A bag vai nas costas enquanto ele faz entregas.
+    modelo.usarBag(entregas?.ativa === true && !armario.aberto && !telefone.aberto);
     if (estado === 'jogando') sono.atualizar(dt);
     if (oficina.aberta) oficina.enquadrar(cenario.camera, sessao.motos[0]!.moto.posicao, estado === 'jogando' ? dt : 0);
     lugar.atualizar(cenario, foco, parado ? 0 : dt);
@@ -915,18 +1041,20 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
         { x: eu.x, z: eu.z, angulo: eu.angulo, velocidade: eu.velocidade, aPe: sessao.modo !== 'moto' && sessao.modo !== 'carro' },
         { x: c.x, z: c.z, olhaX: -e[8]!, olhaZ: -e[10]! }, audio.baile?.batida ?? null, cenario.qualidade, cenario.alcance,
         (x, z, raio) => [eu, moto.posicao].every((p) => Math.hypot(p.x - x, p.z - z) > raio),
+        (x, z, raio) => !vida.transitoPerto(x, z, raio),
       );
       vida.carroDeSom = baile.carro;
+      vida.doBaile = baile.naRua;
       if (estado === 'jogando' && !parado) audio.baile?.atualizar(baile.distancia(foco));
     }
     vida?.desenhar(passoFixo.alfa, foco, sessao.carro, !parado, dt * sessao.ritmo);
     marcasDeRoubo.atualizar(vida && sessao.modo === 'pe' && !oficina.aberta && !armario.aberto ? vida.marcados(foco) : [], foco, entrada.peloToque ? '' : tecla('celular'), parado ? 0 : dt);
-    for (const { marcador, ponto } of marcadores) {
-      const some = oficina.aberta || armario.aberto || telefone.aberto || Math.hypot(ponto.x - foco.x, ponto.z - foco.z) > cenario.alcance;
+    for (const { marcador, ponto, mostra } of marcadores) {
+      const some = !mostra() || oficina.aberta || armario.aberto || telefone.aberto || Math.hypot(ponto.x - foco.x, ponto.z - foco.z) > cenario.alcance;
       marcador.atualizar(some ? null : ponto, parado ? 0 : dt);
     }
     // Um só destino por vez: o da missão ou o da entrega. Sem trabalho aceito, nenhum.
-    const destino = prova?.destino ?? missoes?.destino ?? (entregas?.ativa ? entregas.destino : corridas?.ativa ? corridas.destino : null);
+    const destino = prova?.destino ?? missoes?.destino ?? (entregas?.ativa ? entregas.destino : favor?.ativa ? favor.destino : corridas?.ativa ? corridas.destino : null);
     marcadorEntrega.atualizar(oficina.aberta || !destino ? null : { x: destino.x, y: vida?.alturaChao(destino.x, destino.z) ?? 0, z: destino.z }, parado ? 0 : dt);
     const fala = missoes?.esperando;
     const esperando = fala
@@ -1045,7 +1173,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   });
 
   // Só no modo de desenvolvimento: permite inspecionar o jogo pelo console (F12).
-  if (import.meta.env.DEV) Object.assign(window, { jogo: { baile, automatico: () => automatico, armario, destravar, sono, modeloPersonagem: modelo, soltos, passaros, personagem, moto, sessao, camera, cenario, lugar, vida, telefone, oficina, carreira, entregas, corridas, missoes, elenco, celular, clima, mapa, gps, dialogo, tutorial, particulas, marcas, audio, estado: () => estado, ui, painel, telaCheia, girar, boletim, pausar, jogar, abrirMapa, abrirCelular, prova, sms } });
+  if (import.meta.env.DEV) Object.assign(window, { jogo: { baile, bonde, favor, garagem, dancas, automatico: () => automatico, armario, destravar, sono, modeloPersonagem: modelo, soltos, passaros, personagem, moto, sessao, camera, cenario, lugar, vida, telefone, oficina, carreira, entregas, corridas, missoes, elenco, celular, clima, mapa, gps, dialogo, tutorial, particulas, marcas, audio, estado: () => estado, ui, painel, telaCheia, girar, boletim, pausar, jogar, abrirMapa, abrirCelular, prova, sms } });
 }
 
 let recomecando = false;

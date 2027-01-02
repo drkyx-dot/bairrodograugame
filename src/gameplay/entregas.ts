@@ -80,9 +80,9 @@ export class Entregas {
     this.novoPedido(eu);
   }
 
-  /** Caiu com o pedido: ele amassa e vale menos. Devolve true se estava levando algo. */
-  amassar(): boolean {
-    if (this.levando) this.pagamento = Math.floor(this.pagamento * (1 - E.estrago));
+  /** Caiu com o pedido: ele amassa e vale menos. `parte`: com baú, só uma parte do estrago. Devolve true se estava levando algo. */
+  amassar(parte = 1): boolean {
+    if (this.levando) this.pagamento = Math.floor(this.pagamento * (1 - E.estrago * parte));
     return this.levando;
   }
 

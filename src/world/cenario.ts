@@ -4,6 +4,7 @@ import {
   Object3D, Scene, SpotLight, Quaternion, UnsignedIntType, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget,
   type InstancedMesh, type Material,
 } from 'three';
+import { pularEscondidos } from './nivel';
 import { CSM } from 'three/addons/csm/CSM.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -92,6 +93,7 @@ export class Cenario {
   private quadro = 1 / 60;
 
   constructor(tela: HTMLCanvasElement, qualidade: NivelQualidade = 'media') {
+    pularEscondidos(this.cena);
     this.nivel = qualidade;
     usarTexturas(QUALIDADE[qualidade].textura);
     instalarNevoa();

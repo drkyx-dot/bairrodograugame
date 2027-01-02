@@ -1,4 +1,4 @@
-import { BufferAttribute, InstancedMesh, Matrix4, Mesh, Vector3, type Box3, type BufferGeometry, type Material, type Object3D } from 'three';
+import { BufferAttribute, InstancedMesh, Matrix4, Mesh, type Box3, type BufferGeometry, type Material, type Object3D } from 'three';
 import { LEVEZA as L } from '../config/qualidade';
 
 /**
@@ -35,17 +35,26 @@ export function separarGrandes(g: BufferGeometry, areaMinima: number): number {
   const antes = g.index;
   const n = antes?.count ?? pos.count;
   const saida = pos.count > 65535 ? new Uint32Array(n) : new Uint16Array(n);
-  const canto = (i: number): number => (antes ? antes.getX(i) : i);
-  const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+  const lista = antes?.array;
+  const ponto = pos.array;
+  // O produto vetorial mede o dobro da área; comparar ao quadrado poupa a raiz.
+  const minima = (areaMinima * 2) ** 2;
   let grandes = 0;
   let pequenos = n;
   for (let i = 0; i < n; i += 3) {
-    const [p, q, r] = [canto(i), canto(i + 1), canto(i + 2)];
-    a.fromBufferAttribute(pos, p);
-    b.fromBufferAttribute(pos, q).sub(a);
-    c.fromBufferAttribute(pos, r).sub(a);
-    // O produto vetorial mede o dobro da área.
-    const onde = b.cross(c).length() >= areaMinima * 2 ? (grandes += 3) - 3 : (pequenos -= 3);
+    const p = lista ? lista[i]! : i;
+    const q = lista ? lista[i + 1]! : i + 1;
+    const r = lista ? lista[i + 2]! : i + 2;
+    const x = ponto[p * 3]!;
+    const y = ponto[p * 3 + 1]!;
+    const z = ponto[p * 3 + 2]!;
+    const ax = ponto[q * 3]! - x;
+    const ay = ponto[q * 3 + 1]! - y;
+    const az = ponto[q * 3 + 2]! - z;
+    const bx = ponto[r * 3]! - x;
+    const by = ponto[r * 3 + 1]! - y;
+    const bz = ponto[r * 3 + 2]! - z;
+    const onde = (ay * bz - az * by) ** 2 + (az * bx - ax * bz) ** 2 + (ax * by - ay * bx) ** 2 >= minima ? (grandes += 3) - 3 : (pequenos -= 3);
     saida[onde] = p;
     saida[onde + 1] = q;
     saida[onde + 2] = r;

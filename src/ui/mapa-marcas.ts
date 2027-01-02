@@ -3,7 +3,7 @@ import type { Gps } from '../gameplay/gps';
 import type { TipoLocal } from '../world/cidade-dados';
 
 /** Desenhos que o minimapa e o mapa grande dividem: ícones, seta do jogador e linha do GPS. */
-export type TipoMarca = TipoLocal | 'casa' | 'passeio' | 'moto' | 'destino' | 'marcado' | 'policia' | 'bloqueio' | 'radar' | 'blitz' | 'baile';
+export type TipoMarca = TipoLocal | 'casa' | 'passeio' | 'moto' | 'destino' | 'marcado' | 'policia' | 'bloqueio' | 'radar' | 'blitz' | 'baile' | 'hospital' | 'bar';
 
 export interface Marcador {
   x: number;
@@ -57,7 +57,7 @@ export function desenharSeta(c: CanvasRenderingContext2D, x: number, y: number, 
   c.restore();
 }
 
-const LETRAS: Partial<Record<TipoMarca, string>> = { qg: 'Q', desmanche: 'D', oficina: 'O', delegacia: 'L', autoescola: 'A', radar: 'R', policia: 'P', bloqueio: 'B', blitz: 'B' };
+const LETRAS: Partial<Record<TipoMarca, string>> = { qg: 'Q', desmanche: 'D', oficina: 'O', delegacia: 'L', autoescola: 'A', radar: 'R', policia: 'P', bloqueio: 'B', blitz: 'B', hospital: 'H', bar: 'V' };
 
 /** Bolinha com um desenho simples: letra, casinha, árvore, moto ou ponto de destino. */
 export function desenharMarcador(c: CanvasRenderingContext2D, tipo: TipoMarca, x: number, y: number, raio: number): void {
@@ -75,12 +75,46 @@ export function desenharMarcador(c: CanvasRenderingContext2D, tipo: TipoMarca, x
     c.textBaseline = 'middle';
     c.fillText(letra, x, y + 0.5);
   } else if (tipo === 'destino') circulo(c, x, y, raio * 0.35, COR.tinta);
-  else if (tipo === 'casa') desenharCasinha(c, x, y, raio);
+  else if (tipo === 'casa' || tipo === 'morada') desenharCasinha(c, x, y, raio);
   else if (tipo === 'passeio') {
     retanguloCheio(c, x - raio * 0.1, y, raio * 0.2, raio * 0.6, COR.cal);
     circulo(c, x, y - raio * 0.15, raio * 0.45, COR.cal);
   } else if (tipo === 'baile') desenharNota(c, x, y, raio);
   else desenharMotinha(c, x, y, raio);
+}
+
+/** Perguntar pela fonte também custa: depois do primeiro sim, não pergunta mais. */
+let fontePronta = false;
+const carimbos = new Map<string, HTMLCanvasElement>();
+/** Um desenho pequeno, feito uma vez e copiado depois: escrever a letra de novo a cada quadro era o que mais pesava no minimapa. */
+export function carimbar(
+  c: CanvasRenderingContext2D, nome: string, x: number, y: number, raio: number, nitidez: number,
+  desenhar: (c: CanvasRenderingContext2D, x: number, y: number) => void,
+): void {
+  // Sem a fonte do jogo ainda, guardar deixaria a letra errada para sempre.
+  fontePronta ||= document.fonts.check('12px "Lilita One"');
+  if (!fontePronta) {
+    desenhar(c, x, y);
+    return;
+  }
+  const chave = `${nome} ${nitidez}`;
+  const meio = Math.ceil(raio + 2);
+  let carimbo = carimbos.get(chave);
+  if (!carimbo) {
+    carimbo = document.createElement('canvas');
+    carimbo.width = carimbo.height = Math.ceil(meio * 2 * nitidez);
+    const d = contexto(carimbo);
+    d.scale(nitidez, nitidez);
+    desenhar(d, meio, meio);
+    carimbos.set(chave, carimbo);
+  }
+  c.drawImage(carimbo, x - meio, y - meio, carimbo.width / nitidez, carimbo.height / nitidez);
+}
+
+export function carimbarMarcador(c: CanvasRenderingContext2D, tipo: TipoMarca, x: number, y: number, raio: number, nitidez: number): void {
+  // O alfinete é um só, e a ponta dele não fica no meio.
+  if (tipo === 'marcado') desenharMarcador(c, tipo, x, y, raio);
+  else carimbar(c, `${tipo} ${raio.toFixed(1)}`, x, y, raio + 2, nitidez, (d, a, b) => desenharMarcador(d, tipo, a, b, raio));
 }
 
 /** Nota de música: o baile. */

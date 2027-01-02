@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Qua
 import { MOTO as M } from '../config/ajustes';
 import { formaDaRua, FORMAS, raioPneu, type CoresDaMoto, type FormaMoto } from '../config/motos';
 import { PECAS_MOTO } from '../config/dano';
+import { ENCAIXES } from '../config/equipamentos';
 import { DESENHO, MOTO_VISUAL } from '../config/motos-visual';
 import { semDano, temDano, type Dano } from '../gameplay/dano';
 import type { VisualMoto } from '../gameplay/garagem';
@@ -15,6 +16,8 @@ import type { PoseMoto } from './moto';
 import { PecasAmassadas, tortoDe, type TintasDoRisco, type Torto } from './moto-amassada';
 
 const CIMA = new Vector3(0, 1, 0);
+/** Caminho da roda no garfo, refeito a cada uso. */
+const EIXO = new Vector3();
 
 /** Ordem das tintas na paleta da moto. O vidro da bolha é transparente e tem material próprio. */
 const TINTAS = ['tinta', 'preto', 'metal', 'motor', 'farol', 'lanterna', 'detalhe', 'pisca', 'pneu', 'aro', 'disco', 'placa', 'ouro', 'cinza', 'queimado', 'filete', 'protetor', 'garfo', 'faixa', 'letras'] as const;
@@ -87,6 +90,7 @@ function pegarMolde(chave: string, criar: () => readonly PecaPronta[], topo: num
  */
 function acabar({ tinta, geometria: g }: PecaPronta, topo: number | null): void {
   const pos = g.getAttribute('position');
+  if (!g.getAttribute('mola')) g.setAttribute('mola', new BufferAttribute(new Float32Array(pos.count), 1));
   let d = g.getAttribute('desenho') as BufferAttribute | undefined;
   if (!d) {
     const qual = tinta === 'tinta' || tinta === 'detalhe' ? DESENHO.pintura : DESENHO.liso;
@@ -141,6 +145,13 @@ export class ModeloMoto {
   readonly apoios: Apoios;
   private readonly rolagem = new Group();
   private readonly empino = new Group();
+  /** O que fica em cima das molas: a moto toda, menos as rodas. */
+  private readonly suspenso = new Group();
+  /** Altura do eixo e metade da distância entre as rodas: o corpo inclina em volta daí. */
+  private readonly eixos: { altura: number; meio: number };
+  private readonly sobe = new Vector3();
+  /** Onde fica o centro da roda da frente sem mola, já com a batida. */
+  private readonly rodaAgora = new Vector3();
   /** Tudo que vira junto: guidão, garfo, farol, espelhos, para-lama e a roda da frente. */
   private readonly direcao: Object3D;
   private readonly direcaoReta = new Quaternion();
@@ -183,7 +194,9 @@ export class ModeloMoto {
     const corpo = new Group();
     corpo.position.set(0, -raioTras, eixo);
     this.empino.add(corpo);
-    corpo.add(this.assento);
+    corpo.add(this.suspenso);
+    this.suspenso.add(this.assento);
+    this.eixos = { altura: raioTras, meio: eixo };
 
     if (externo) {
       corpo.add(externo);
@@ -211,17 +224,17 @@ export class ModeloMoto {
       if (m.vidro) por(m.vidro, new MeshStandardMaterial({ color: '#9fb6c0', roughness: 0.1, transparent: true, opacity: 0.45 }), 'moto-vidro');
       return grupo;
     };
-    const chave = `${v.estilo} ${v.escape}`;
+    const chave = [v.estilo, v.escape, ...ENCAIXES.map((e) => v.equipamentos?.[e] ?? '-')].join(' ');
     // As duas partes saem juntas da mesma montagem.
     let pronta: MotoMontada | null = null;
-    const montada = (): MotoMontada => (pronta ??= montarMoto(forma, v.escape));
+    const montada = (): MotoMontada => (pronta ??= montarMoto(forma, v.escape, false, v.equipamentos));
     const amassavel = (qual: 'corpo' | 'frente', criar: () => readonly PecaPronta[]): Group => {
       const molde = pegarMolde(`${chave} ${qual}`, criar, qual === 'corpo' ? forma.banco.alto : null);
       const grupo = vestir(molde);
       this.partes.push({ qual, chave: `${chave} ${qual}`, malha: grupo.children[0] as Mesh, molde, amassada: null });
       return grupo;
     };
-    corpo.add(amassavel('corpo', () => montada().fixa));
+    this.suspenso.add(amassavel('corpo', () => montada().fixa));
     this.dianteira = vestir(pegarMolde(`${v.estilo} roda 0`, () => montarRoda(forma, 0)));
     this.traseira = vestir(pegarMolde(`${v.estilo} roda 1`, () => montarRoda(forma, 1)));
     this.traseira.position.set(0, raioTras, -eixo);
@@ -233,8 +246,10 @@ export class ModeloMoto {
     const pecas = amassavel('frente', () => montada().frente);
     pecas.position.copy(direcao.pivo).negate();
     this.direcao.add(pecas, this.dianteira);
-    corpo.add(this.direcao, this.traseira);
+    this.suspenso.add(this.direcao);
+    corpo.add(this.traseira);
     this.rodaReta.copy(this.dianteira.position);
+    this.rodaAgora.copy(this.rodaReta);
     // A roda gira no eixo dela e só depois sai do prumo.
     this.dianteira.rotation.order = 'ZYX';
   }
@@ -249,6 +264,7 @@ export class ModeloMoto {
     this.torto = batida ? tortoDe(d) : RETO;
     this.dianteira.position.copy(this.rodaReta);
     this.dianteira.position.z -= this.torto.recuo;
+    this.rodaAgora.copy(this.dianteira.position);
     this.dianteira.rotation.z = this.torto.roda;
     this.dianteira.rotation.y = this.torto.roda * 0.6;
     this.pendente = null;
@@ -290,6 +306,8 @@ export class ModeloMoto {
       let recorte = recortes.get(nome);
       if (!recorte) {
         recortes.set(nome, (recorte = recortar(molde.opaco, trechos)));
+        // Fora da moto, a peça não segue mais a suspensão.
+        (recorte.geometria.getAttribute('mola').array as Float32Array).fill(0);
         compartilhar(recorte.geometria);
       }
       malha.updateWorldMatrix(true, false);
@@ -323,13 +341,35 @@ export class ModeloMoto {
       this.raiz.position.copy(p.solta.pos);
       this.raiz.quaternion.copy(p.solta.rot);
       this.rolagem.position.y = this.rolagem.rotation.z = this.empino.rotation.x = 0;
+      this.suspender(0, 0);
       return;
     }
     this.raiz.position.set(p.x, p.y, p.z);
     this.raiz.rotation.set(-p.ladeira, p.angulo, 0);
     this.rolagem.rotation.z = p.rolagem;
     this.empino.rotation.x = -p.th;
+    this.suspender(p.garfo ?? 0, p.balanca ?? 0);
     this.dianteira.rotation.x = this.traseira.rotation.x = p.rodas;
+  }
+
+  /** Quanto o meio da moto desceu agora (m). */
+  get desceu(): number {
+    return -this.sobe.y;
+  }
+
+  /** As rodas ficam no chão; o corpo desce o que cada uma entrou, e as peças presas a elas sobem de volta. */
+  private suspender(frente: number, tras: number): void {
+    // No modelo próprio (.glb) não dá para separar o garfo do resto.
+    if (!this.material) return;
+    const { altura, meio } = this.eixos;
+    const giro = Math.asin((frente - tras) / (meio * 2));
+    // Gira em volta da altura do eixo, para as rodas não andarem para a frente nem para trás.
+    this.sobe.set(0, altura * (1 - Math.cos(giro)) - (frente + tras) / 2, -altura * Math.sin(giro));
+    this.suspenso.position.copy(this.sobe);
+    this.suspenso.rotation.x = giro;
+    EIXO.copy(this.eixoDirecao).multiplyScalar(frente / this.eixoDirecao.y);
+    this.dianteira.position.copy(this.rodaAgora).add(EIXO);
+    this.material.suspender(EIXO, tras);
   }
 
   /** Libera a memória de vídeo. Os moldes ficam: outras motos usam. */

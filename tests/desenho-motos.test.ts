@@ -1,6 +1,7 @@
 import { Box3, Color, InstancedMesh, Matrix4, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { FORMAS, FORMAS_DA_RUA, raioPneu } from '../src/config/motos';
+import { MOTOS_DO_BONDE } from '../src/config/morro';
+import { formaDaRua, FORMAS, FORMAS_DA_RUA, raioPneu } from '../src/config/motos';
 import { DesenhoMotos } from '../src/vehicles/desenho-motos';
 import type { PoseMotoNpc } from '../src/world/vida-tipos';
 
@@ -22,7 +23,9 @@ describe('desenho das motos', () => {
     }
     const soma = (id: string, extras: string[]): number =>
       [...['pintura', 'mecanica', 'roda-frente', 'roda-tras', 'piloto'].map((n) => `${n}-${id}`), ...extras].reduce((t, n) => t + triangulos(achar(d, n)), 0);
-    for (const id of FORMAS_DA_RUA) expect(soma(id, [`camisa-${id}`, 'capacetes']), id).toBeLessThan(6500);
+    // As grandes são só do bonde: poucas de cada vez, como as da polícia.
+    const grandes = new Set<string>(MOTOS_DO_BONDE.map(formaDaRua));
+    for (const id of FORMAS_DA_RUA) expect(soma(id, [`camisa-${id}`, 'capacetes']), id).toBeLessThan(grandes.has(id) ? 7000 : 6500);
     expect(soma('policia', [])).toBeLessThan(7000);
   });
 
