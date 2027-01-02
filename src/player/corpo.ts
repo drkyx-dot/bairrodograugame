@@ -1,9 +1,9 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, CapsuleGeometry, CylinderGeometry, Euler, Matrix4, Quaternion, SphereGeometry, TorusGeometry, Vector3,
+  BoxGeometry, CatmullRomCurve3, TubeGeometry, BufferAttribute, BufferGeometry, CapsuleGeometry, CylinderGeometry, Euler, Matrix4, Quaternion, SphereGeometry, TorusGeometry, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  BRACO_CORPO as B, CABECA as H, DOBRAS as D, JUNTAS as J, MALHA_CORPO, PERNA_CORPO as P, SAPATO, TRONCO as T, type Anel,
+  BRACO_CORPO as B, CABECA as H, CONTORNO, CORTA_VENTO as CV, DOBRAS as D, JUNTAS as J, MALHA_CORPO, PERNA_CORPO as P, SAPATO, TRONCO as T, type Anel,
 } from '../config/corpo';
 import { compartilhar } from '../world/nivel';
 import type { Forma, NomeTinta } from './modelo';
@@ -110,26 +110,49 @@ export function tubo(aneis: readonly Anel[], o: Tubo): BufferGeometry {
   return g;
 }
 
+/** Largura, frente e trás do contorno em uma altura, com passagem macia entre as linhas da tabela. */
+function contorno(y: number): readonly [number, number, number] {
+  const k = Math.max(0, CONTORNO.findIndex((c, i) => i > 0 && y >= c[0]) - 1);
+  const i = y < CONTORNO.at(-1)![0] ? CONTORNO.length - 2 : k;
+  const [a, b] = [CONTORNO[i]!, CONTORNO[i + 1]!];
+  const t = Math.min(1, Math.max(0, (y - a[0]) / (b[0] - a[0])));
+  const [p, n] = [CONTORNO[Math.max(0, i - 1)]!, CONTORNO[Math.min(CONTORNO.length - 1, i + 2)]!];
+  const c = (q: 1 | 2 | 3): number =>
+    0.5 * (2 * a[q] + (b[q] - p[q]) * t + (2 * p[q] - 5 * a[q] + 4 * b[q] - n[q]) * t * t + (3 * a[q] - p[q] - 3 * b[q] + n[q]) * t ** 3);
+  return [c(1), c(2), c(3)];
+}
+
 /** Ponto da superfície da cabeça, medido do centro dela. `a`: volta (0 = rosto); `f`: do topo (0) ao queixo (pi). */
 export function pontoDaCabeca(a: number, f: number, folga = 0, rosto = true): [number, number, number] {
-  const [dx, dy, dz] = [Math.sin(f) * Math.sin(a), Math.cos(f), Math.sin(f) * Math.cos(a)];
-  const baixo = subida(0.1, -0.95, dy);
-  // O queixo estreita, a nuca recolhe e a testa fica um pouco reta.
-  let x = dx * (H.larg + folga) * (1 - 0.17 * baixo) * (1 + 0.05 * monte(dy, 0.25, 0.35));
-  const y = dy * (H.alt + folga);
-  let z = dz * (H.prof + folga) * (dz > 0 ? 0.97 - 0.1 * baixo : 1 - 0.42 * baixo) + baixo * 0.018;
-  if (!rosto || dz <= 0) return [x, y, z];
+  const y = Math.cos(f) * H.alt;
+  const [larg, frente, tras] = contorno(y);
+  const r = Math.sin(f);
+  // O rosto é mais chato que um ovo; atrás, a cabeça é redonda.
+  const [s, c] = [Math.sin(a), Math.cos(a)];
+  const e = c > 0 ? 0.88 : 1;
+  let x = Math.sign(s) * Math.abs(s) ** (c > 0 ? 0.94 : 1) * r * H.larg * larg;
+  let z = Math.sign(c) * Math.abs(c) ** e * r * H.prof * (c > 0 ? frente : tras);
+  const inteiro = Math.hypot(x, z) || 1;
+  x *= 1 + folga / Math.max(0.03, inteiro);
+  z *= 1 + folga / Math.max(0.03, inteiro);
+  const alto = y + folga * Math.cos(f);
+  if (!rosto || c <= 0) return [x, alto, z];
   const lado = Math.abs(x);
-  z -= 0.011 * monte(lado, 0.038, 0.019) * monte(y, 0.004, 0.014);
-  z += 0.005 * monte(lado, 0.034, 0.03) * monte(y, 0.03, 0.009);
-  z += 0.005 * monte(lado, 0.052, 0.022) * monte(y, -0.028, 0.02);
-  // Nariz: cresce da testa até a ponta; as asas ficam dos lados dela.
-  z += (0.007 + 0.017 * subida(0.014, -0.03, y)) * monte(x, 0, 0.0115) * subida(-0.046, -0.036, y) * subida(0.03, 0.008, y);
-  z += 0.009 * monte(lado, 0.013, 0.008) * monte(y, -0.034, 0.008);
-  z += 0.006 * monte(x, 0, 0.026) * monte(y, -0.066, 0.016);
-  z += 0.008 * monte(x, 0, 0.026) * monte(y, -0.112, 0.018);
-  x *= 1 + 0.03 * monte(y, -0.03, 0.03);
-  return [x, y, z];
+  // Órbitas, arco da sobrancelha, maçãs do rosto.
+  z -= 0.009 * monte(lado, 0.034, 0.017) * monte(y, 0.009, 0.013);
+  z += 0.0045 * monte(lado, 0.033, 0.026) * monte(y, 0.033, 0.01);
+  z += 0.0055 * monte(lado, 0.056, 0.02) * monte(y, -0.026, 0.019);
+  z -= 0.003 * monte(lado, 0.06, 0.02) * monte(y, -0.07, 0.022);
+  // Olho: leve volume da pálpebra.
+  z += 0.0042 * monte(lado, 0.035, 0.0125) * monte(y, 0.0075, 0.0085);
+  // Nariz: dorso, ponta e asas.
+  z += (0.006 + 0.016 * subida(0.018, -0.026, y)) * monte(x, 0, 0.0125) * subida(-0.043, -0.032, y) * subida(0.034, 0.008, y);
+  z += 0.0125 * monte(lado, 0.0135, 0.0085) * monte(y, -0.0315, 0.0085);
+  // Lábios, o vão embaixo deles e o queixo.
+  z += 0.0075 * monte(x, 0, 0.03) * monte(y, -0.0655, 0.0125);
+  z -= 0.003 * monte(x, 0, 0.026) * monte(y, -0.0885, 0.008);
+  z += 0.005 * monte(x, 0, 0.024) * monte(y, -0.112, 0.016);
+  return [x, alto, z];
 }
 
 /** Casca em volta da cabeça. Os lados se concentram no rosto, que tem mais detalhe. */
@@ -166,9 +189,61 @@ function cascaDaCabeca(folga: number, lados: number, aneis: number, rosto: boole
 export function cabeloRente(folga: number): BufferGeometry {
   return cascaDaCabeca(folga, M.cabeloLados, M.cabeloAneis, false, (a, y) => {
     const volta = Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
-    const linha = 0.07 - 0.062 * subida(0.75, 1.15, volta) - 0.062 * subida(1.55, 2.1, volta);
+    const linha = 0.073 - 0.062 * subida(0.85, 1.1, volta) - 0.062 * subida(1.55, 2.1, volta);
     return subida(linha - 0.008, linha + 0.012, y);
   });
+}
+
+/**
+ * Mecha colada na cabeça, da testa à nuca: serve de trança nagô, moicano e topete. `lado`: quanto fica para o lado (rad);
+ * `de` e `ate`: começo e fim da volta por cima (0 = frente, meia volta = atrás). Altura no corpo de pé, a partir do chão.
+ */
+export function mecha(lado: number, de: number, ate: number, passos: number, meia: number, altura: (t: number) => number): BufferGeometry {
+  const gomos = 6;
+  const pos: number[] = [];
+  const indice: number[] = [];
+  for (let i = 0; i <= passos; i++) {
+    const t = i / passos;
+    const b = de + (ate - de) * t;
+    for (let j = 0; j <= gomos; j++) {
+      const u = (j / gomos) * 2 - 1;
+      const c = lado + (u * meia) / 0.11;
+      const [dx, dy, dz] = [Math.sin(c), Math.cos(c) * Math.sin(b), Math.cos(c) * Math.cos(b)];
+      const sobe = i === 0 || i === passos ? 0 : altura(t) * Math.sqrt(1 - u * u);
+      const [x, y, z] = pontoDaCabeca(Math.atan2(dx, dz), Math.acos(Math.min(1, Math.max(-1, dy))), -0.004 + sobe, false);
+      pos.push(x, y + J.cintura + H.y, z + H.z);
+      if (!i || !j) continue;
+      const k = pos.length / 3 - 1;
+      const w = gomos + 1;
+      indice.push(k - w - 1, k - 1, k - w, k - w, k - 1, k);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setIndex(indice);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Cachos soltos por toda a cabeça, menos no rosto. */
+export function cachos(quantos: number, raio: number): BufferGeometry {
+  const pecas: BufferGeometry[] = [];
+  const sorte = (k: number): number => { const v = Math.sin(k * 78.23) * 43758.5453; return v - Math.floor(v); };
+  for (let k = 0; k < quantos; k++) {
+    // Espiral que espalha os pontos por igual, do topo para baixo.
+    const f = Math.acos(1 - (1.42 * (k + 0.5)) / quantos);
+    const a = Math.atan2(Math.sin(k * 2.39996), Math.cos(k * 2.39996));
+    const y = Math.cos(f) * H.alt;
+    const volta = Math.abs(a);
+    const linha = 0.088 - 0.06 * subida(0.85, 1.1, volta) - 0.085 * subida(1.55, 2.1, volta);
+    if (y < linha) continue;
+    const r = raio * (0.85 + sorte(k) * 0.35);
+    const [x, h, z] = pontoDaCabeca(a, f, 0.012, false);
+    pecas.push(new SphereGeometry(r, 7, 5).scale(1, 0.9, 1).rotateZ(sorte(k + 9) * 3).translate(x, h + J.cintura + H.y, z + H.z));
+  }
+  const g = mergeGeometries(pecas);
+  for (const p of pecas) p.dispose();
+  return g;
 }
 
 /** Tudo o que se vê do corpo, em uma peça só presa ao esqueleto. */
@@ -205,7 +280,8 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], detalhe: key
     por(g.applyMatrix4(new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromEuler(new Euler(...giro)), new Vector3(...escala))), tinta, [[osso, 1]]);
 
   const { molde } = f;
-  const grosso = molde === 'moletom' || molde === 'jaqueta';
+  const vento = molde === 'corta-vento';
+  const grosso = molde === 'moletom' || molde === 'jaqueta' || vento;
   const comprida = grosso || molde === 'comprida';
   const [meioOmbro, altoOmbro] = [J.ombro[0], J.cintura + J.ombro[1]];
 
@@ -225,8 +301,8 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], detalhe: key
   const pele = molde === 'regata' ? T.corpo : T.corpo.slice(5);
   por(tubo(pele, { lados: M.tronco }), 'pele', (v) => (v.y > 1.44 ? pescoco(v) : pesoCamisa(v)), (v) => 1 - 0.35 * subida(1.5, 1.55, v.y) - 0.3 * (molde === 'regata' ? 0 : subida(1.5, 1.47, v.y)));
 
-  const perfil: readonly Anel[] = grosso ? T.camisa.map(([y, l, q, z = 0]) => [y, l + 0.01, q + 0.01, z] as const) : T.camisa;
-  const dobras = grosso ? D.grosso : D.camisa;
+  const perfil: readonly Anel[] = vento ? CV.tronco : grosso ? T.camisa.map(([y, l, q, z = 0]) => [y, l + 0.01, q + 0.01, z] as const) : T.camisa;
+  const dobras = vento ? CV.dobras : grosso ? D.grosso : D.camisa;
   /** Faixa de outra cor, colada por fora da camisa, entre duas alturas. */
   const faixa = (de: number, ate: number, tinta: NomeTinta, folga = 0.0022): void => {
     const fina = afinar(perfil, 0.006).filter(([y]) => y >= de - 0.004 && y <= ate + 0.004);
@@ -245,6 +321,8 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], detalhe: key
   } else {
     por(tubo(perfil, { lados: M.tronco, dobras, semente: 1.3, quina: 2.25, comeco: 'barra' }), 'camisa', pesoCamisa, sombraTronco);
   }
+  /** Gola e punhos da mesma cor da camisa. */
+  const lisa = molde === 'lisa' || molde === 'social';
   if (molde === 'faixa') faixa(1.1, 1.29, 'faixa');
   if (molde === 'camiseta' && !longe) faixa(1.17, 1.225, 'faixa');
   if (molde === 'time') faixa(1.09, 1.29, 'faixa');
@@ -276,11 +354,41 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], detalhe: key
     }
     dura(new CylinderGeometry(0.08, 0.096, 0.07, 20, 2, true, Math.PI * 0.17, Math.PI * 1.66), 'camisa', OSSOS.tronco, 0, 1.49, -0.006);
     dura(new TorusGeometry(0.08, 0.009, 6, 22, Math.PI * 1.66).rotateX(Math.PI / 2).rotateY(Math.PI * 1.33), 'camisa', OSSOS.tronco, 0, 1.525, -0.006);
-  } else if (molde !== 'regata' && !longe) gola('faixa', 0.0115);
+  } else if (vento) {
+    if (!longe) por(gorro(), 'camisa', noTronco, (v) => 1 - 0.3 * subida(1.47, 1.43, v.y) * subida(-0.02, 0.06, v.z));
+    if (!longe) gola('branco', 0.009);
+  } else if (molde === 'social') {
+    // Gola aberta, tira dos botões e botões.
+    dura(new CylinderGeometry(0.078, 0.098, 0.05, 20, 2, true, Math.PI * 0.22, Math.PI * 1.56), 'camisa', OSSOS.tronco, 0, 1.482, -0.006);
+    dura(new TorusGeometry(0.078, 0.0065, 6, 22, Math.PI * 1.56).rotateX(Math.PI / 2).rotateY(Math.PI * 1.28), 'camisa', OSSOS.tronco, 0, 1.507, -0.006);
+    por(pedacoDaFrente(perfil, 0.92, 1.4, 0.085, 0.0035), 'camisa', noTronco);
+    if (!longe) {
+      const fina = afinar(perfil, 0.01);
+      for (let y = 0.97; y < 1.39; y += 0.085) {
+        const anel = fina.find(([v]) => v >= y)!;
+        dura(new CylinderGeometry(0.0052, 0.0052, 0.003, 8).rotateX(Math.PI / 2), 'branco', OSSOS.tronco, 0, y, anel[3] + anel[2] + 0.0085);
+      }
+    }
+  } else if (molde !== 'regata' && !longe) gola(lisa ? 'camisa' : 'faixa', 0.0115);
   if (f.corrente) {
-    const solta = grosso ? 0.014 : 0;
-    dura(new TorusGeometry(0.088, 0.0055, 6, 30), 'corrente', OSSOS.tronco, 0, 1.4, 0.046 + solta, [Math.PI / 2 + 0.68, 0, 0], [1, 1.12, 1]);
-    dura(new CylinderGeometry(0.018, 0.018, 0.007, 16), 'corrente', OSSOS.tronco, 0, 1.325, 0.139 + solta, [Math.PI / 2 - 0.1, 0, 0]);
+    // Segue a superfície da roupa, dos lados do pescoço até o meio do peito.
+    const grossa = f.corrente === 'grossa';
+    const r = grossa ? 0.0085 : 0.0042;
+    const fina = afinar(molde === 'regata' ? T.corpo : perfil, 0.008);
+    const naFrente = (x: number, y: number): number => {
+      const [, l, q, z] = fina.find(([v]) => v >= y) ?? fina.at(-1)!;
+      return z + q * (1 - Math.min(0.96, Math.abs(x) / l) ** 2.25) ** (1 / 2.25) + dobras * 1.1;
+    };
+    const fundo = grossa ? 1.318 : 1.335;
+    const pontos: Vector3[] = [];
+    for (let k = -8; k <= 8; k++) {
+      const t = k / 8;
+      const [x, y] = [0.094 * Math.sin((t * Math.PI) / 2), fundo + (1.468 - fundo) * Math.abs(t) ** 2.1];
+      pontos.push(new Vector3(x, y, naFrente(x, y) + r * 0.7));
+    }
+    por(new TubeGeometry(new CatmullRomCurve3(pontos), longe ? 10 : 40, r, 6), 'corrente', noTronco);
+    const raio = grossa ? 0.027 : 0.016;
+    dura(new CylinderGeometry(raio, raio, 0.008, 22), 'corrente', OSSOS.tronco, 0, fundo - raio * 0.9, naFrente(0, fundo - raio) + 0.007, [Math.PI / 2 - 0.08, 0, 0]);
   }
 
   // --- Cintura da calça ---
@@ -317,15 +425,22 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], detalhe: key
     const tintaPele: NomeTinta = comprida ? 'pele' : 'braco';
     por(noOmbro(tubo(pelado, { lados: M.braco, comeco: molde === 'regata' ? 'fechado' : 'aberto' })), tintaPele, pesoBraco, (v) => sombraBraco(v) * (curto ? 1 - 0.4 * subida(1.13, 1.19, v.y) : 1));
     if (molde !== 'regata') {
-      const manga = curto ? B.curta : grosso ? B.grossa : B.comprida;
+      const manga = curto ? B.curta : vento ? CV.manga : grosso ? B.grossa : B.comprida;
       por(noOmbro(tubo(manga, { lados: M.braco + 1, comeco: 'fechado', fim: 'barra', dobras, semente: 2 + i * 1.7 })), 'camisa', pesoBraco, sombraBraco);
       // Barra da manga, de outra cor.
       const [y, l, q] = manga.at(-1)!;
-      if (molde !== 'jaqueta' && !longe) {
+      if (molde !== 'jaqueta' && !vento && !longe) {
         const alta = curto ? 0.022 : 0.03;
         const [, l2, q2] = afinar(manga, 0.005).find(([v]) => v <= y + alta)!;
-        por(noOmbro(tubo([[y + alta, l2 + 0.003, q2 + 0.003], [y - 0.002, l + 0.003, q + 0.003]], { lados: M.braco + 1, fim: 'barra' })), 'faixa', pesoBraco);
+        por(noOmbro(tubo([[y + alta, l2 + 0.003, q2 + 0.003], [y - 0.002, l + 0.003, q + 0.003]], { lados: M.braco + 1, fim: 'barra' })), lisa ? 'camisa' : 'faixa', pesoBraco);
       }
+    }
+    if (vento && lado > 0 && !longe) {
+      // Relógio, por cima do punho.
+      const y = altoOmbro - 0.505;
+      por(tubo([[y + 0.011, 0.034, 0.039], [y - 0.011, 0.033, 0.038]], { lados: 14, comeco: 'barra', fim: 'barra' }).translate(lado * meioOmbro, 0, 0), 'visor', [[OSSOS.mao[i], 0.6], [OSSOS.cotovelo[i], 0.4]]);
+      dura(new CylinderGeometry(0.019, 0.02, 0.012, 16), 'frisoCasco', OSSOS.mao[i], lado * (meioOmbro + 0.036), y, 0, [0, 0, Math.PI / 2]);
+      dura(new CylinderGeometry(0.0155, 0.0155, 0.014, 16), 'visor', OSSOS.mao[i], lado * (meioOmbro + 0.0365), y, 0, [0, 0, Math.PI / 2]);
     }
     mao(lado, i);
 
@@ -348,7 +463,14 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], detalhe: key
     if (f.barra === 'jeans' && !longe) {
       // Barra dobrada e bolso de trás.
       por(naPerna(tubo([[-0.772, 0.0615, 0.0675], [-0.802, 0.0625, 0.0695]], { lados: M.perna + 2, comeco: 'barra', fim: 'barra' })), 'perna', pesoPerna, () => 1.12);
-      por(new BoxGeometry(0.085, 0.09, 0.008, 2, 2, 1).rotateX(0.08).translate(lado * 0.088, 0.9, -0.124), 'bermuda', [[OSSOS.tronco, 0.6], [OSSOS.quadril[i], 0.4]], () => 0.86);
+      por(new BoxGeometry(0.085, 0.09, 0.008, 2, 2, 1).rotateX(0.08).translate(lado * 0.088, vento ? 0.858 : 0.9, vento ? -0.121 : -0.124), 'bermuda', [[OSSOS.tronco, 0.6], [OSSOS.quadril[i], 0.4]], () => 0.86);
+    }
+    if (f.barra === 'cargo') {
+      // Bolso com tampa na lateral da coxa.
+      const bolso = (l: number, a: number, q: number, x: number, y: number): void =>
+        por(new BoxGeometry(l, a, q, 1, 2, 2).translate(lado * (meioQuadril + x), altoQuadril + y, 0), 'perna', pesoPerna, () => (a > 0.1 ? 0.92 : 1.08));
+      bolso(0.022, 0.14, 0.112, 0.086, -0.25);
+      if (!longe) bolso(0.027, 0.045, 0.118, 0.0875, -0.19);
     }
     if (f.barra === 'moletom') {
       const fina = tubo(calca.slice(1), { lados: M.perna + 2, dobras: D.calca, semente: 3 + i * 2.1, folga: 0.0025 });
@@ -361,7 +483,7 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], detalhe: key
   if (longe) return unir();
   const naCabeca: Pesos = [[OSSOS.cabeca, 1]];
   const yc = J.cintura + H.y;
-  por(cascaDaCabeca(0, M.cabecaLados, M.cabecaAneis, true), 'pele', naCabeca, (v) => 1 - 0.3 * monte(Math.abs(v.x), 0.036, 0.018) * monte(v.y - yc, 0.008, 0.013) - 0.3 * subida(-0.11, -0.136, v.y - yc));
+  por(cascaDaCabeca(0, M.cabecaLados, M.cabecaAneis, true), 'pele', naCabeca, (v) => 1 - 0.16 * monte(Math.abs(v.x), 0.034, 0.02) * monte(v.y - yc, 0.012, 0.013) - 0.34 * subida(-0.108, -0.137, v.y - yc));
   const noRosto = (x: number, y: number): number => {
     // Acha a superfície do rosto em cima daquele ponto.
     let [a, fi] = [Math.asin(Math.min(0.9, Math.abs(x) / H.larg)), Math.acos(y / H.alt)];
@@ -373,23 +495,15 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], detalhe: key
     return pontoDaCabeca(a, fi)[2] + H.z;
   };
   for (const s of [-1, 1]) {
-    const z = noRosto(0.037, 0.004);
-    dura(new SphereGeometry(0.0145, M.miudos, 6), 'branco', OSSOS.cabeca, s * 0.037, yc + 0.003, z - 0.0055, [0, s * 0.18, 0], [1.1, 0.78, 0.8]);
-    dura(new SphereGeometry(0.0072, M.miudos, 4), 'olhos', OSSOS.cabeca, s * 0.0365, yc + 0.003, z + 0.0025, [0, s * 0.1, 0], [1, 1, 0.5]);
-    // Pálpebra de cima e de baixo.
-    dura(new SphereGeometry(0.016, M.miudos + 1, 4, 0, Math.PI * 2, 0, Math.PI * 0.37), 'pele', OSSOS.cabeca, s * 0.037, yc + 0.0025, z - 0.006, [0.12, s * 0.18, 0], [1.1, 0.85, 0.85]);
-    dura(new SphereGeometry(0.016, M.miudos + 1, 3, 0, Math.PI * 2, Math.PI * 0.7, Math.PI * 0.3), 'pele', OSSOS.cabeca, s * 0.037, yc + 0.0025, z - 0.006, [0, s * 0.18, 0], [1.1, 0.85, 0.85]);
-    dura(new CapsuleGeometry(0.0038, 0.03, 2, 6), 'cabelo', OSSOS.cabeca, s * 0.039, yc + 0.0275, noRosto(0.039, 0.0275) - 0.0008, [0, s * 0.35, Math.PI / 2 - s * 0.1], [1, 1, 0.7]);
     // Orelha: aba, borda e lóbulo.
-    const ox = s * 0.1015;
-    dura(new SphereGeometry(0.027, M.miudos, 6), 'pele', OSSOS.cabeca, ox, yc - 0.006, -0.004, [0, s * -0.35, 0], [0.32, 1.12, 0.72]);
-    dura(new TorusGeometry(0.0205, 0.0052, 5, 9, Math.PI * 1.45), 'pele', OSSOS.cabeca, ox + s * 0.006, yc - 0.001, -0.006, [0, Math.PI / 2 - s * 0.35, 0], [0.85, 1.25, 1]);
+    const ox = s * 0.099;
+    const giro = s * -0.38;
+    dura(new SphereGeometry(0.027, M.miudos + 2, 8), 'pele', OSSOS.cabeca, ox, yc - 0.004, -0.008, [0.12, giro, 0], [0.34, 1.16, 0.74]);
+    dura(new TorusGeometry(0.0208, 0.0046, 6, M.miudos + 8, Math.PI * 1.5), 'pele', OSSOS.cabeca, ox + s * 0.0048, yc + 0.001, -0.0105, [0, Math.PI / 2 + giro, 0], [0.78, 1.2, 1]);
+    dura(new SphereGeometry(0.0085, 8, 6), 'pele', OSSOS.cabeca, ox + s * 0.003, yc - 0.03, 0, [0, giro, 0], [0.55, 1, 0.9]);
   }
-  const boca = noRosto(0, -0.066);
-  dura(new CapsuleGeometry(0.0062, 0.03, 2, M.miudos), 'labio', OSSOS.cabeca, 0, yc - 0.0615, boca - 0.0005, [0, 0, Math.PI / 2], [0.8, 1, 0.9]);
-  dura(new CapsuleGeometry(0.0072, 0.024, 2, M.miudos), 'labio', OSSOS.cabeca, 0, yc - 0.0715, boca - 0.0005, [0, 0, Math.PI / 2], [0.85, 1, 0.95]);
-  dura(new CapsuleGeometry(0.0014, 0.038, 1, 4), 'olhos', OSSOS.cabeca, 0, yc - 0.0662, boca + 0.004, [0, 0, Math.PI / 2]);
-  por(cabeloRente(f.corte === 'raspado' ? 0.002 : 0.006), 'cabelo', naCabeca);
+  // No degradê, o cabelo de perto da pele é pintado (ver `MaterialPessoa`).
+  if (f.corte !== 'degrade') por(cabeloRente(['raspado', 'moicano', 'nago'].includes(f.corte) ? 0.002 : 0.006), 'cabelo', naCabeca);
   if (f.corte === 'trancas') {
     for (let k = 0; k < 9; k++) {
       const a = Math.PI * (0.55 + (k / 8) * 0.9);
@@ -397,16 +511,50 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], detalhe: key
       for (let g = 0; g < 7; g++) dura(new SphereGeometry(0.0165, 5, 4), 'cabelo', OSSOS.cabeca, x * (1 + g * 0.012), yc + 0.0 - g * 0.024, z - 0.002 - g * 0.001, [0, a, 0], [1, 1.15, 0.9]);
       dura(new CylinderGeometry(0.0125, 0.0125, 0.016, 8), 'friso', OSSOS.cabeca, x * 1.08, yc - 0.165, z - 0.009);
     }
+  } else if (f.corte === 'nago') {
+    // As pontas das tranças, na nuca.
+    for (let k = -2; k <= 2; k++) {
+      for (let g = 0; g < 5; g++) dura(new SphereGeometry(0.0105, 6, 4), 'cabelo', OSSOS.cabeca, k * 0.027, yc - 0.045 - g * 0.0165, -0.1 + Math.abs(k) * 0.011 - g * 0.002, [0, 0, 0], [1, 1.15, 0.95]);
+    }
+  } else if (f.corte === 'dreads') {
+    // Duas camadas de mechas grossas, dos lados para trás.
+    for (let k = 0; k < 17; k++) {
+      const dentro = k % 2;
+      const a = Math.PI * (0.52 + (k / 16) * 0.96);
+      const comprido = 0.085 + 0.065 * Math.abs(Math.sin(k * 2.7 + 0.4));
+      const r = 0.108 + dentro * 0.011;
+      dura(new CapsuleGeometry(0.0108, comprido, 2, 7), 'cabelo', OSSOS.cabeca, Math.sin(a) * r, yc + 0.035 - comprido / 2, Math.cos(a) * (r + 0.006) - 0.002, [Math.cos(a) * -0.16 + Math.sin(k * 5.1) * 0.07, 0, Math.sin(a) * 0.16 + Math.sin(k * 3.3) * 0.09]);
+    }
+  } else if (f.corte === 'cacheado') {
+    // Os cachos de baixo aparecem até com chapéu.
+    for (let k = 0; k < 15; k++) {
+      const a = Math.PI * (0.56 + (k / 14) * 0.88);
+      dura(new SphereGeometry(0.019, 7, 5), 'cabelo', OSSOS.cabeca, Math.sin(a) * 0.101, yc - 0.018 - (k % 3) * 0.017, Math.cos(a) * 0.103 + 0.004);
+    }
+  } else if (f.corte === 'rabo') {
+    por(tubo([[yc + 0.05, 0.016, 0.014, -0.118], [yc + 0.03, 0.03, 0.026, -0.14], [yc - 0.05, 0.036, 0.029, -0.166], [yc - 0.14, 0.032, 0.025, -0.18], [yc - 0.22, 0.015, 0.012, -0.184]], { lados: 14, dobras: 0.0025, comeco: 'fechado', fim: 'fechado' }), 'cabelo', naCabeca);
+    dura(new TorusGeometry(0.02, 0.0065, 6, 14), 'visor', OSSOS.cabeca, 0, yc + 0.042, -0.122, [Math.PI / 2 - 0.6, 0, 0]);
   } else if (f.corte === 'comprido') {
     por(tubo([[yc + 0.06, 0.09, 0.05, -0.05], [yc - 0.02, 0.116, 0.062, -0.065], [yc - 0.1, 0.112, 0.052, -0.083], [yc - 0.19, 0.088, 0.032, -0.092], [yc - 0.22, 0.05, 0.016, -0.09]], { lados: 20, dobras: 0.003, comeco: 'fechado', fim: 'fechado' }), 'cabelo', (v) => {
       const w = subida(yc - 0.23, yc - 0.1, v.y);
       return [[OSSOS.tronco, 1 - w], [OSSOS.cabeca, w]];
     });
   }
+  if (f.brinco) for (const s of [-1, 1]) dura(new SphereGeometry(0.0058, 8, 6), 'brinco', OSSOS.cabeca, s * 0.1055, yc - 0.033, 0.003);
   if (f.oculos) {
     for (const s of [-1, 1]) {
-      dura(new SphereGeometry(0.031, 14, 8), 'oculos', OSSOS.cabeca, s * 0.037, yc + 0.003, noRosto(0.037, 0.004) + 0.006, [0, s * 0.28, s * -0.06], [1, 0.66, 0.24]);
-      dura(new BoxGeometry(0.004, 0.008, 0.125), 'oculos', OSSOS.cabeca, s * 0.0985, yc + 0.01, 0.06, [0, s * -0.2, 0]);
+      const z = noRosto(0.037, 0.004) + 0.006;
+      if (f.oculos === 'redondo') {
+        dura(new CylinderGeometry(0.025, 0.025, 0.005, 22).rotateX(Math.PI / 2), 'oculos', OSSOS.cabeca, s * 0.037, yc + 0.001, z + 0.003, [0, s * 0.24, 0]);
+        dura(new TorusGeometry(0.0252, 0.0026, 6, 24), 'branco', OSSOS.cabeca, s * 0.037, yc + 0.001, z + 0.004, [0, s * 0.24, 0]);
+      } else if (f.oculos === 'lupa') {
+        // Lente baixa e curva, com aro de metal.
+        dura(new SphereGeometry(0.033, 16, 8), 'oculos', OSSOS.cabeca, s * 0.037, yc + 0.004, z, [0, s * 0.34, s * 0.16], [1.06, 0.55, 0.3]);
+        dura(new TorusGeometry(0.0335, 0.0032, 6, 24), 'branco', OSSOS.cabeca, s * 0.037, yc + 0.004, z + 0.001, [0, s * 0.34, s * 0.16], [1.06, 0.55, 1]);
+      } else dura(new SphereGeometry(0.031, 14, 8), 'oculos', OSSOS.cabeca, s * 0.037, yc + 0.003, z, [0, s * 0.28, s * -0.06], [1, 0.66, 0.24]);
+// Haste: da lente à orelha, por fora da têmpora.
+      const haste = new CatmullRomCurve3([new Vector3(s * 0.066, yc + 0.009, noRosto(0.066, 0.009) + 0.006), new Vector3(s * 0.096, yc + 0.01, 0.07), new Vector3(s * 0.106, yc + 0.01, 0.03), new Vector3(s * 0.107, yc + 0.008, -0.008)]);
+      por(new TubeGeometry(haste, 10, 0.0026, 5), 'oculos', naCabeca);
     }
     dura(new CapsuleGeometry(0.003, 0.016, 2, 6), 'oculos', OSSOS.cabeca, 0, yc + 0.01, noRosto(0, 0.01) + 0.006, [0, 0, Math.PI / 2]);
   }
@@ -459,13 +607,22 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], detalhe: key
       return g.rotateX(Math.PI / 2).rotateY(lado * 0.09).translate(x0, 0, 0);
     };
     const firme: Pesos = [[osso, 1]];
+    const baixa = [[-0.078, 0.02, 0.011, 0.012], [-0.066, 0.036, 0.012, 0.012], [0, 0.04, 0.012, 0.012], [0.09, 0.051, 0.012, 0.012], [0.14, 0.045, 0.012, 0.012], [0.163, 0.02, 0.011, 0.012]] as const;
+    if (f.calcado === 'slide') {
+      // Meia branca e uma tira larga por cima.
+      por(deitado(SAPATO.pe, { lados: 14 }), 'branco', firme);
+      por(tubo([[0.05, 0.029, 0.031, -0.01], [0.085, 0.033, 0.039, -0.006], [0.14, 0.034, 0.039, -0.005], [0.2, 0.039, 0.044, -0.005]], { lados: 14, fim: 'barra' }).translate(x0, 0, 0), 'branco', [[osso, 0.5], [OSSOS.joelho[i], 0.5]]);
+      por(deitado(baixa, { lados: 14, quina: 3.5 }), 'sola', firme);
+      por(deitado([[0.022, 0.043, 0.036, 0.046], [0.055, 0.047, 0.032, 0.044], [0.095, 0.05, 0.024, 0.039]], { lados: 16, quina: 2.4, comeco: 'barra', fim: 'barra' }), 'tenis', firme);
+      return;
+    }
     if (f.calcado === 'chinelo') {
       por(deitado(SAPATO.pe, { lados: 14 }), 'pele', firme);
       por(tubo([[0.13, 0.03, 0.035, -0.006], [0.085, 0.031, 0.037, -0.006], [0.05, 0.028, 0.03, -0.01]], { lados: 12 }).translate(x0, 0, 0), 'pele', firme);
       // Dedos do pé: o dedão fica do lado de dentro.
       [[-0.029, 0.0135, 0.137], [-0.009, 0.0095, 0.143], [0.008, 0.009, 0.138], [0.022, 0.0083, 0.13], [0.034, 0.0078, 0.12]].forEach(([x, r, z]) =>
         dura(new SphereGeometry(r!, 8, 6), 'pele', osso, x0 + lado * (x! + 0.011), 0.035, z!, [0, 0, 0], [1, 0.85, 1.5]));
-      por(deitado([[-0.078, 0.02, 0.011, 0.012], [-0.066, 0.036, 0.012, 0.012], [0, 0.04, 0.012, 0.012], [0.09, 0.051, 0.012, 0.012], [0.14, 0.045, 0.012, 0.012], [0.163, 0.02, 0.011, 0.012]], { lados: 14, quina: 3.5 }), 'sola', firme);
+      por(deitado(baixa, { lados: 14, quina: 3.5 }), 'sola', firme);
       for (const s of [-1, 1]) dura(new CapsuleGeometry(0.006, 0.1, 3, 7), 'tenis', osso, x0 + lado * 0.004 + s * 0.022, 0.055, 0.073, [Math.PI / 2 + 0.22, 0, s * 0.42]);
       return;
     }
@@ -480,6 +637,76 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], detalhe: key
     for (let k = 0; k < M.cadarco; k++) dura(new CapsuleGeometry(0.0032, 0.036 - k * 0.002, 1, 5), 'sola', osso, x0 + lado * (0.004 + k * 0.0015), 0.098 - k * 0.0115, 0.034 + k * 0.022, [0, k % 2 ? 0.22 : -0.22, Math.PI / 2]);
     dura(new SphereGeometry(0.044, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2), 'sola', osso, x0 + lado * 0.012, 0.026, 0.128, [0, lado * 0.09, 0], [0.98, 0.58, 0.98]);
   }
+}
+
+/** Capuz caído nas costas: dá a volta no pescoço, aberto na frente, e engorda atrás. */
+function gorro(): BufferGeometry {
+  const [voltas, gomos] = [M.tronco, 10];
+  const pos: number[] = [];
+  const indice: number[] = [];
+  for (let i = 0; i <= voltas; i++) {
+    const a = (i / voltas) * 2 - 1;
+    const u = Math.PI + a * Math.PI * 0.86;
+    const atras = subida(-0.35, 1, -Math.cos(u));
+    const desce = subida(0.55, 1, Math.abs(a));
+    const ponta = subida(1, 0.62, Math.abs(a));
+    // Centro do gomo e meio tamanho: para fora e para cima.
+    const raio = 0.088 + 0.03 * atras;
+    const [cx, cz] = [Math.sin(u) * raio * 1.06, Math.cos(u) * raio * (1 - 0.05 * atras) - 0.012 + 0.012 * desce];
+    const cy = 1.48 - 0.05 * atras - 0.05 * desce;
+    const [fora, alto] = [(0.017 + 0.03 * atras) * (0.28 + 0.72 * ponta), (0.036 + 0.046 * atras) * (0.45 + 0.55 * ponta)];
+    for (let k = 0; k < gomos; k++) {
+      const b = (k / gomos) * Math.PI * 2;
+      const ruga = 1 + 0.06 * Math.sin(u * 9 + b * 2) * atras;
+      const d = Math.cos(b) * fora * ruga;
+      // A parte de cima deita para fora.
+      const e = Math.sin(b) * alto * ruga;
+      pos.push(cx + Math.sin(u) * (d + e * 0.28), cy + e, cz + Math.cos(u) * (d + e * 0.28));
+      if (!i) continue;
+      const [p, q] = [(i - 1) * gomos + k, (i - 1) * gomos + ((k + 1) % gomos)];
+      indice.push(p, p + gomos, q, q, p + gomos, q + gomos);
+    }
+  }
+  for (const [de, vira] of [[0, 1], [voltas * gomos, 0]] as const) {
+    for (let k = 1; k < gomos - 1; k++) indice.push(de, de + k + (vira ? 0 : 1), de + k + (vira ? 1 : 0));
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setIndex(indice);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Volume do cabelo crespo, com a frente reta e os lados baixos. Altura a partir do chão. */
+export function topoCrespo(): BufferGeometry {
+  const [lados, aneis] = [60, 22];
+  const pos: number[] = [];
+  const indice: number[] = [];
+  const sorte = (n: number): number => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
+  for (let i = 0; i <= aneis; i++) {
+    for (let j = 0; j < lados; j++) {
+      const a = (j / lados) * Math.PI * 2;
+      const volta = Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+      // Onde o volume acaba: alto na testa, um pouco mais baixo atrás.
+      const fim = 1.02 + 0.13 * subida(0.75, 1.05, volta) + 0.14 * subida(1.7, 2.7, volta);
+      const f = Math.max(0.001, (i / aneis) * fim);
+      const borda = subida(1.04, 0.6, i / aneis);
+      const cacho = i > 0 && i < aneis ? (sorte(i * 61 + j) - 0.5) * 0.0085 : 0;
+      const [x, y, z] = pontoDaCabeca(a, f, -0.003 + borda * (0.019 + cacho), false);
+      pos.push(x * (1 + 0.03 * borda), y + J.cintura + H.y, z + H.z);
+    }
+  }
+  for (let i = 0; i < aneis; i++) {
+    for (let j = 0; j < lados; j++) {
+      const [a, b] = [i * lados + j, i * lados + ((j + 1) % lados)];
+      indice.push(a, a + lados, b, b, a + lados, b + lados);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setIndex(indice);
+  g.computeVertexNormals();
+  return g;
 }
 
 /** Cola os pontos de uma faixa na superfície com dobras que está embaixo, com uma folga. */

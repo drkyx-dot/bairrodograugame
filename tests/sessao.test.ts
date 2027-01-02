@@ -29,7 +29,7 @@ async function montar(aPe: Pose, naMoto: Pose) {
   const avisos: string[] = [];
   const sessao = new Sessao({
     mundo, cena, personagem, moto, modeloPersonagem, modeloMoto, camera,
-    audio: { pancada: () => undefined }, avisar: (t) => avisos.push(t), vida: null, locais: [], entregas: null,
+    audio: { pancada: () => undefined, buzina: () => undefined }, avisar: (t) => avisos.push(t), vida: null, locais: [], entregas: null,
     carreira: new Carreira(progressoInicial(), (t) => avisos.push(t)),
     criarMoto: () => { throw new Error('não há trânsito na pista'); },
   });

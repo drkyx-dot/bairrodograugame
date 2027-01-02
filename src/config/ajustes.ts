@@ -137,6 +137,8 @@ export interface Motor {
   cc: number;
   marchas: number;
   cilindros: 1 | 2 | 4;
+  /** Som gravado de um motor de verdade. Sem isto, o som é feito por código. */
+  ronco?: Ronco;
 }
 
 export interface FichaMoto {
@@ -384,6 +386,72 @@ export const CAMBIO = {
   velEmbreagem: 5,
   patina: 0.45,
   inercia: 11,
+} as const;
+
+/** Gravações de motores de verdade (ver CREDITOS.md), cortadas em laços por faixa de giro. */
+interface BancoDeRonco {
+  /** `fogo`: explosões por segundo na gravação; `explosoes`: quantas cabem em uma volta do laço. */
+  gravacoes: readonly { arquivo: string; fogo: number; explosoes: number }[];
+  /** Rotações por minuto em marcha lenta e no corte. */
+  rpmLento: number;
+  rpmMaximo: number;
+  /** Voltas do motor para cada explosão: 2 em um cilindro, 1 no boxer e meia nos quatro em linha. */
+  voltas: number;
+  /** Volume da gravação perto do som feito por código. */
+  volume: number;
+  /** Até que frequência (Hz) o som passa: parado, e quanto abre com o gás e com o giro. */
+  abafado: number;
+  abreGas: number;
+  abreGiro: number;
+}
+export type Ronco = 'boxer' | 'mono' | 'quatro';
+export const RONCOS: Readonly<Record<Ronco, BancoDeRonco>> = {
+  boxer: {
+    gravacoes: [
+      { arquivo: 'boxer-1.mp3', fogo: 18, explosoes: 48 },
+      { arquivo: 'boxer-2.mp3', fogo: 32, explosoes: 96 },
+      { arquivo: 'boxer-3.mp3', fogo: 54, explosoes: 144 },
+      { arquivo: 'boxer-4.mp3', fogo: 86, explosoes: 240 },
+      { arquivo: 'boxer-5.mp3', fogo: 136, explosoes: 384 },
+    ],
+    rpmLento: 1050, rpmMaximo: 9000, voltas: 1, volume: 2.5, abafado: 1500, abreGas: 4200, abreGiro: 1800,
+  },
+  mono: {
+    gravacoes: [
+      { arquivo: 'mono-1.mp3', fogo: 13.5, explosoes: 30 },
+      { arquivo: 'mono-2.mp3', fogo: 22, explosoes: 40 },
+      { arquivo: 'mono-3.mp3', fogo: 33, explosoes: 60 },
+      { arquivo: 'mono-4.mp3', fogo: 46, explosoes: 90 },
+      { arquivo: 'mono-5.mp3', fogo: 62, explosoes: 124 },
+    ],
+    rpmLento: 1450, rpmMaximo: 9500, voltas: 2, volume: 2.5, abafado: 1700, abreGas: 4600, abreGiro: 2000,
+  },
+  quatro: {
+    gravacoes: [
+      { arquivo: 'quatro-1.mp3', fogo: 46, explosoes: 120 },
+      { arquivo: 'quatro-2.mp3', fogo: 80, explosoes: 200 },
+      { arquivo: 'quatro-3.mp3', fogo: 136, explosoes: 320 },
+      { arquivo: 'quatro-4.mp3', fogo: 212, explosoes: 480 },
+      { arquivo: 'quatro-5.mp3', fogo: 325, explosoes: 720 },
+    ],
+    rpmLento: 1250, rpmMaximo: 12800, voltas: 0.5, volume: 2.5, abafado: 1600, abreGas: 5200, abreGiro: 2600,
+  },
+};
+/** O que vale para todas as gravações. */
+export const RONCO_GRAVADO = {
+  /** Trecho repetido antes e depois do laço, em cada arquivo (s). */
+  sobra: 0.15,
+  giroLento: CAMBIO.lenta,
+  /** Tempo para o som acompanhar o giro (s). */
+  resposta: 0.035,
+  /** Motor maior ronca mais grave: quanto (expoente), a partir da cilindrada com que cada gravação foi feita. */
+  grave: 0.12,
+  ccDaGravacao: { boxer: 1254, mono: 160, quatro: 999 },
+  /** Estalos ao fechar o acelerador: giro mínimo, espera entre eles (s), quantos no máximo e volume. */
+  giroEstalo: 0.5,
+  esperaEstalo: 0.9,
+  maximoEstalos: 3,
+  volumeEstalo: 1.1,
 } as const;
 
 export const SOM = {

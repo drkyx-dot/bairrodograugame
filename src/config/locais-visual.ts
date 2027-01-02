@@ -7,7 +7,7 @@ export const LOCAIS_VISUAL = {
   vaoDelegacia: 3,
   vaoAutoescola: 3,
   /** O piso fica este tanto acima da calçada, para não piscar. */
-  piso: 0.04,
+  piso: 0.012,
   /** Claridade do salão sem lâmpada, força e alcance (m) de cada lâmpada. */
   claridade: 0.95,
   lampada: 0.75,

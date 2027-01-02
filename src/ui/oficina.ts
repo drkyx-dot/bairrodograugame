@@ -5,7 +5,7 @@ import type { PerspectiveCamera } from 'three';
 import {
   ESCAPES, MELHORIAS, MOTOS, NIVEL_MAXIMO, PINTURAS, PRECO_PINTURA, RODAS, type Melhoria,
 } from '../config/economia';
-import { motoNova, type Progresso } from '../core/save';
+import { motoDeFabrica, type Progresso } from '../core/save';
 import type { Carreira } from '../gameplay/carreira';
 import {
   comprarMelhoria, comprarPeca, consertar, consertoBasico, escolherMoto, fichaCompleta, listaDeConserto, motoDaLoja, podeBasico,
@@ -93,7 +93,7 @@ export class OficinaUI {
       this.vendo = moto;
       // Se já é dele, troca na hora; se não, só mostra.
       if (p.garagem[moto]) this.guardar(escolherMoto(p, moto));
-      else this.mostrarMoto({ ...p, moto, garagem: { ...p.garagem, [moto]: motoNova() } });
+      else this.mostrarMoto({ ...p, moto, garagem: { ...p.garagem, [moto]: motoDeFabrica(moto) } });
     } else if (comprar) this.guardar(escolherMoto(p, comprar));
     else if (peca && item) this.guardar(comprarPeca(p, peca as Peca, item));
     else if (melhoria) this.guardar(comprarMelhoria(p, melhoria as Melhoria));
@@ -129,7 +129,7 @@ export class OficinaUI {
     const p = this.carreira.progresso;
     const loja = motoDaLoja(this.vendo);
     const minha = p.garagem[this.vendo];
-    const ficha = fichaCompleta(this.vendo, minha ?? motoNova());
+    const ficha = fichaCompleta(this.vendo, minha ?? motoDeFabrica(this.vendo));
     const rolagem = this.raiz.querySelector('.of-corpo')?.scrollTop ?? 0;
     const barra = (nome: string, valor: number, cheio: number, texto: string): string =>
       `<div class="of-barra"><span>${nome}</span><i><b style="width:${Math.min(100, (valor / cheio) * 100).toFixed(0)}%"></b></i><em>${texto}</em></div>`;

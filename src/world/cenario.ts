@@ -1,8 +1,8 @@
 import {
   ACESFilmicToneMapping, Color, DepthTexture, DirectionalLight, Fog, HalfFloatType, HemisphereLight, Mesh,
   MathUtils, MeshDepthMaterial, MeshLambertMaterial, MeshPhongMaterial, MeshStandardMaterial, MeshToonMaterial, PCFShadowMap, PerspectiveCamera,
-  Scene, SpotLight, Quaternion, UnsignedIntType, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget,
-  type InstancedMesh, type Material, type Object3D,
+  Object3D, Scene, SpotLight, Quaternion, UnsignedIntType, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget,
+  type InstancedMesh, type Material,
 } from 'three';
 import { CSM } from 'three/addons/csm/CSM.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -10,7 +10,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { CAMERA, CAMERA_MOTO, VISUAL as V } from '../config/ajustes';
-import { BRILHO, LEVEZA, QUALIDADE, SOMBRA, type NivelQualidade } from '../config/qualidade';
+import { BRILHO, LEVEZA, QUALIDADE, SOMBRA, VIDEO, type NivelQualidade } from '../config/qualidade';
+import { esperarPlaca } from '../core/video';
 import { direcaoDaLuz, momento, quantoNoite } from '../gameplay/clima';
 import { CEU, CHUVA, LUZES, NUVENS } from '../config/clima';
 import type { Ponto } from '../player/personagem';
@@ -267,18 +268,79 @@ export class Cenario {
 
   /** Depois de trocar de nível no meio do jogo: a imagem fica parada até os shaders novos ficarem prontos. */
   async prepararSemTravar(): Promise<void> {
+    await this.aquecer(undefined, false).catch(() => undefined);
+  }
+
+  /**
+   * Manda os shaders e as texturas para a placa de vídeo aos poucos, esperando ela terminar cada lote. Tudo de uma vez
+   * prende a placa por segundos em alguns celulares, e o sistema a derruba.
+   * `desenhar`: também usa cada material uma vez, com a tela coberta; sem isso, a primeira imagem do jogo ainda travaria.
+   */
+  async aquecer(aoAvancar: (fracao: number) => void = () => undefined, desenhar = true): Promise<void> {
+    const r = this.renderizador;
+    const gl = r.getContext() as WebGL2RenderingContext;
+    const todos: Mesh[] = [];
+    // Um representante de cada combinação que o Three.js transforma em um shader diferente.
+    const modelos = new Map<string, Mesh>();
+    this.cena.traverse((o) => {
+      const m = o as Mesh;
+      if (!m.material || !m.geometry) return;
+      todos.push(m);
+      const i = m as Partial<InstancedMesh>;
+      const materiais = (Array.isArray(m.material) ? m.material : [m.material]).map((x) => x.uuid).join();
+      const chave = [materiais, i.isInstancedMesh, !!i.instanceColor, !!i.morphTexture, m.castShadow, m.receiveShadow,
+        Object.keys(m.geometry.attributes).join(), m.geometry.morphAttributes['position']?.length].join(' ');
+      // Prefere um que esteja à vista: só ele pode ser desenhado.
+      if (!modelos.has(chave) || (m.visible && !modelos.get(chave)!.visible)) modelos.set(chave, m);
+    });
+    const lista = [...modelos.values()];
+    const camadas = todos.map((m) => m.layers.mask);
+    // O Three.js só quer percorrer o objeto: este entrega um lote no lugar de filhos.
+    const lote = new Object3D();
+    let agora: Mesh[] = [];
+    lote.traverse = (f) => agora.forEach(f);
+    lote.traverseVisible = () => undefined;
+    // Com o brilho ligado, a cena é desenhada em uma imagem à parte, e os shaders são outros.
+    const alvo = this.compositor?.readBuffer ?? null;
     this.preparando = true;
-    await this.renderizador.compileAsync(this.cena, this.camera).catch(() => undefined);
-    this.preparando = false;
+    try {
+      for (let k = 0; k < lista.length; k += VIDEO.lote) {
+        agora = lista.slice(k, k + VIDEO.lote);
+        r.setRenderTarget(alvo);
+        const prontos = r.compileAsync(lote, this.camera, this.cena);
+        r.setRenderTarget(null);
+        await esperarPlaca(gl);
+        await prontos;
+        if (desenhar) {
+          for (const m of todos) m.layers.mask = 0;
+          const corte = agora.map((m) => m.frustumCulled);
+          for (const m of agora) {
+            m.layers.mask = 1;
+            m.frustumCulled = false;
+          }
+          r.setRenderTarget(alvo);
+          r.render(this.cena, this.camera);
+          r.setRenderTarget(null);
+          agora.forEach((m, i) => (m.frustumCulled = corte[i]!));
+          await esperarPlaca(gl);
+        }
+        aoAvancar(Math.min(1, (k + VIDEO.lote) / lista.length));
+      }
+    } finally {
+      todos.forEach((m, i) => (m.layers.mask = camadas[i]!));
+      // As sombras ficaram só com o último lote.
+      this.feitas = [];
+      this.preparando = false;
+    }
   }
 
   /** O navegador devolveu a placa de vídeo: refaz o que só existia nela. O resto o Three.js manda de novo sozinho. */
-  async recuperarVideo(): Promise<void> {
+  async recuperarVideo(aoAvancar?: (fracao: number) => void): Promise<void> {
     this.ceu.refazer();
     this.montarSombras();
     this.montarBrilho();
     this.ajustarTamanho();
-    await this.renderizador.compileAsync(this.cena, this.camera);
+    await this.aquecer(aoAvancar);
   }
 
   /** Até onde vale desenhar as coisas do mundo (m); só a qualidade de celular tem limite. */

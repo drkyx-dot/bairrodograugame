@@ -132,12 +132,23 @@ export const AUTOMATICO = {
 export const VIDEO = {
   /** Esperas antes de cada pedido da placa ao abrir o jogo (ms). O primeiro é na hora. */
   tentativas: [0, 250, 700, 1500, 2500] as readonly number[],
+  /**
+   * Depois dessas, continua pedindo de `cada` em `cada` ms: no celular, e por bem mais tempo se a placa acabou de cair.
+   * O navegador costuma recusar o 3D por até uns dois minutos depois de uma queda.
+   */
+  insistir: { cada: 4000, celular: 6, depoisDeCair: 36 },
   /** Quantas vezes a página se recarrega sozinha antes de mostrar o erro. */
-  recargas: 2,
+  recargas: 3,
+  /** Descanso da placa antes de cada recarga (ms), multiplicado pelo número da recarga. */
+  respiro: 1500,
+  /** Quantos materiais novos vão para a placa de cada vez ao abrir. Todos juntos derrubam o vídeo de alguns celulares. */
+  lote: 3,
+  /** Tempo máximo à espera de a placa terminar cada lote (ms). */
+  esperaDoLote: 8000,
   /** Jogo aberto por este tempo sem cair = vídeo firme (ms). */
   firme: 15000,
   /** Tempo, com o jogo na tela, à espera de o navegador devolvê-la; depois disso, só recarregando (ms). */
-  espera: 6000,
+  espera: 15000,
 } as const;
 
 /** Quadros por segundo em celular e tablet. No computador, vale sempre o da tela. */

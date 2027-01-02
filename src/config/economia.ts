@@ -7,23 +7,25 @@ export interface MotoLoja extends FichaMoto {
   info: string;
   /** Esqueleto e carroceria, em `motos.ts`. */
   estilo: IdForma;
+  /** Cores com que ela sai da loja. Sem isto, as primeiras das listas. */
+  deFabrica?: { pintura: string; roda: string };
 }
 
 /** Todas as motos, da mais barata para a mais cara. Os nomes são brincadeiras: nenhuma marca de verdade. */
 export const MOTOS: readonly [MotoLoja, ...MotoLoja[]] = [
   {
     id: 'cabrita', nome: 'Cabrita 125', preco: 0, info: 'Mansa, boa para aprender.',
-    velMaxima: 25, aceleracao: 6, levanta: 1, folga: 0.2, motor: { cc: 125, marchas: 5, cilindros: 1 },
+    velMaxima: 25, aceleracao: 6, levanta: 1, folga: 0.2, motor: { cc: 125, marchas: 5, cilindros: 1, ronco: 'mono' },
     estilo: 'cabrita',
   },
   {
     id: 'carcara', nome: 'Carcará 160', preco: 1500, info: 'Equilíbrio mais fácil. A queridinha das entregas.',
-    velMaxima: 31, aceleracao: 7.5, levanta: 1.05, folga: 0.26, motor: { cc: 160, marchas: 5, cilindros: 1 },
+    velMaxima: 31, aceleracao: 7.5, levanta: 1.05, folga: 0.26, motor: { cc: 160, marchas: 5, cilindros: 1, ronco: 'mono' },
     estilo: 'carcara',
   },
   {
     id: 'jararaca', nome: 'Jararaca 230', preco: 3500, info: 'Trilheira alta e leve. A frente sobe com pouco.',
-    velMaxima: 33, aceleracao: 9, levanta: 1.2, folga: 0.24, motor: { cc: 230, marchas: 6, cilindros: 1 },
+    velMaxima: 33, aceleracao: 9, levanta: 1.2, folga: 0.24, motor: { cc: 230, marchas: 6, cilindros: 1, ronco: 'mono' },
     estilo: 'jararaca',
   },
   {
@@ -33,42 +35,42 @@ export const MOTOS: readonly [MotoLoja, ...MotoLoja[]] = [
   },
   {
     id: 'pororoca', nome: 'Pororoca 600', preco: 15000, info: 'A mais rápida do bairro. Não perdoa erro.',
-    velMaxima: 50, aceleracao: 14, levanta: 1.4, folga: 0.18, motor: { cc: 600, marchas: 6, cilindros: 4 },
+    velMaxima: 50, aceleracao: 14, levanta: 1.4, folga: 0.18, motor: { cc: 600, marchas: 6, cilindros: 4, ronco: 'quatro' },
     estilo: 'pororoca',
   },
   {
     id: 'pops', nome: 'Pops 110', preco: 900, info: 'Simples, leve e econômica. Sobe fácil e não corre muito.',
-    velMaxima: 24, aceleracao: 5.4, levanta: 1.1, folga: 0.25, motor: { cc: 109, marchas: 4, cilindros: 1 },
+    velMaxima: 24, aceleracao: 5.4, levanta: 1.1, folga: 0.25, motor: { cc: 109, marchas: 4, cilindros: 1, ronco: 'mono' },
     estilo: 'pops',
   },
   {
     id: 'bizu', nome: 'Bizu 125', preco: 1900, info: 'Motoneta de todo dia, com capa nas pernas.',
-    velMaxima: 27, aceleracao: 6.2, levanta: 1.05, folga: 0.25, motor: { cc: 125, marchas: 4, cilindros: 1 },
+    velMaxima: 27, aceleracao: 6.2, levanta: 1.05, folga: 0.25, motor: { cc: 125, marchas: 4, cilindros: 1, ronco: 'mono' },
     estilo: 'bizu',
   },
   {
     id: 'cege', nome: 'CêGê 160 Titã', preco: 2800, info: 'A mais vista na rua. Faz de tudo.',
-    velMaxima: 32, aceleracao: 8, levanta: 1.08, folga: 0.25, motor: { cc: 162, marchas: 5, cilindros: 1 },
+    velMaxima: 32, aceleracao: 8, levanta: 1.08, folga: 0.25, motor: { cc: 162, marchas: 5, cilindros: 1, ronco: 'mono' },
     estilo: 'cege',
   },
   {
     id: 'bros', nome: 'Brós 160', preco: 4200, info: 'Trail barata: alta, macia e boa de grau.',
-    velMaxima: 31, aceleracao: 8.2, levanta: 1.18, folga: 0.26, motor: { cc: 162, marchas: 5, cilindros: 1 },
+    velMaxima: 31, aceleracao: 8.2, levanta: 1.18, folga: 0.26, motor: { cc: 162, marchas: 5, cilindros: 1, ronco: 'mono' },
     estilo: 'bros',
   },
   {
     id: 'landra', nome: 'Landra 250', preco: 9500, info: 'Trail de fôlego, com quadro fino e protetor de mão.',
-    velMaxima: 37, aceleracao: 9.8, levanta: 1.25, folga: 0.25, motor: { cc: 249, marchas: 5, cilindros: 1 },
+    velMaxima: 37, aceleracao: 9.8, levanta: 1.25, folga: 0.25, motor: { cc: 249, marchas: 5, cilindros: 1, ronco: 'mono' },
     estilo: 'landra',
   },
   {
     id: 'xre', nome: 'XRÉ 300', preco: 12500, info: 'Trail grande, com bico e para-brisa curto.',
-    velMaxima: 39, aceleracao: 10.4, levanta: 1.24, folga: 0.25, motor: { cc: 291, marchas: 5, cilindros: 1 },
+    velMaxima: 39, aceleracao: 10.4, levanta: 1.24, folga: 0.25, motor: { cc: 291, marchas: 5, cilindros: 1, ronco: 'mono' },
     estilo: 'xre',
   },
   {
     id: 'horneta', nome: 'Horneta 600', preco: 32000, info: 'Quatro cilindros que gritam. Pelada e nervosa.',
-    velMaxima: 53, aceleracao: 15, levanta: 1.38, folga: 0.2, motor: { cc: 599, marchas: 6, cilindros: 4 },
+    velMaxima: 53, aceleracao: 15, levanta: 1.38, folga: 0.2, motor: { cc: 599, marchas: 6, cilindros: 4, ronco: 'quatro' },
     estilo: 'horneta',
   },
   {
@@ -77,13 +79,13 @@ export const MOTOS: readonly [MotoLoja, ...MotoLoja[]] = [
     estilo: 'tigrao',
   },
   {
-    id: 'ges', nome: 'BWM GêS 1250', preco: 95000, info: 'A rainha das trails: motor deitado, malas e estrada pela frente.',
-    velMaxima: 55, aceleracao: 15.5, levanta: 1.35, folga: 0.24, motor: { cc: 1254, marchas: 6, cilindros: 2 },
-    estilo: 'ges',
+    id: 'ges', nome: 'BWM GêS 1250', preco: 95000, info: 'A rainha das trails: motor deitado, grande e robusta. No Azul do Bairro vira edição especial.',
+    velMaxima: 55, aceleracao: 15.5, levanta: 1.35, folga: 0.24, motor: { cc: 1254, marchas: 6, cilindros: 2, ronco: 'boxer' },
+    estilo: 'ges', deFabrica: { pintura: 'branco', roda: 'preta' },
   },
   {
     id: 'milerre', nome: 'BWM Mil Erre', preco: 140000, info: 'Superesportiva. O resto do bairro fica para trás.',
-    velMaxima: 62, aceleracao: 19, levanta: 1.5, folga: 0.18, motor: { cc: 999, marchas: 6, cilindros: 4 },
+    velMaxima: 62, aceleracao: 19, levanta: 1.5, folga: 0.18, motor: { cc: 999, marchas: 6, cilindros: 4, ronco: 'quatro' },
     estilo: 'milerre',
   },
 ];
@@ -97,6 +99,7 @@ export const PINTURAS = [
   { id: 'verde', nome: 'Verde', cor: '#1f8a4c' },
   { id: 'rosa', nome: 'Rosa', cor: '#e84f93' },
   { id: 'preto', nome: 'Preto', cor: '#24282c' },
+  { id: 'azul-metalico', nome: 'Azul do Bairro', cor: '#0f3a9c' },
 ] as const;
 export const PRECO_PINTURA = 80;
 

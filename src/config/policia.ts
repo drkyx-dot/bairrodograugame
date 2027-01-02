@@ -31,6 +31,15 @@ export const POLICIA = {
   /** Distância que a polícia guarda de quem está caído no chão (m). */
   folgaCaido: 2.2,
   giro: 2.4,
+  /** Aperto máximo das curvas (m/s²): correndo, moto e carro precisam abrir ou frear, como de verdade. */
+  aderencia: { moto: 13, carro: 11 },
+  /** Atraso para notar que o jogador acelerou ou freou (s). */
+  reacao: 0.7,
+  /**
+   * Com o jogador andando a mais de `velMinima` m/s, cada um tem o seu lugar atrás dele, que muda com o tempo: distância
+   * (m, de/até), desvio para o lado (m, até), quanto os dois balançam, e a pressa para corrigir (1/s).
+   */
+  escolta: { velMinima: 5, perto: 7, longe: 15, lado: 2.6, balancoLongo: 2.2, balancoLado: 0.8, pressa: 0.55, alcance: 32 },
   /** Reforços aparecem fora da vista, entre estas distâncias. */
   reforcoMin: 70,
   reforcoMax: 135,
@@ -55,16 +64,21 @@ export const CASSETETE = {
   /** Começa a emparelhar a esta distância, e fica a esta distância do lado (m). */
   chega: 18,
   lado: 1.35,
-  /** Ergue o braço se estiver a menos disto do lado e ao longo; acerta se, no fim, ainda estiver a menos de `acerta`. */
+  /** Chega por fora, a esta distância, e só fecha para o lado do jogador no fim. */
+  abre: 2.5,
+  /** Se não conseguir bater neste tempo, desiste, recua e espera `desiste` s. */
+  investida: 5,
+  desiste: 3.5,
+  /** O cassetete fica na mão direita: ele vem sempre pela esquerda do jogador. Ergue o braço se estiver a menos disto; acerta se, no fim, ainda estiver a menos de `acerta`. */
   ergue: 2.1,
   acerta: 2.35,
   /** Diferença de velocidade máxima para erguer o braço (m/s). */
   diferenca: 7,
   /** Braço erguido (o aviso) e o golpe (s). */
-  aviso: 0.55,
-  golpe: 0.42,
+  aviso: 0.65,
+  golpe: 0.62,
   /** Da descida do braço até acertar (s). */
-  impacto: 0.08,
+  impacto: 0.14,
   /** Parado, ele só é preso, sem bater (m/s). */
   velMinima: 1.5,
   /** Empurrão em quem leva (m/s) e força da batida na moto, que risca de um lado. */
@@ -99,6 +113,11 @@ export const CRIMES = {
   atropelo: { nome: 'Derrubar um motoqueiro', estrelas: 2, multa: 800 },
   golpe: { nome: 'Golpe por telefone', estrelas: 2, multa: 1000 },
   policialCaido: { nome: 'Derrubar um policial', estrelas: 3, multa: 1500 },
+  furouBlitz: { nome: 'Furar a blitz', estrelas: 3, multa: 900 },
+  tentativa: { nome: 'Tentativa de furto', estrelas: 1, multa: 300 },
+  /** Estes dois são descobertos na revista da blitz. */
+  receptacao: { nome: 'Andar com veículo roubado', estrelas: 2, multa: 600 },
+  itemIlegal: { nome: 'Itens ilegais na mochila', estrelas: 1, multa: 700 },
   motoPolicia: { nome: 'Roubo de moto da polícia', estrelas: 4, multa: 2500 },
   quadrilha: { nome: 'Central de golpes', estrelas: 5, multa: 5000 },
 } as const;

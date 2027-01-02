@@ -39,6 +39,23 @@ describe('abrir a placa de vídeo', () => {
     expect(pedidos).toHaveLength(VIDEO.tentativas.length);
   });
 
+  it('no celular, continua insistindo com calma e avisa a pessoa', async () => {
+    const { tela, pedidos } = telaTeimosa(VIDEO.tentativas.length + 8);
+    const esperas: number[] = [];
+    let avisos = 0;
+    await abrirVideo(tela, async (ms) => void esperas.push(ms), VIDEO.insistir.depoisDeCair, () => avisos++);
+    expect(pedidos).toHaveLength(VIDEO.tentativas.length + 9);
+    expect(avisos).toBe(1);
+    expect(esperas.at(-1)).toBe(VIDEO.insistir.cada);
+    // Depois de uma queda, espera mais que o bloqueio de dois minutos do navegador.
+    expect(VIDEO.insistir.cada * VIDEO.insistir.depoisDeCair).toBeGreaterThan(120_000);
+  });
+
+  it('contexto entregue já perdido não serve: pede para recarregar', async () => {
+    const tela = { getContext: () => ({ isContextLost: () => true }) } as unknown as HTMLCanvasElement;
+    await expect(abrirVideo(tela, async () => undefined, 9)).rejects.toMatchObject({ caiu: true });
+  });
+
   it('recarrega só o número combinado de vezes, e volta a contar depois de firmar', () => {
     const a = armario();
     for (let i = 0; i < VIDEO.recargas; i++) expect(podeRecarregar(a)).toBe(true);

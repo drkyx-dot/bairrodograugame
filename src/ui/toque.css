@@ -52,7 +52,7 @@ html.toque #tutorial { z-index: 1; }
 #toque .aperta svg, #toque .menu svg { width: 24px; height: 24px; }
 #toque .b-pausa, #toque .b-mais, #toque .b-celular, #toque .b-mapa { border-radius: 12px; }
 #toque .b-pausa span, #toque .b-mais span, #toque .b-celular span, #toque .b-mapa span { display: none; }
-#toque .b-camera, #toque .b-capacete, #toque .b-chamarMoto, #toque .botao.item {
+#toque .b-camera, #toque .b-capacete, #toque .b-chamarMoto, #toque .b-buzina, #toque .botao.item {
   flex-direction: row; justify-content: flex-start; gap: 7px; padding: 0 9px; border-radius: 12px; background: #0d2f33; opacity: 1; font-size: 14px; z-index: 2;
 }
 #toque .botao.item span { display: block; }

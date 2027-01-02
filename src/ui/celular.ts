@@ -1,3 +1,4 @@
+import { ITENS, type ItemIlegal } from '../config/blitz';
 import { entreParenteses } from '../core/teclas';
 import './celular.css';
 import { MISSAO, MISSOES, PERSONAGENS, type Missao } from '../config/missoes';
@@ -15,7 +16,8 @@ export interface AcoesCelular {
   desistir(): void;
   ligarEntregas(sim: boolean): void;
   ligarCorridas(sim: boolean): void;
-  documentos(): { cnh: boolean; multas: readonly Multa[]; dinheiro: number; taxa: number };
+  documentos(): { cnh: boolean; multas: readonly Multa[]; dinheiro: number; taxa: number; mochila: readonly ItemIlegal[] };
+  jogarFora(item: ItemIlegal): void;
   /** Uma multa da lista ou todas. */
   pagarMultas(qual: number | 'todas'): void;
   irParaAutoescola(): void;
@@ -86,11 +88,12 @@ export class CelularUI {
     }
     const botao = alvo.closest('button');
     if (!botao || botao.disabled) return;
-    const { app, ver, fazer, pagar } = botao.dataset;
+    const { app, ver, fazer, pagar, fora } = botao.dataset;
     if (app) {
       this.app = app in APPS ? (app as App) : null;
       this.vendo = null;
     } else if (pagar) this.acoes.pagarMultas(pagar === 'todas' ? 'todas' : Number(pagar));
+    else if (fora) this.acoes.jogarFora(fora as ItemIlegal);
     else if (ver) this.vendo = ver;
     else if (fazer === 'voltar') this.vendo = null;
     else if (fazer === 'autoescola') {
@@ -166,15 +169,17 @@ export class CelularUI {
   }
 
   private telaCnh(): string {
-    const { cnh, multas, dinheiro, taxa } = this.acoes.documentos();
+    const { cnh, multas, dinheiro, taxa, mochila } = this.acoes.documentos();
+    const itens = mochila.map((i) => `<li class="cel-multa"><span><b>${ITENS[i].nome}</b>${ITENS[i].serve}. A blitz toma e multa.</span>
+      <button data-fora="${i}">Jogar fora</button></li>`).join('');
     const total = totalDasMultas(multas);
     const carteira = cnh
       ? '<div class="cel-carteira"><b>CNH do Bairro</b><span>Categoria A: motos</span><em>Válida</em></div>'
       : `<div class="cel-carteira cel-sem"><b>Sem CNH</b><span>Sem ela, ser preso custa mais ${reais(DELEGACIA.multaSemCnh)}.</span></div>
         <button class="principal" data-fazer="autoescola">Ir fazer a prova (${taxa ? reais(taxa) : 'de graça'})</button>`;
-    const lista = multas.map((m, i) => `<li class="cel-multa"><span><b>${m.onde}</b>${m.velocidade} km/h onde o limite é ${m.limite}, às ${m.hora}</span>
+    const lista = multas.map((m, i) => `<li class="cel-multa"><span><b>${m.onde}</b>${m.motivo ?? `${m.velocidade} km/h onde o limite é ${m.limite}`}, às ${m.hora}</span>
       <button data-pagar="${i}" ${m.valor > dinheiro ? 'disabled' : ''}>Pagar ${reais(m.valor)}</button></li>`).reverse().join('');
-    return `<h2>CNH</h2>${carteira}<h3 class="cel-titulo">Multas de radar</h3>
+    return `<h2>CNH</h2>${carteira}${itens ? `<h3 class="cel-titulo">Mochila</h3><ul>${itens}</ul><p>Em casa, a cama e o guarda-roupa escondem tudo.</p>` : ''}<h3 class="cel-titulo">Multas</h3>
       ${multas.length ? `<ul>${lista}</ul>${multas.length > 1 ? `<button class="principal" data-pagar="todas" ${total > dinheiro ? 'disabled' : ''}>Pagar todas (${reais(total)})</button>` : ''}
         <p>Você tem ${reais(dinheiro)}. Multa esquecida é cobrada na delegacia.</p>` : '<p>Nenhuma multa. Continue assim, ou pelo menos disfarce.</p>'}`;
   }

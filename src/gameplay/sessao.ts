@@ -5,7 +5,10 @@ import { CIDADE } from '../config/cidade';
 import {
   CONSERTO, DANO_MOTO, PECA_VOA, PECAS_CARRO, PECAS_MOTO, REGIOES_DO_CARRO, REGIOES_DA_MOTO, TOMBO,
 } from '../config/dano';
+import { BLITZ, ITENS, PECA_SEM_NOTA } from '../config/blitz';
 import { REAIS_POR_PONTO } from '../config/economia';
+import { ESCORREGAR } from '../config/escorregar';
+import type { PersonagemMissao } from '../config/missoes';
 import { ATROPELO, CASSETETE, RENDICAO, type TipoCrime } from '../config/policia';
 import { CASA, DESMANCHE, LOCAIS } from '../config/locais';
 import { TOQUE } from '../config/toque';
@@ -43,9 +46,11 @@ import type { Missoes } from './missoes';
 import { fazerBoletim, type Boletim } from './procurado';
 import type { Prova } from './prova';
 import { Radares, totalDasMultas, type Multa, type Radar } from './radares';
+import { Escorregao } from './escorregar';
 import { Qg, relogio } from './qg';
+import { NOME_DA_BLITZ, revistar, type Revista } from './revista';
 import type { MotoSolta } from './motoqueiro';
-import type { Jogador, Vida } from './vida';
+import type { Jogador, Pegavel, Vida } from './vida';
 
 export type Modo = 'pe' | 'moto' | 'queda' | 'carro';
 
@@ -69,6 +74,7 @@ export interface Comandos {
   moto: ComandoMoto;
   entrar: boolean;
   chamarMoto: boolean;
+  buzina?: boolean;
   capacete: boolean;
 }
 
@@ -82,7 +88,7 @@ export interface Pecas {
   modeloPersonagem: ModeloPersonagem;
   modeloMoto: ModeloMoto;
   camera: CameraTerceiraPessoa;
-  audio: Pick<Audio, 'pancada'>;
+  audio: Pick<Audio, 'pancada' | 'buzina'>;
   avisar: (texto: string) => void;
   /** Trânsito e polícia. Na pista de testes não há. */
   vida: Vida | null;
@@ -125,6 +131,15 @@ export class Sessao {
   aoPrender: (b: Boletim) => void = () => undefined;
   /** Chamado quando a polícia alcança e ele se rende, antes de ir para a delegacia. */
   aoRender: () => void = () => undefined;
+  /** Chamado quando o guarda da blitz começa a conversa. `acabou` libera o jogador com o resultado da revista. */
+  aoRevista: (quem: PersonagemMissao, falas: readonly string[], acabou: () => void) => void = (_q, _f, acabou) => acabou();
+  /** Chamado quando ele começa a destravar um veículo parado. `acabou` recebe o resultado, ou null se ele desistiu. */
+  aoDestravar: (tipo: 'moto' | 'carro', comMixa: boolean, acabou: (r: 'abriu' | 'alarme' | null) => void) => void = () => undefined;
+  /** Quanto o chão está molhado, de 0 a 1: muda junto com a aderência. */
+  molhado = 0;
+  private readonly escorregao = new Escorregao();
+  /** O guarda já está conversando com ele. */
+  private conversando = false;
   /** Chamado quando um radar fotografa o jogador. */
   aoRadar: (r: Radar, m: Multa) => void = () => undefined;
   /** Chamado quando ele passa na prova da CNH. */
@@ -151,7 +166,7 @@ export class Sessao {
   /** Empurrão do cassetete, para tratar no próprio passo. */
   private cassetada: { x: number; z: number } | null = null;
   /** Ajoelhado, antes de ir para a delegacia. `t` vai de 0 a 1. */
-  private rendicao: { lugar: Pose; t: number; nivel: number; crimes: readonly TipoCrime[]; levou: 'carro' | 'moto' | null; carro: Carro | null } | null = null;
+  private rendicao: { lugar: Pose; t: number; nivel: number; crimes: readonly TipoCrime[]; levou: 'carro' | 'moto' | null; carro: Carro | null; patio: boolean } | null = null;
   private comando: ComandoMoto = SEM_COMANDO;
   /** O que o jogador pediu por último, em qualquer veículo. */
   private pedido: ComandoMoto = SEM_COMANDO;
@@ -173,6 +188,7 @@ export class Sessao {
     this.motos = [this.ativa];
     this.radares = p.vida ? new Radares() : null;
     if (p.vida) {
+      p.vida.aoRevistar = (quem) => this.revista(quem);
       p.vida.aoBaterComCassetete = (dir) => (this.cassetada = dir);
       p.vida.soltarMoto = (pose, cor, policial) => this.soltarMoto(pose, cor, policial);
       p.vida.aoSoltarPeca = ({ malha, tamanho, posicao, angulo, velocidade, forca, fora }) => {
@@ -231,6 +247,8 @@ export class Sessao {
     this.ragdoll?.remover();
     this.ragdoll = null;
     this.levantando = this.rendicao = null;
+    this.conversando = false;
+    this.p.vida?.liberarBlitz();
     this.p.prova?.parar();
     this.capacete = true;
     this.p.vida?.encerrarPerseguicao();
@@ -269,11 +287,16 @@ export class Sessao {
   aderencia = 1;
 
   /** Um passo da física, incluindo o do mundo. */
-  passo(c: Comandos, dt: number): void {
+  passo(pedidos: Comandos, dt: number): void {
+    // Parado na blitz, ele espera o guarda terminar.
+    const c: Comandos = this.p.vida?.naRevista
+      ? { ...pedidos, moto: { ...SEM_COMANDO, freioTraseiro: 1 }, entrar: false, chamarMoto: false, capacete: false }
+      : pedidos;
     const { mundo, personagem } = this.p;
     this.qg.passo(dt);
     if (c.entrar) this.alternarVeiculo();
     if (c.chamarMoto) this.chamarMoto();
+    if (c.buzina) this.buzinar();
     // Reposicionamentos feitos acima precisam valer já neste passo.
     mundo.propagateModifiedBodyPositionsToColliders();
 
@@ -291,6 +314,7 @@ export class Sessao {
         const { grau } = m.moto;
         this.p.carreira.noGrau(grau.th, grau.emPe, dt);
         this.reagir(m.moto.passo(this.comando, dt));
+        this.passoEscorregao(dt);
       }
       else m.moto.passo(SEM_COMANDO, dt);
     }
@@ -455,7 +479,7 @@ export class Sessao {
       const { x, z } = this.levantando?.lugar ?? this.ragdoll?.centro(1) ?? moto.posicao;
       return { x, z, angulo: moto.posicao.angulo, velocidade: 5, modo: 'pe', semCapacete: false, caido: true };
     }
-    return { ...moto.posicao, velocidade: Math.abs(moto.velocidade), modo: 'moto', semCapacete: !this.capacete };
+    return { ...moto.posicao, velocidade: Math.abs(moto.velocidade), modo: 'moto', semCapacete: !this.capacete, grau: moto.grau.tempo };
   }
 
   /** Resultado da ligação feita no QG. */
@@ -777,6 +801,31 @@ export class Sessao {
     return alto < QUEDA.alturaPassa ? 'depois' : 'sempre';
   }
 
+  /** Chão molhado: muito rápido na curva, ou com a traseira travada, a moto escapa e cai com ele. */
+  private passoEscorregao(dt: number): void {
+    const { moto } = this.ativa;
+    if (this.modo !== 'moto') {
+      this.escorregao.zerar();
+      return;
+    }
+    const r = this.escorregao.passo({
+      molhado: this.molhado, velocidade: moto.velocidade, guidao: moto.guidao, freio: this.comando.freioTraseiro, noChao: moto.noChao && moto.grau.th < GRAU.anguloNoAr,
+    }, dt);
+    if (r === 'avisa') this.p.avisar('A moto está escorregando! Alivie');
+    if (r !== 'caiu') return;
+    const { x, y, z, angulo } = moto.posicao;
+    // Cai para o lado de dentro da curva e segue escorregando para a frente.
+    const para = moto.guidao === 0 ? (Math.random() < 0.5 ? -1 : 1) : -Math.sign(moto.guidao);
+    const [s, k] = [Math.sin(angulo), Math.cos(angulo)];
+    const v = moto.velocidade * ESCORREGAR.leva;
+    const dir = { x: k * para, z: -s * para };
+    const perdidos = moto.grau.pontos;
+    moto.arremessar({ x: s * v + dir.x, z: k * v + dir.z });
+    moto.golpe = { forca: ESCORREGAR.forca, frente: 0, lado: para, quem: null, empurra: dir, ponto: { x, y: y + 0.4, z } };
+    this.jogado = { x: s * v * 0.9 + dir.x * ESCORREGAR.lado, y: ESCORREGAR.sobe, z: k * v * 0.9 + dir.z * ESCORREGAR.lado };
+    this.reagir({ tipo: 'bateu', perdidos }, 'Escorregou na chuva!');
+  }
+
   /** Um veículo da rua acertou o jogador, na moto ou a pé: ele é jogado na direção em que o veículo ia. */
   private serAtropelado(dt: number): void {
     const { vida, personagem, camera, audio, avisar, modeloPersonagem: boneco } = this.p;
@@ -933,7 +982,10 @@ export class Sessao {
     const uso = this.usoDaCasa();
     if (uso) {
       if (uso === 'cama' && (vida?.procurado.nivel ?? 0) > 0) avisar('Com a polícia atrás, ninguém dorme');
-      else this.aoUsarCasa(uso);
+      else {
+        this.esconderEmCasa();
+        this.aoUsarCasa(uso);
+      }
       return;
     }
     const moto = this.motoPerto();
@@ -951,13 +1003,15 @@ export class Sessao {
     const { x, z } = this.p.personagem.posicao;
     const alvo = vida?.procurar(x, z);
     if (!vida || !alvo) return;
+    if (alvo.tipo === 'estacionado') {
+      this.destravar();
+      return;
+    }
     // Com a polícia olhando, nem precisa de ligação.
     const flagrante = alvo.tipo !== 'largado' && vida.policiaVendo;
     if (alvo.tipo === 'moto') {
       const { pose, cor } = vida.pegarMoto(alvo.unidade);
-      this.ativa = { ...this.p.criarMoto(pose, cor, false), roubada: true, dano: semDano() };
-      this.motos.push(this.ativa);
-      this.montarNaMoto();
+      this.levarMoto(pose, cor);
       avisar('Moto roubada! Leve ao desmanche');
     } else {
       this.carro = vida.pegarCarro(alvo);
@@ -971,8 +1025,99 @@ export class Sessao {
     }
   }
 
+  private levarMoto(pose: Pose, cor: string): void {
+    this.ativa = { ...this.p.criarMoto(pose, cor, false), roubada: true, dano: semDano() };
+    this.motos.push(this.ativa);
+    this.montarNaMoto();
+  }
+
+  /** Veículo parado com o marcador, ao alcance de quem está a pé. */
+  private parado(): Extract<Pegavel, { tipo: 'estacionado' }> | null {
+    const { vida, personagem } = this.p;
+    if (this.modo !== 'pe' || !vida || !personagem.estado.noChao || this.motoPerto()) return null;
+    const alvo = vida.procurar(personagem.posicao.x, personagem.posicao.z);
+    return alvo?.tipo === 'estacionado' ? alvo : null;
+  }
+
+  get podeDestravar(): boolean {
+    return this.parado() !== null;
+  }
+
+  /** Começa o minigame da fechadura. */
+  destravar(): void {
+    const { vida, avisar, carreira } = this.p;
+    const alvo = this.parado();
+    if (!vida || !alvo) return;
+    const { vaga } = alvo;
+    this.aoDestravar(vaga.ehMoto ? 'moto' : 'carro', carreira.progresso.mochila.includes('mixa'), (r) => {
+      if (r === null) return;
+      if (carreira.guardar('mixa')) avisar('A chave mixa ficou na mochila: ajuda na próxima, mas cuidado com a blitz');
+      const visto = vida.policiaVendo;
+      if (r === 'alarme') {
+        vida.dispararAlarme(vaga);
+        avisar('O alarme tocou! Saia de perto');
+      } else if (vaga.ehMoto) {
+        const { pose, cor } = vida.pegarMotoParada(vaga);
+        this.levarMoto(pose, cor);
+        avisar('Destravou! Leve a moto ao desmanche');
+      } else {
+        this.carro = vida.pegarCarro(alvo);
+        this.modo = 'carro';
+        this.p.personagem.ligarColisao(false);
+        avisar('Destravou! Leve o carro ao desmanche');
+      }
+      if (!visto) return;
+      vida.procurado.denunciar(r === 'alarme' ? 'tentativa' : vaga.ehMoto ? 'rouboMoto' : 'rouboCarro');
+      avisar('A polícia viu tudo! Fuja!');
+    });
+  }
+
+  /** O guarda chegou: conversa, e no fim paga, perde o que for ilegal, segue viagem ou vai preso. */
+  private revista(quem: PersonagemMissao): void {
+    if (this.conversando) return;
+    this.conversando = true;
+    const { progresso } = this.p.carreira;
+    const naMoto = this.modo === 'moto';
+    const r = revistar({
+      cnh: progresso.cnh, avisado: progresso.avisoCnh, semCapacete: naMoto && !this.capacete,
+      roubado: naMoto ? this.ativa.roubada : this.modo === 'carro', itens: progresso.mochila,
+    });
+    this.aoRevista(quem, r.falas, () => this.fimDaRevista(r));
+  }
+
+  private fimDaRevista(r: Revista): void {
+    const { carreira, vida, avisar } = this.p;
+    this.conversando = false;
+    vida?.liberarBlitz();
+    if (r.avisou) {
+      carreira.progresso.avisoCnh = true;
+      carreira.mudou = true;
+    }
+    if (r.toma) carreira.tirar();
+    if (r.preso) {
+      this.render(0, [r.preso]);
+      return;
+    }
+    if (this.modo === 'moto' && !this.capacete) this.alternarCapacete();
+    const total = r.multas.reduce((s, m) => s + m.valor, 0);
+    if (total === 0) return;
+    if (total <= this.dinheiro) {
+      this.dinheiro -= total;
+      avisar(`Multa da blitz: ${reais(total)}`);
+      return;
+    }
+    const hora = this.p.hora?.() ?? '00:00';
+    for (const m of r.multas) carreira.multar({ onde: NOME_DA_BLITZ, velocidade: 0, limite: 0, valor: m.valor, hora, motivo: m.nome });
+    avisar(`Sem dinheiro para a multa de ${reais(total)}: pague no celular, app CNH`);
+  }
+
+  /** Em casa, o que é ilegal fica escondido no armário. */
+  private esconderEmCasa(): void {
+    if (this.p.carreira.tirar()) this.p.avisar('Você escondeu em casa o que não pode aparecer na blitz');
+  }
+
   /** O que o botão de ação faz agora, para o texto da tela. `fixo`: só um recado, não há o que apertar. */
-  private oQueFazer(): { nome: string; detalhe?: string; fixo?: boolean } | null {
+  private oQueFazer(): { nome: string; detalhe?: string; fixo?: boolean; celular?: boolean } | null {
     const { vida, personagem } = this.p;
     if (this.podeVender()) return { nome: 'vender no desmanche' };
     if (this.podeAbrirOficina()) return { nome: 'abrir a oficina' };
@@ -998,6 +1143,7 @@ export class Sessao {
     const alvo = vida?.procurar(personagem.posicao.x, personagem.posicao.z);
     if (!alvo) return null;
     if (alvo.tipo === 'moto') return { nome: 'roubar a moto' };
+    if (alvo.tipo === 'estacionado') return { nome: alvo.vaga.ehMoto ? 'destravar a moto' : 'destravar o carro', celular: true };
     return { nome: alvo.tipo === 'largado' ? 'entrar no carro' : 'roubar o carro' };
   }
 
@@ -1006,7 +1152,7 @@ export class Sessao {
     if (!f) return '';
     if (f.fixo) return f.nome;
     if (porToque()) return f.detalhe ? maiuscula(f.detalhe) : '';
-    return `${tecla('entrar')}: ${f.nome}${f.detalhe ? ` (${f.detalhe})` : ''}`;
+    return `${tecla(f.celular ? 'celular' : 'entrar')}: ${f.nome}${f.detalhe ? ` (${f.detalhe})` : ''}`;
   }
 
   /** Nome do botão de ação no toque; vazio quando não há o que fazer. */
@@ -1102,8 +1248,12 @@ export class Sessao {
     const inteiro = 1 - estadoGeral(this.danoAtual()) * CONSERTO.descontoVenda;
     const valor = Math.round(((min + Math.random() * (max - min)) * extra * inteiro) / 10) * 10;
     this.perderVeiculo();
-    this.dinheiro += valor;
-    avisar(`Vendido por ${reais(valor)}`);
+    const { carreira } = this.p;
+    // A peça que ele trouxe da outra vez entra na conta; e às vezes sobra uma nova.
+    const peca = carreira.tirar('peca') ? PECA_SEM_NOTA.valor : 0;
+    this.dinheiro += valor + peca;
+    avisar(`Vendido por ${reais(valor)}${peca ? `, mais ${reais(peca)} pela peça sem nota` : ''}`);
+    if (!peca && Math.random() < PECA_SEM_NOTA.chance && carreira.guardar('peca')) avisar(`${ITENS.peca.nome} na mochila: vale ${reais(PECA_SEM_NOTA.valor)} na próxima venda`);
     this.p.carreira.contar('vendas');
   }
 
@@ -1158,7 +1308,9 @@ export class Sessao {
     this.subindo = null;
     this.descer({ ...lugar, angulo });
     this.modo = 'queda';
-    this.rendicao = { lugar: { ...lugar, angulo }, t: 0, nivel, crimes, levou, carro: modo === 'carro' ? carro : null };
+    // Só na blitz a moto dele vai junto para o pátio.
+    const patio = nivel === 0 && modo === 'moto' && !levou;
+    this.rendicao = { lugar: { ...lugar, angulo }, t: 0, nivel, crimes, levou, carro: modo === 'carro' ? carro : null, patio };
     this.aoRender();
   }
 
@@ -1170,10 +1322,11 @@ export class Sessao {
     this.rendicao = null;
     const { progresso } = carreira;
     const apreendido = r.levou === 'carro' ? 'o carro roubado' : r.levou === 'moto' ? 'a moto roubada' : null;
-    const boletim = fazerBoletim(r.crimes, r.nivel, progresso.cnh, this.dinheiro, apreendido, totalDasMultas(progresso.multas));
+    const boletim = fazerBoletim(r.crimes, r.nivel, progresso.cnh, this.dinheiro, apreendido, totalDasMultas(progresso.multas), r.patio ? BLITZ.patio : 0);
     this.dinheiro -= boletim.pago;
     // Pagas ou perdoadas: a conta com o bairro zera.
     progresso.multas = [];
+    progresso.mochila = [];
     if (r.carro) vida?.recolherCarro(r.carro);
     if (r.levou === 'moto') this.removerMoto(this.ativa);
     this.capacete = true;
@@ -1359,6 +1512,13 @@ export class Sessao {
     cena.add(boneco.raiz);
     personagem.ligarColisao(true);
     personagem.teleportar(lugar);
+  }
+
+  private buzinar(): void {
+    if (this.modo !== 'moto' && this.modo !== 'carro') return;
+    const { x, z } = this.jogador();
+    this.p.audio.buzina(0, this.modo === 'moto');
+    this.p.vida?.buzinar(x, z);
   }
 
   private chamarMoto(): void {

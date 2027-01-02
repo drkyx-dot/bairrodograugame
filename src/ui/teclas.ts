@@ -90,7 +90,7 @@ export class TelaTeclas {
         botao.dataset['acao'] = acao;
         const esperando = this.esperando === acao;
         botao.classList.toggle('esperando', esperando);
-        botao.textContent = esperando ? 'Aperte...' : this.mapa[acao].map(nomeDaTecla).join(' ou ');
+        botao.textContent = esperando ? 'Aperte...' : this.mapa[acao].map(nomeDaTecla).join(' ou ') || 'Nenhuma';
         botao.setAttribute('aria-label', `${NOMES_ACOES[acao]}: ${botao.textContent}`);
         linha.append(nome, botao);
         return linha;

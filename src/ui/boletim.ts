@@ -29,7 +29,7 @@ export class BoletimUI {
     this.raiz.innerHTML = `
       <div class="bo-folha">
         <h2>Você foi preso</h2>
-        <p class="bo-estrelas" aria-label="${b.nivel} de 6 estrelas">${'★'.repeat(b.nivel)}<span>${'★'.repeat(6 - b.nivel)}</span></p>
+        ${b.nivel ? `<p class="bo-estrelas" aria-label="${b.nivel} de 6 estrelas">${'★'.repeat(b.nivel)}<span>${'★'.repeat(6 - b.nivel)}</span></p>` : '<p>Apreensão na blitz</p>'}
         <dl>${linhas}<div class="bo-total"><dt>Total</dt><dd>${reais(b.total)}</dd></div></dl>
         ${b.pago < b.total ? `<p>Você só tinha ${reais(b.pago)}. O delegado ficou com tudo e perdoou o resto.</p>` : ''}
         ${b.apreendido ? `<p>Apreendido: ${b.apreendido}.</p>` : '<p>Sua moto está liberada na porta da delegacia.</p>'}

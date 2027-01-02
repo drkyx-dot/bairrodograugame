@@ -47,7 +47,7 @@ async function montar() {
     mundo, casasDePerto, cena, personagem, moto, modeloPersonagem, modeloMoto, avisar, vida, locais, entregas: null, prova,
     carreira: new Carreira(progressoInicial(), avisar),
     camera: new CameraTerceiraPessoa(new PerspectiveCamera(), mundo, personagem.colisor, 0),
-    audio: { pancada: () => undefined },
+    audio: { pancada: () => undefined, buzina: () => undefined },
     criarMoto: (pose, cor) => {
       const nova = { moto: new Moto(mundo, pose, MOTO_DA_RUA), modelo: new ModeloMoto(cor, null) };
       cena.add(nova.modelo.raiz);
@@ -164,14 +164,15 @@ describe('roubo, polícia e desmanche', () => {
     expect(j.vida.solidos.empurrar({ ...j.moto.posicao }, 0.3)).toBe(false);
   });
 
-  it('pega um carro estacionado, dirige, desce e vende', async () => {
+  it('destrava um carro estacionado, dirige, desce e vende', async () => {
     const j = await montar();
+    j.sessao.aoDestravar = (_tipo, _mixa, acabou) => acabou('abriu');
     // Um carro qualquer junto do meio-fio, visto da calçada.
     let pegou = false;
     for (let x = 15; x < 370 && !pegou; x += 1.5) {
       for (const rua of [64, 128, 256, 320]) {
         const alvo = j.vida.procurar(x, rua + C.meiaRua + 0.5);
-        if (alvo?.tipo !== 'estacionado') continue;
+        if (alvo?.tipo !== 'estacionado' || alvo.vaga.ehMoto) continue;
         j.personagem.teleportar({ x, y: C.calcada, z: rua + C.meiaRua + 0.5, angulo: 0 });
         j.rodar(0.2);
         j.rodar(DT, {}, { entrar: true });

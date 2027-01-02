@@ -167,7 +167,8 @@ export class PainelJogo {
     this.mostrarPolicia(d);
     this.mostrarTrabalho(d.trabalho);
 
-    const dica = partesDaDica(d.dica, porToque() ? '' : tecla('entrar'));
+    const qual = d.dica.startsWith(`${tecla('celular')}: `) ? 'celular' : 'entrar';
+    const dica = partesDaDica(d.dica, porToque() ? '' : tecla(qual));
     this.pegar('dica').hidden = d.dica === '';
     this.escrever('dica-texto', dica.texto);
     this.escrever('dica-tecla', dica.tecla);
@@ -267,7 +268,7 @@ export class PainelJogo {
         `<i class="${i < d.procurado ? `acesa${i >= antes ? ' nova' : ''}` : ''}">★</i>`).join('');
       this.rotular('estrelas', `${d.procurado} de 6 estrelas`);
     }
-    let texto = `O dono está ligando para a polícia: ${Math.ceil(d.ligacao ?? 0)}`;
+    let texto = `Estão ligando para a polícia: ${Math.ceil(d.ligacao ?? 0)}`;
     let barra = 0;
     let situacao = 'ligacao';
     if (d.procurado > 0) {

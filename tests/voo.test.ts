@@ -33,7 +33,7 @@ async function bater(kmh: number, alvo: Alvo) {
   const modeloMoto = new ModeloMoto('#ff0000', null);
   cena.add(modeloPersonagem.raiz, modeloMoto.raiz);
   const sessao = new Sessao({
-    mundo, cena, personagem, moto, modeloPersonagem, modeloMoto, audio: { pancada: () => undefined }, avisar: () => undefined, vida: null,
+    mundo, cena, personagem, moto, modeloPersonagem, modeloMoto, audio: { pancada: () => undefined, buzina: () => undefined }, avisar: () => undefined, vida: null,
     camera: new CameraTerceiraPessoa(new PerspectiveCamera(), mundo, personagem.colisor, 0),
     locais: [], entregas: null, carreira: new Carreira(progressoInicial(), () => undefined),
     criarMoto: () => { throw new Error('sem trânsito'); },

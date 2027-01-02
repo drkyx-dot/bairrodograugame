@@ -22,6 +22,18 @@ export const guardaRoupaInicial = (): GuardaRoupa => ({
   compradas: [],
 });
 
+/** O visual de fábrica até a versão 3 do save. */
+const ANTIGO: Readonly<Partial<Vestindo>> = { camisa: 'verde-agua', baixo: 'bermuda', pes: 'tenis', cabeca: 'bone', capacete: 'branco', cabelo: 'curto', corCabelo: 'castanho' };
+
+/** Quem nunca trocou uma peça passa a usar a de fábrica nova; o que a pessoa escolheu fica. */
+export function renovarVisual(bruto: unknown): unknown {
+  if (typeof bruto !== 'object' || bruto === null) return bruto;
+  const { vestindo } = bruto as { vestindo?: unknown };
+  if (typeof vestindo !== 'object' || vestindo === null) return bruto;
+  const novo = Object.fromEntries(Object.entries(vestindo).filter(([c, id]) => ANTIGO[c as Categoria] !== id));
+  return { ...bruto, vestindo: novo };
+}
+
 /** Lê do save. O que faltar ou estiver estragado volta ao padrão, e ninguém veste o que não é seu. */
 export function lerGuardaRoupa(bruto: unknown): GuardaRoupa {
   const g = guardaRoupaInicial();
@@ -56,7 +68,7 @@ export function vestirRoupa(p: Progresso, c: Categoria, id: string): boolean {
 /** Junta tudo o que ele veste em uma aparência só. */
 export function aparenciaDe(v: Vestindo): Aparencia {
   const partes = Object.fromEntries(TODAS.map((c) => [c, roupa(c, v[c]).visual])) as Record<Categoria, Aparencia>;
-  const tudo: Aparencia = Object.assign({}, ...TODAS.map((c) => partes[c]));
+  const tudo: Aparencia = Object.assign({ sorriso: true }, ...TODAS.map((c) => partes[c]));
   // O friso é do boné ou da touca; o do capacete é outra tinta.
   if (partes.cabeca.friso) tudo.friso = partes.cabeca.friso;
   else delete tudo.friso;

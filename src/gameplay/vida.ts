@@ -5,11 +5,15 @@ import { CARROS, TIPO_VIATURA, type FichaCarro } from '../config/carros';
 import { ATROPELADO, DANO_CARRO, PECAS_CARRO } from '../config/dano';
 import { CIDADE as C } from '../config/cidade';
 import { LOCAIS } from '../config/locais';
+import { BLITZ, POLICIAIS_DA_BLITZ } from '../config/blitz';
+import { DESTRAVAR } from '../config/destravar';
+import { HELICOPTERO } from '../config/helicoptero';
 import { ATROPELO, BLOQUEIO, CASSETETE, PATRULHA, POLICIA as P, RENDICAO, type TipoCrime } from '../config/policia';
 import type { NivelQualidade } from '../config/qualidade';
+import { PEDESTRES } from '../config/pedestres';
 import { CARRO as K, ESTACIONADOS, QUANTIDADE } from '../config/vida';
 import type { Audio } from '../core/audio';
-import { GRUPO_VEICULO } from '../core/fisica';
+import { GRUPO_VEICULO, SO_CENARIO } from '../core/fisica';
 import { diferencaAngulo, suavizar } from '../core/matematica';
 import { ModeloPersonagem } from '../player/modelo';
 import type { Pose } from '../player/personagem';
@@ -23,16 +27,20 @@ import { criarFachosDeFarol } from '../world/brilhos';
 import { FaroisNoChao } from '../world/luzes';
 import { SombrasNoChao } from '../world/sombra-chao';
 import { Solidos } from '../world/solidos';
-import { Trafego, type Classe, type Metas, type Ponto2, type Unidade } from '../world/trafego';
-import type { Batedor } from '../world/soltos-dados';
+import { CORES_MOTO, Trafego, type Classe, type Metas, type Ponto2, type Unidade } from '../world/trafego';
+import { chaveDe, type Batedor } from '../world/soltos-dados';
 import type { Movel, PoseCarro, PoseMotoNpc } from '../world/vida-tipos';
 import { Perseguidor, projetarNaRua } from './perseguidor';
 import { MOTOS } from '../config/economia';
 import { formaDaRua } from '../config/motos';
 import { bater, carroInteiro, estrago, marcar, type DanoCarro } from './dano';
 import { Bloqueio, lugarDoBloqueio, ReservaDePoliciais } from './bloqueio';
+import { Blitz, lugarDaBlitz } from './blitz';
 import { Cassetete } from './cassetete';
+import { Helicoptero } from './helicoptero';
 import { Motoqueiro, type MotoSolta } from './motoqueiro';
+import { Pedestres, type Pedestre } from './pedestres';
+import { PedestresVisual } from './pedestres-visual';
 import { enxerga, Procurado, type EventoPolicia } from './procurado';
 
 /** O que a rua precisa saber de quem joga. */
@@ -44,6 +52,8 @@ export interface Jogador {
   velocidade: number;
   modo: 'pe' | 'moto' | 'carro';
   semCapacete: boolean;
+  /** Segundos de grau até agora. */
+  grau?: number;
   /** O carro que está dirigindo. */
   ficha?: FichaCarro;
   /** No chão ou se levantando: ninguém bate nele. */
@@ -61,7 +71,15 @@ interface Vaga extends Ponto2 {
   tipo: number;
   cor: string;
   corpo: RAPIER.RigidBody;
+  ehMoto: boolean;
+  /** Tem o marcador em cima: dá para destravar. */
+  marcada: boolean;
+  /** O alarme tocou: tempo até deixar tentar de novo (s). */
+  espera: number;
 }
+
+/** Veículo com o alarme tocando. */
+interface Alarme { vaga: Vaga; t: number; ligacao: number }
 
 interface EmPerseguicao {
   p: Perseguidor;
@@ -98,6 +116,11 @@ interface Dependencias {
   audio: Pick<Audio, 'buzina' | 'sirene'>;
   avisar: (texto: string) => void;
   qualidade: () => NivelQualidade;
+  /** Quanta gente há na rua agora, de 0 a 1: de noite e na chuva, menos. */
+  movimento?: () => number;
+  /** De 0 (dia) a 1 (noite), e a câmera: para o helicóptero. */
+  noite?: () => number;
+  camera?: Object3D;
 }
 
 /** Motor de uma moto do trânsito: o do modelo dela. */
@@ -148,7 +171,24 @@ export class Vida {
   readonly largados: Carro[] = [];
   readonly vitimas: Vitima[] = [];
   readonly motoqueiros: Motoqueiro[] = [];
+  readonly pedestres: Pedestres;
+  private readonly corposDosPedestres: PedestresVisual;
+  /** Alguém na calçada começou a torcer pelo grau. */
+  aoTorcer: (distancia: number) => void = () => undefined;
+  /** Trânsito perto do jogador, para quem vai atravessar. */
+  private readonly naFaixa: Movel[] = [];
   readonly bloqueios: Bloqueio[] = [];
+  readonly blitzes: Blitz[] = [];
+  /** Carro parado que não é de ninguém do trânsito: o do som, no baile. */
+  carroDeSom: { x: number; z: number; angulo: number; tipo: number; cor: string } | null = null;
+  /** Em que lugar da lista está cada blitz, e há quanto tempo. */
+  private readonly rodizio = Array.from({ length: BLITZ.quantas }, (_, i) => ({ lugar: i * 2, t: 0 }));
+  /** O guarda chegou ao lado do jogador: a sessão faz a revista e depois chama `liberarBlitz`. */
+  aoRevistar: (quem: (typeof POLICIAIS_DA_BLITZ)[number]) => void = () => undefined;
+  /** Blitz que está com o jogador parado. */
+  private revistando: Blitz | null = null;
+  readonly alarmes: Alarme[] = [];
+  heli: Helicoptero | null = null;
   /** Põe na rua, solta, a moto de quem foi derrubado. A sessão cuida dela. */
   soltarMoto: ((pose: Pose, cor: string, policial: boolean) => MotoSolta) | null = null;
   /** Avisado quando o jogador derruba alguém, com a força da batida (m/s). */
@@ -181,7 +221,9 @@ export class Vida {
 
   constructor(private readonly d: Dependencias) {
     this.solidos = new Solidos(d.planta);
-    this.reserva = new ReservaDePoliciais(d.prepararMateriais, Math.max(...P.bloqueios) * 2);
+    this.pedestres = new Pedestres(this.solidos, Math.random);
+    this.corposDosPedestres = new PedestresVisual(d.mundo, d.cena, d.prepararMateriais, (x, z) => this.alturaChao(x, z));
+    this.reserva = new ReservaDePoliciais(d.prepararMateriais, Math.max(...P.bloqueios) * 2 + 2);
     // O mapa de caminhos é montado no primeiro uso: melhor agora que no meio de uma fuga.
     projetarNaMalha(INICIO_MOTO_CIDADE);
     for (const grupo of [this.desenhoCarros.grupo, this.desenhoMotos.grupo]) {
@@ -194,6 +236,8 @@ export class Vida {
 
   preencher(x: number, z: number): void {
     this.trafego.preencher({ x, z }, [], this.metas());
+    this.corposDosPedestres.preparar(PEDESTRES.quantidade[this.d.qualidade()]);
+    this.pedestres.preencher({ x, z }, this.metaDePedestres());
   }
 
   /** Antes de `mundo.step()`. */
@@ -204,6 +248,7 @@ export class Vida {
     for (const u of this.trafego.passo(dt, j, moveis, this.metas())) {
       this.d.audio.buzina(Math.hypot(u.atual.x - j.x, u.atual.z - j.z), u.ehMoto);
     }
+    this.passoPedestres(j, antes, moveis, dt);
     this.moverCorpos(j);
     for (const c of this.largados) c.passo(CARRO_SOLTO, dt);
     this.passoVitimas(j, dt);
@@ -214,12 +259,16 @@ export class Vida {
     }
     this.passoPolicia(j, dt);
     this.passoBloqueios(j, dt);
+    this.passoBlitz(j, dt);
+    this.passoAlarmes(dt);
+    this.passoHelicoptero(j, dt);
     return this.reagirPolicia(j, dt);
   }
 
   /** Depois de `mundo.step()`. */
   registrar(j: Jogador): void {
     for (const m of this.motoqueiros) m.registrar();
+    this.corposDosPedestres.registrar();
     for (const c of this.largados) c.registrar();
     for (let k = this.largados.length - 1; k >= 0; k--) {
       const c = this.largados[k]!;
@@ -252,7 +301,9 @@ export class Vida {
       else testar(u.atual, CARROS[u.tipo]!.larg, CARROS[u.tipo]!.comp, K.distanciaEntrar, () => ({ tipo: 'transito', unidade: u }));
     }
     for (const vaga of this.vagas) {
-      testar(vaga, CARROS[vaga.tipo]!.larg, CARROS[vaga.tipo]!.comp, K.distanciaEntrar, () => ({ tipo: 'estacionado', vaga }));
+      if (!vaga.marcada || vaga.espera > 0) continue;
+      if (vaga.ehMoto) testar(vaga, 0.5, 1.8, 1.7, () => ({ tipo: 'estacionado', vaga }));
+      else testar(vaga, CARROS[vaga.tipo]!.larg, CARROS[vaga.tipo]!.comp, K.distanciaEntrar, () => ({ tipo: 'estacionado', vaga }));
     }
     for (const carro of this.largados) {
       testar(carro.posicao, carro.ficha.larg, carro.ficha.comp, K.distanciaEntrar, () => ({ tipo: 'largado', carro }));
@@ -268,6 +319,47 @@ export class Vida {
     return { pose, cor: u.cor };
   }
 
+  /** Destravou uma moto parada: ela sai da vaga. */
+  pegarMotoParada(vaga: Vaga): { pose: Pose; cor: string } {
+    this.tirarVaga(vaga);
+    return { pose: { x: vaga.x, y: 0, z: vaga.z, angulo: vaga.angulo }, cor: vaga.cor };
+  }
+
+  private tirarVaga(vaga: Vaga): void {
+    this.d.mundo.removeRigidBody(vaga.corpo);
+    this.vagas = this.vagas.filter((v) => v !== vaga);
+  }
+
+  /** Errou a fechadura: o alarme toca, todo mundo olha e alguém liga para a polícia. */
+  dispararAlarme(vaga: Vaga): void {
+    vaga.espera = DESTRAVAR.espera;
+    this.alarmes.push({ vaga, t: 0, ligacao: DESTRAVAR.alarme.ligacao });
+    this.pedestres.buzina(vaga.x, vaga.z);
+  }
+
+  /** Distância do alarme mais perto, ou null. */
+  alarmeMaisPerto(j: { x: number; z: number }): number | null {
+    return this.alarmes.length ? Math.min(...this.alarmes.map(({ vaga }) => Math.hypot(vaga.x - j.x, vaga.z - j.z))) : null;
+  }
+
+  /** Veículos parados com o marcador, perto de alguém. */
+  marcados(j: { x: number; z: number }): { x: number; y: number; z: number }[] {
+    return this.vagas.filter((v) => v.marcada && v.espera <= 0 && Math.hypot(v.x - j.x, v.z - j.z) < DESTRAVAR.mostra)
+      .map((v) => ({ x: v.x, z: v.z, y: (v.ehMoto ? 1.15 : CARROS[v.tipo]!.alt) + DESTRAVAR.altura }));
+  }
+
+  private passoAlarmes(dt: number): void {
+    for (const v of this.vagas) v.espera = Math.max(0, v.espera - dt);
+    for (const a of [...this.alarmes]) {
+      a.t += dt;
+      if (a.ligacao > 0 && (a.ligacao -= dt) <= 0) {
+        this.procurado.denunciar('tentativa');
+        this.d.avisar('Um vizinho ouviu o alarme e chamou a polícia!');
+      }
+      if (a.t > DESTRAVAR.alarme.duracao) this.alarmes.splice(this.alarmes.indexOf(a), 1);
+    }
+  }
+
   pegarCarro(alvo: Exclude<Pegavel, { tipo: 'moto' }>): Carro {
     if (alvo.tipo === 'largado') {
       this.largados.splice(this.largados.indexOf(alvo.carro), 1);
@@ -275,8 +367,7 @@ export class Vida {
     }
     if (alvo.tipo === 'estacionado') {
       const { vaga } = alvo;
-      this.d.mundo.removeRigidBody(vaga.corpo);
-      this.vagas = this.vagas.filter((v) => v !== vaga);
+      this.tirarVaga(vaga);
       return this.comDano(vaga, new Carro(this.d.mundo, { x: vaga.x, y: 0, z: vaga.z, angulo: vaga.angulo }, vaga.tipo, vaga.cor));
     }
     const u = alvo.unidade;
@@ -312,7 +403,7 @@ export class Vida {
       };
     };
     for (const [u, corpos] of this.corpos) if (!u.ehMoto && corpos.some(eh)) return novo(u, u.atual, u.tipo, u.cor, u.v);
-    const vaga = this.vagas.find((v) => eh(v.corpo));
+    const vaga = this.vagas.find((v) => !v.ehMoto && eh(v.corpo));
     if (vaga) return novo(vaga, vaga, vaga.tipo, vaga.cor);
     const branca = CARROS[TIPO_VIATURA]!.cores[0]!;
     const viatura = this.perseguidores.find((e) => e.classe === 'viatura' && eh(e.corpo));
@@ -443,7 +534,7 @@ export class Vida {
 
   /** Segundos até a próxima denúncia, ou null. */
   get ligacao(): number | null {
-    const ativas = [...this.vitimas, ...this.motoqueiros].filter((v) => v.ligacao > 0).map((v) => v.ligacao);
+    const ativas = [...this.vitimas, ...this.motoqueiros, ...this.pedestres.todos, ...this.alarmes].filter((v) => v.ligacao > 0).map((v) => v.ligacao);
     return ativas.length ? Math.min(...ativas) : null;
   }
 
@@ -465,7 +556,7 @@ export class Vida {
 
   /** Policiais em perseguição, para o mapa. */
   policiaNoMapa(): { x: number; z: number }[] {
-    return this.perseguidores.map((e) => e.p.atual);
+    return [...this.perseguidores.map((e) => e.p.atual), ...(this.heli ? [this.heli.voo] : [])];
   }
 
   desenhar(alfa: number, foco: { x: number; z: number }, dirigindo: Carro | null, animar: boolean, dt: number): void {
@@ -506,9 +597,18 @@ export class Vida {
     }
     for (const v of this.vagas) {
       if (!perto(v.x, v.z)) continue;
+      // Com o alarme tocando, as luzes piscam.
+      const pisca = this.alarmes.some((a) => a.vaga === v && a.t % 0.84 < 0.42);
+      if (v.ehMoto) {
+        // Descansa no pezinho, um pouco de lado.
+        Object.assign(moto(), {
+          x: v.x, z: v.z, angulo: v.angulo, cor: v.cor, rolagem: -0.13, rodas: 0, esterco: -0.45, camisa: '#ffffff', piloto: 'ninguem', sirene: false, golpe: null,
+        });
+        continue;
+      }
       Object.assign(carro(), {
         x: v.x, z: v.z, angulo: v.angulo, tipo: v.tipo, cor: v.cor,
-        rolagem: 0, arfagem: 0, rodas: 0, esterco: 0, freando: false, motorista: false, sirene: false, dano: this.danos.get(v) ?? null,
+        rolagem: 0, arfagem: 0, rodas: 0, esterco: 0, freando: pisca, motorista: false, sirene: false, dano: this.danos.get(v) ?? null,
       });
     }
     for (const e of this.perseguidores) {
@@ -517,7 +617,7 @@ export class Vida {
       if (classe === 'patrulha') {
         const m = moto();
         Object.assign(m, p.pose(alfa));
-        Object.assign(m, { rolagem: p.rolagem, rodas: p.rodas, cor: '#f1f1ec', piloto: 'policial', sirene, esterco: p.esterco, golpe: e.cassetete?.braco ?? null });
+        Object.assign(m, { rolagem: p.rolagem, rodas: p.rodas, cor: '#f1f1ec', piloto: 'policial', sirene, esterco: p.esterco, golpe: sirene ? e.cassetete?.braco ?? null : null });
       } else {
         const c = carro();
         Object.assign(c, p.pose(alfa));
@@ -539,7 +639,8 @@ export class Vida {
         if (pose) pose.y = alto;
       }
     }
-    for (const b of this.bloqueios) {
+    if (this.heli && this.d.camera) this.heli.desenhar(animar ? dt : 0, (x, z) => this.alturaChao(x, z), this.d.noite?.() ?? 0, this.d.camera);
+    for (const b of [...this.bloqueios, ...this.blitzes]) {
       b.desenhar(dt, animar);
       for (const v of b.viaturas) {
         Object.assign(carro(), {
@@ -548,6 +649,12 @@ export class Vida {
           dano: this.danos.get(v) ?? null,
         });
       }
+    }
+    if (this.carroDeSom && perto(this.carroDeSom.x, this.carroDeSom.z)) {
+      const { x, z } = this.carroDeSom;
+      Object.assign(carro(), {
+        ...this.carroDeSom, y: this.alturaChao(x, z), ladeira: 0, rolagem: 0, arfagem: 0, rodas: 0, esterco: 0, freando: false, motorista: false, sirene: false, dano: null,
+      });
     }
     for (const m of this.motoqueiros) m.desenhar(alfa, dt, animar, (x, z) => this.alturaChao(x, z));
     for (const c of this.largados) c.preencherPose(carro(), alfa, false);
@@ -569,6 +676,8 @@ export class Vida {
       }
     }
 
+    this.corposDosPedestres.desenhar(this.pedestres, foco, alfa, dt, animar);
+
     for (const v of this.vitimas) {
       v.modelo.raiz.position.set(v.x, this.alturaChao(v.x, v.z), v.z);
       v.modelo.raiz.rotation.y = v.angulo;
@@ -583,7 +692,7 @@ export class Vida {
     this.procurado.encerrar();
     if (this.rendido) this.reserva.devolver(this.rendido.modelo);
     this.rendido = null;
-    for (const v of [...this.vitimas, ...this.motoqueiros]) v.ligacao = 0;
+    for (const v of [...this.vitimas, ...this.motoqueiros, ...this.pedestres.todos, ...this.alarmes]) v.ligacao = 0;
   }
 
   /**
@@ -623,14 +732,11 @@ export class Vida {
   }
 
   /** Um policial de moto por vez tenta emparelhar com o jogador e bater. */
-  private escolherCassetete(j: Jogador, nivel: number): { e: EmPerseguicao; lado: 1 | -1 } | null {
+  private escolherCassetete(j: Jogador, nivel: number): EmPerseguicao | null {
     if (nivel === 0 || j.caido || j.modo === 'carro' || j.velocidade < CASSETETE.velMinima) return null;
     const ativo = this.perseguidores.find((e) => e.cassetete?.golpe);
     const longe = (e: EmPerseguicao): number => Math.hypot(e.p.atual.x - j.x, e.p.atual.z - j.z);
-    const e = ativo ?? this.perseguidores.filter((o) => o.cassetete?.pronto && longe(o) < CASSETETE.chega).sort((a, b) => longe(a) - longe(b))[0];
-    if (!e) return null;
-    const lateral = (e.p.atual.x - j.x) * Math.cos(j.angulo) - (e.p.atual.z - j.z) * Math.sin(j.angulo);
-    return { e, lado: lateral >= 0 ? 1 : -1 };
+    return ativo ?? this.perseguidores.filter((o) => o.cassetete?.pronto && longe(o) < CASSETETE.chega).sort((a, b) => longe(a) - longe(b))[0] ?? null;
   }
 
   private baterNoJogador(e: EmPerseguicao, j: Jogador, nivel: number, dt: number): void {
@@ -646,7 +752,7 @@ export class Vida {
     if (r !== 'acertou') return;
     for (const o of this.perseguidores) o.cassetete?.cancelar(CASSETETE.descanso);
     // `cancelar` interrompe o braço de todos; o de quem bateu termina o movimento.
-    k.golpe = { lado: k.lado, t: CASSETETE.aviso + CASSETETE.impacto, bateu: true };
+    k.golpe = { t: CASSETETE.aviso + CASSETETE.impacto, bateu: true };
     const d = Math.hypot(j.x - p.atual.x, j.z - p.atual.z) || 1;
     this.aoBaterComCassetete({ x: (j.x - p.atual.x) / d, z: (j.z - p.atual.z) / d });
   }
@@ -711,6 +817,10 @@ export class Vida {
     }
     for (const b of this.bloqueios) for (const v of b.viaturas) comprido(v, 0);
     for (const { posicao } of this.motoqueiros) lista.push({ ...posicao, vx: 0, vz: 0, raio: 0.45, tipo: 'pessoa' });
+    // Na calçada eles não atrapalham ninguém: só conta quem está no asfalto.
+    for (const p of this.pedestres.todos) {
+      if (this.pedestres.noAsfalto(p)) lista.push({ x: p.x, z: p.z, vx: 0, vz: 0, raio: p.estado === 'caido' ? 0.7 : 0.4, tipo: 'pessoa' });
+    }
     for (const v of this.vitimas) lista.push({ x: v.x, z: v.z, vx: 0, vz: 0, raio: 0.35, tipo: 'pessoa' });
     return lista;
   }
@@ -777,8 +887,9 @@ export class Vida {
       let r = sorteio() * CARROS.reduce((s, c) => s + c.peso, 0);
       const tipo = Math.max(0, CARROS.findIndex((c) => (r -= c.peso) < 0));
       const cor = sortearItem(sorteio, CARROS[tipo]!.cores);
-      this.vagas.push({ ...p, tipo, cor, corpo: this.criarCorpo(p, false, tipo, true) });
+      this.vagas.push({ ...p, tipo, cor, corpo: this.criarCorpo(p, false, tipo, true), ehMoto: false, marcada: false, espera: 0 });
     }
+    this.vagas.forEach((v, i) => (v.marcada = i % DESTRAVAR.cada === 0));
     // A autoescola chegou depois: só tira quem ficaria na frente dela, sem sortear os outros de novo.
     const livres = ENTRADAS_AUTOESCOLA;
     this.vagas = this.vagas.filter((v) => {
@@ -786,6 +897,69 @@ export class Vida {
       this.d.mundo.removeRigidBody(v.corpo);
       return false;
     });
+    this.criarMotosParadas(entradas);
+  }
+
+  /** Motos de traseira para o meio-fio. Têm o próprio sorteio, para não mudar onde ficam os carros. */
+  private criarMotosParadas(entradas: readonly { x: number; z: number }[]): void {
+    const sorteio = criarSorteio(C.semente + 91);
+    const blitz = BLITZ.lugares.map((_, i) => lugarDaBlitz(i));
+    let motos = 0;
+    for (let t = 0; t < 400 && motos < DESTRAVAR.motos; t++) {
+      const rua = Math.floor(sorteio() * (C.quadras + 1)) * C.passo;
+      const ao = Math.floor(sorteio() * C.quadras) * C.passo + 15 + sorteio() * (C.passo - 30);
+      const lado = sorteio() < 0.5 ? 1 : -1;
+      const torta = (sorteio() - 0.5) * 0.5;
+      const p = sorteio() < 0.5
+        ? { x: rua + lado * 5, z: ao, angulo: (-lado * Math.PI) / 2 + torta }
+        : { x: ao, z: rua + lado * 5, angulo: (lado > 0 ? Math.PI : 0) + torta };
+      const longe = (q: { x: number; z: number }, d: number): boolean => Math.hypot(q.x - p.x, q.z - p.z) > d;
+      if (!this.vagas.every((v) => longe(v, 5)) || ![...entradas, ...ENTRADAS_AUTOESCOLA].every((e) => longe(e, 11)) || !blitz.every((b) => longe(b, 16))) continue;
+      motos++;
+      const cor = sortearItem<string>(sorteio, CORES_MOTO);
+      this.vagas.push({ ...p, tipo: 0, cor, corpo: this.criarCorpo(p, true, 0, true), ehMoto: true, marcada: true, espera: 0 });
+    }
+  }
+
+  /** O jogador buzinou. */
+  buzinar(x: number, z: number): void {
+    this.pedestres.buzina(x, z);
+  }
+
+  private metaDePedestres(): number {
+    return Math.round(PEDESTRES.quantidade[this.d.qualidade()] * (this.d.movimento?.() ?? 1));
+  }
+
+  private passoPedestres(j: Jogador, antes: Jogador, moveis: readonly Movel[], dt: number): void {
+    const { naFaixa: lista } = this;
+    lista.length = 0;
+    for (const m of moveis) if (m.tipo === 'veiculo') lista.push(m);
+    for (const u of this.trafego.unidades) {
+      const { x, z, angulo } = u.atual;
+      if (Math.abs(x - j.x) > 130 || Math.abs(z - j.z) > 130) continue;
+      lista.push({ x, z, vx: Math.sin(angulo) * u.v, vz: Math.cos(angulo) * u.v, raio: u.ehMoto ? 0.8 : 1.6, tipo: 'veiculo' });
+    }
+    const ameaca = {
+      x: antes.x, z: antes.z, angulo: antes.angulo, velocidade: antes.caido ? 0 : antes.velocidade, modo: antes.modo, grau: j.grau ?? 0,
+      larg: antes.modo === 'carro' ? (antes.ficha?.larg ?? 1.8) / 2 : 0.35, comp: antes.modo === 'carro' ? (antes.ficha?.comp ?? 4) / 2 : antes.modo === 'moto' ? 1 : 0.35,
+    };
+    for (const e of this.pedestres.passo(dt, ameaca, lista, this.metaDePedestres())) {
+      if (e.tipo === 'atingido') this.derrubarPedestre(e.quem, ameaca, e.forca);
+      else if (e.tipo === 'torceu') this.aoTorcer(Math.hypot(e.quem.x - j.x, e.quem.z - j.z));
+      else {
+        this.procurado.denunciar('atropelo');
+        this.d.avisar('O pedestre ligou para a polícia! Fuja!');
+      }
+    }
+    this.corposDosPedestres.passo(dt, this.pedestres);
+  }
+
+  private derrubarPedestre(p: Pedestre, j: { angulo: number }, forca: number): void {
+    this.corposDosPedestres.derrubar(p, { x: Math.sin(j.angulo), z: Math.cos(j.angulo) }, forca);
+    this.pedestres.espantar(p.x, p.z);
+    this.assustar(p.x, p.z);
+    this.d.avisar('Cuidado com o pedestre!');
+    this.aoDerrubar(forca);
   }
 
   private criarVitima(p: Pose, camisa: string, lado: number, crime: TipoCrime): void {
@@ -852,7 +1026,8 @@ export class Vida {
       if (nivel > 0) {
         e.sobrando = 0;
         e.p.intercepta = (ORDEM[this.perseguidores.indexOf(e) % ORDEM.length] ?? 1) < (P.interceptam[nivel] ?? 0);
-        e.p.passo(dt, { x: j.x, z: j.z, v: j.velocidade, angulo: j.angulo, carro: j.modo === 'carro', caido: j.caido, ...(ataque?.e === e ? { aoLado: ataque.lado } : {}) }, nivel, this.solidos, lista);
+        e.p.passo(dt, { x: j.x, z: j.z, v: j.velocidade, angulo: j.angulo, carro: j.modo === 'carro', caido: j.caido, ...(ataque === e ? { aoLado: 1 as const } : {}) }, nivel, this.solidos, lista);
+        if (ataque === e) e.cassetete?.tentar(dt);
         this.baterNoJogador(e, j, nivel, dt);
       } else this.dispensar(e, j, dt, lista);
       // Quem foi dispensado agora já não tem corpo.
@@ -983,6 +1158,7 @@ export class Vida {
     const de = j.angulo - p.angulo;
     solta.amassar({ forca, frente: -Math.cos(de), lado: -Math.sin(de) });
     this.assustar(p.x, p.z);
+    this.pedestres.espantar(p.x, p.z);
     if (policial) {
       this.procurado.denunciar('policialCaido');
       this.d.avisar('Você derrubou um policial!');
@@ -1029,7 +1205,7 @@ export class Vida {
     }
     if (this.proximoBloqueio > 0 || this.bloqueios.length >= (P.bloqueios[nivel] ?? 0)) return;
     this.proximoBloqueio = 1.5;
-    const lugar = lugarDoBloqueio(j, this.bloqueios.map((b) => b.lugar), this.solidos);
+    const lugar = lugarDoBloqueio(j, [...this.bloqueios, ...this.blitzes].map((b) => b.lugar), this.solidos);
     if (!lugar) return;
     // Procura um trecho sem carro estacionado no meio do caminho.
     const s = Math.sin(lugar.angulo);
@@ -1042,6 +1218,93 @@ export class Vida {
     for (const u of [...this.trafego.unidades]) if (Math.hypot(u.atual.x - lugar.x, u.atual.z - lugar.z) < 14) this.tirarDoTransito(u);
     const corpos = Bloqueio.posicoes(lugar).map((p) => this.criarCorpo(p, false, TIPO_VIATURA, true));
     this.bloqueios.push(new Bloqueio(this.d.mundo, this.d.cena, this.d.prepararMateriais, lugar, corpos, this.reserva));
+  }
+
+  /** Monta e desmonta as blitzes, e vê quem para e quem passa direto. */
+  private passoBlitz(j: Jogador, dt: number): void {
+    const { nivel } = this.procurado;
+    for (const r of this.rodizio) {
+      r.t += dt;
+      const onde = lugarDaBlitz(r.lugar);
+      if (r.t > BLITZ.muda && Math.hypot(onde.x - j.x, onde.z - j.z) > BLITZ.some) {
+        const livres = BLITZ.lugares.map((_, i) => i).filter((i) => this.rodizio.every((o) => o.lugar !== i));
+        r.lugar = livres[Math.floor(Math.random() * livres.length)] ?? r.lugar;
+        r.t = 0;
+      }
+    }
+    for (const b of [...this.blitzes]) {
+      if (Math.hypot(b.lugar.x - j.x, b.lugar.z - j.z) < BLITZ.some) continue;
+      b.remover();
+      this.blitzes.splice(this.blitzes.indexOf(b), 1);
+    }
+    for (const r of this.rodizio) {
+      const lugar = lugarDaBlitz(r.lugar);
+      const d = Math.hypot(lugar.x - j.x, lugar.z - j.z);
+      // Com a polícia atrás dele ninguém monta blitz; e ela nunca aparece do nada, na cara do jogador.
+      if (d > BLITZ.monta || (d < 70 && this.relogio > 5) || nivel > 0 || this.blitzes.some((b) => Math.hypot(b.lugar.x - lugar.x, b.lugar.z - lugar.z) < 40)) continue;
+      const [s, k] = [Math.sin(lugar.angulo), Math.cos(lugar.angulo)];
+      const desvio = [0, 4, -4, 8, -8, 12, -12].find((a) => this.vagas.every((v) => Math.hypot(v.x - lugar.x - s * a, v.z - lugar.z - k * a) > 14));
+      if (desvio === undefined) {
+        r.lugar = (r.lugar + 1) % BLITZ.lugares.length;
+        continue;
+      }
+      lugar.x += s * desvio;
+      lugar.z += k * desvio;
+      const corpos = Blitz.posicoes(lugar).map((p) => this.criarCorpo(p, false, TIPO_VIATURA, true));
+      this.blitzes.push(new Blitz(this.d.mundo, this.d.cena, this.d.prepararMateriais, lugar, corpos, this.reserva));
+    }
+    const eu = { ...j, larg: j.modo === 'carro' ? j.ficha?.larg ?? 1.8 : 0.7 };
+    for (const b of this.blitzes) {
+      const evento = b.passo(dt, eu, nivel > 0);
+      if (evento === 'mandou') this.d.avisar('Blitz! Pare ao lado do guarda');
+      else if (evento === 'parou') this.revistando = b;
+      else if (evento === 'revistar') this.aoRevistar(POLICIAIS_DA_BLITZ[this.blitzes.indexOf(b) % POLICIAIS_DA_BLITZ.length]!);
+      else if (evento === 'fugiu') {
+        this.procurado.denunciar('furouBlitz');
+        this.d.avisar('Você furou a blitz! Estão atrás de você');
+        for (const pose of b.partir()) this.porPerseguidor(pose, 'viatura', 4);
+      }
+    }
+  }
+
+  /** Está parado, sendo revistado. */
+  get naRevista(): boolean {
+    return this.revistando !== null;
+  }
+
+  liberarBlitz(): void {
+    this.revistando?.liberar();
+    this.revistando = null;
+  }
+
+  private passoHelicoptero(j: Jogador, dt: number): void {
+    const chamado = this.procurado.nivel > HELICOPTERO.acimaDe;
+    if (chamado && !this.heli) {
+      this.heli = new Helicoptero(this.d.cena, this.d.prepararMateriais, j, Math.random() * Math.PI * 2);
+      this.d.avisar('Helicóptero na área! Procure um teto ou a copa das árvores');
+    }
+    if (!this.heli) return;
+    const { voo } = this.heli;
+    voo.indo = !chamado;
+    if (voo.passo(dt, j, this.heliVe(j))) return;
+    this.heli.remover();
+    this.heli = null;
+  }
+
+  private debaixoDeArvore(x: number, z: number): boolean {
+    return this.d.planta.quadras.some((q) => Math.abs(q.x - x) < C.passo * 0.7 && Math.abs(q.z - z) < C.passo * 0.7
+      && q.arvores.some((a) => Math.hypot(a.x - x, a.z - z) < HELICOPTERO.copa && !this.solidos.caiu(chaveDe(a.x, a.z))));
+  }
+
+  /** Nada entre ele e o jogador: teto e marquise escondem. */
+  private heliVe(j: Jogador): boolean {
+    const voo = this.heli?.voo;
+    if (!voo || voo.longeDe(j) > HELICOPTERO.visao) return false;
+    const y = this.alturaChao(j.x, j.z) + 1;
+    const d = { x: voo.x - j.x, y: HELICOPTERO.altura, z: voo.z - j.z };
+    const n = Math.hypot(d.x, d.y, d.z);
+    if (this.debaixoDeArvore(j.x, j.z)) return false;
+    return this.d.mundo.castRay(new RAPIER.Ray({ x: j.x, y, z: j.z }, { x: d.x / n, y: d.y / n, z: d.z / n }), n, true, undefined, SO_CENARIO) === null;
   }
 
   /** Perseguição acabou: volta ao trânsito, ou some se estiver longe. */
@@ -1078,12 +1341,15 @@ export class Vida {
       const alerta = this.procurado.nivel > 0;
       this.visto =
         // Quem está no bloqueio olha para os dois lados da rua.
+        this.heliVe(j) ||
+        // A blitz só repara em quem já é procurado: quem chega sem capacete leva a multa na revista.
+        (alerta && this.blitzes.some((b) => b.viaturas.length > 0 && Math.hypot(b.lugar.x - j.x, b.lugar.z - j.z) < P.visao && this.solidos.linhaLivre(b.lugar.x, b.lugar.z, j.x, j.z, true))) ||
         this.bloqueios.some((b) => Math.hypot(b.lugar.x - j.x, b.lugar.z - j.z) < P.visao && this.solidos.linhaLivre(b.lugar.x, b.lugar.z, j.x, j.z, true)) ||
         this.perseguidores.some(({ p }) => enxerga(p.atual, j, this.solidos, alerta)) ||
         this.trafego.unidades.some((u) => u.ehPolicia && enxerga(u.atual, j, this.solidos, alerta));
     }
     const evento = this.procurado.passo(
-      { visto: this.visto, semCapacete: j.semCapacete, distancia: this.distanciaPolicia(j) - (j.modo === 'carro' ? P.folgaCarro : 0), velocidade: j.velocidade }, dt,
+      { visto: this.visto, semCapacete: j.semCapacete && !this.blitzes.some((b) => b.abordagem.fase === 'mandando' || b.abordagem.fase === 'revista'), distancia: this.distanciaPolicia(j) - (j.modo === 'carro' ? P.folgaCarro : 0), velocidade: j.velocidade }, dt,
     );
     if (evento?.tipo === 'notou') this.d.avisar('A polícia viu você sem capacete!');
     if (evento?.tipo === 'subiu') this.d.avisar('A fuga chamou mais polícia!');

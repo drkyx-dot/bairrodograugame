@@ -41,6 +41,13 @@ export interface PoseCarro {
   dano?: DanoCarro | null;
 }
 
+/** Quanto o braço do cassetete está em cada posição, de 0 a 1. Tudo em 0: só empunhado. */
+export interface BracoDoCassetete {
+  erguido: number;
+  meio: number;
+  batendo: number;
+}
+
 /** Uma moto do trânsito ou da polícia, com quem a pilota. */
 export interface PoseMotoNpc {
   x: number;
@@ -56,8 +63,9 @@ export interface PoseMotoNpc {
   esterco: number;
   cor: string;
   camisa: string;
-  piloto: 'civil' | 'policial';
+  /** 'ninguem': estacionada. */
+  piloto: 'civil' | 'policial' | 'ninguem';
   sirene: boolean;
-  /** Braço do cassetete (só policiais): de que lado, quanto está erguido e quanto já desceu. */
-  golpe?: { lado: 1 | -1; erguido: number; batendo: number } | null;
+  /** Braço do cassetete, na mão do policial que está perseguindo; null = guardado na moto. */
+  golpe?: BracoDoCassetete | null;
 }

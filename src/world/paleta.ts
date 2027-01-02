@@ -12,7 +12,7 @@ export interface Tinta {
 }
 
 /** Máximo de tintas em um material. O shader reserva este espaço. */
-const VAGAS = 20;
+export const VAGAS = 20;
 
 /**
  * Um material para peças de várias tintas: cada vértice sabe o número da sua (atributo `tinta`) e a placa de

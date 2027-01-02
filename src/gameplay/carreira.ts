@@ -1,4 +1,5 @@
 import { GRAU as G } from '../config/ajustes';
+import type { ItemIlegal } from '../config/blitz';
 import { DESAFIOS, REAIS_POR_PONTO, type Desafio, type Estatistica } from '../config/economia';
 import { PROVA } from '../config/prova';
 import { RADAR } from '../config/radares';
@@ -64,6 +65,25 @@ export class Carreira {
     multas.push(m);
     if (multas.length > RADAR.maximo) multas.shift();
     this.mudou = true;
+  }
+
+  /** Põe na mochila. Devolve false se já tinha um igual. */
+  guardar(item: ItemIlegal): boolean {
+    const { mochila } = this.progresso;
+    if (mochila.includes(item)) return false;
+    mochila.push(item);
+    this.mudou = true;
+    return true;
+  }
+
+  /** Tira um item, ou esvazia a mochila. Devolve se havia o que tirar. */
+  tirar(item?: ItemIlegal): boolean {
+    const { mochila } = this.progresso;
+    const fica = item ? mochila.filter((i) => i !== item) : [];
+    if (fica.length === mochila.length) return false;
+    this.progresso.mochila = fica;
+    this.mudou = true;
+    return true;
   }
 
   /** Paga uma multa (pelo lugar na lista) ou todas. Devolve quanto pagou, ou null se faltou dinheiro. */

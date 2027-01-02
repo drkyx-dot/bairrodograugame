@@ -3,7 +3,7 @@ import type { Gps } from '../gameplay/gps';
 import type { TipoLocal } from '../world/cidade-dados';
 
 /** Desenhos que o minimapa e o mapa grande dividem: ícones, seta do jogador e linha do GPS. */
-export type TipoMarca = TipoLocal | 'casa' | 'passeio' | 'moto' | 'destino' | 'marcado' | 'policia' | 'bloqueio' | 'radar';
+export type TipoMarca = TipoLocal | 'casa' | 'passeio' | 'moto' | 'destino' | 'marcado' | 'policia' | 'bloqueio' | 'radar' | 'blitz' | 'baile';
 
 export interface Marcador {
   x: number;
@@ -57,7 +57,7 @@ export function desenharSeta(c: CanvasRenderingContext2D, x: number, y: number, 
   c.restore();
 }
 
-const LETRAS: Partial<Record<TipoMarca, string>> = { qg: 'Q', desmanche: 'D', oficina: 'O', delegacia: 'L', autoescola: 'A', radar: 'R', policia: 'P', bloqueio: 'B' };
+const LETRAS: Partial<Record<TipoMarca, string>> = { qg: 'Q', desmanche: 'D', oficina: 'O', delegacia: 'L', autoescola: 'A', radar: 'R', policia: 'P', bloqueio: 'B', blitz: 'B' };
 
 /** Bolinha com um desenho simples: letra, casinha, árvore, moto ou ponto de destino. */
 export function desenharMarcador(c: CanvasRenderingContext2D, tipo: TipoMarca, x: number, y: number, raio: number): void {
@@ -79,7 +79,17 @@ export function desenharMarcador(c: CanvasRenderingContext2D, tipo: TipoMarca, x
   else if (tipo === 'passeio') {
     retanguloCheio(c, x - raio * 0.1, y, raio * 0.2, raio * 0.6, COR.cal);
     circulo(c, x, y - raio * 0.15, raio * 0.45, COR.cal);
-  } else desenharMotinha(c, x, y, raio);
+  } else if (tipo === 'baile') desenharNota(c, x, y, raio);
+  else desenharMotinha(c, x, y, raio);
+}
+
+/** Nota de música: o baile. */
+function desenharNota(c: CanvasRenderingContext2D, x: number, y: number, raio: number): void {
+  for (const l of [-0.38, 0.3]) {
+    circulo(c, x + l * raio, y + raio * 0.42, raio * 0.22, COR.cal);
+    retanguloCheio(c, x + (l + 0.08) * raio, y - raio * 0.5, raio * 0.15, raio * 0.95, COR.cal);
+  }
+  retanguloCheio(c, x - raio * 0.3, y - raio * 0.58, raio * 0.83, raio * 0.26, COR.cal);
 }
 
 function retanguloCheio(c: CanvasRenderingContext2D, x: number, y: number, larg: number, alt: number, cor: string): void {

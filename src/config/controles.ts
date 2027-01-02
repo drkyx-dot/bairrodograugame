@@ -5,7 +5,7 @@
  */
 export type Acao =
   | 'frente' | 'tras' | 'esquerda' | 'direita' | 'puxar' | 'freioTraseiro'
-  | 'entrar' | 'chamarMoto' | 'emPe' | 'capacete' | 'umaMao' | 'camera' | 'mapa' | 'celular' | 'pular' | 'pausa' | 'fps';
+  | 'entrar' | 'chamarMoto' | 'buzina' | 'emPe' | 'capacete' | 'umaMao' | 'camera' | 'mapa' | 'celular' | 'pular' | 'pausa' | 'fps';
 
 export type MapaTeclas = Readonly<Record<Acao, readonly string[]>>;
 
@@ -21,6 +21,7 @@ export const TECLAS: MapaTeclas = {
   /** Subir na moto e descer dela. */
   entrar: ['KeyF'],
   chamarMoto: ['KeyR'],
+  buzina: ['KeyB'],
   /** Pôr ou tirar o capacete. */
   capacete: ['KeyH'],
   /** Durante o grau: ficar em pé no banco (aperta uma vez) e soltar uma mão (segura). */
@@ -45,6 +46,7 @@ export const BOTOES: Readonly<Partial<Record<Acao, readonly number[]>>> = {
   entrar: [3], // Y
   chamarMoto: [12], // direcional para cima
   capacete: [13], // direcional para baixo
+  buzina: [14], // direcional para a esquerda
   emPe: [4], // LB
   umaMao: [5], // RB
   mapa: [8], // Select
@@ -66,6 +68,7 @@ export const NOMES_ACOES: Readonly<Record<Acao, string>> = {
   freioTraseiro: 'Freio traseiro, que baixa a frente; a pé, correr',
   entrar: 'Subir, descer, roubar, vender e telefonar',
   chamarMoto: 'Chamar a sua moto; parado, voltar para a rua',
+  buzina: 'Buzinar',
   emPe: 'No grau, ficar em pé no banco',
   umaMao: 'No grau, soltar uma mão',
   capacete: 'Pôr ou tirar o capacete',

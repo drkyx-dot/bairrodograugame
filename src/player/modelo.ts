@@ -4,12 +4,13 @@ import {
 } from 'three';
 import { ANIMACAO as A } from '../config/ajustes';
 import { JUNTAS as J, PUNHO_MOTO, TORNOZELO } from '../config/corpo';
+import { ROSTO } from '../config/rosto';
 import type { NivelQualidade } from '../config/qualidade';
 import { limitar, misturar, suavizar } from '../core/matematica';
 import { descartar } from '../world/nivel';
 import { juntarComTinta, MaterialPaleta, type Tinta } from '../world/paleta';
-import { cabeloRente, montarCorpo } from './corpo';
-import { MaterialPessoa } from './material-pessoa';
+import { cabeloRente, cachos, mecha, montarCorpo, topoCrespo } from './corpo';
+import { ESTAMPAS, MaterialPessoa, type Estampa, type Feitio } from './material-pessoa';
 
 /** Cores e feitio da roupa. O que faltar usa o visual de fábrica. */
 export interface Aparencia {
@@ -31,17 +32,33 @@ export interface Aparencia {
   /** Com uma cor, ele usa óculos ou corrente. */
   oculos?: string;
   corrente?: string;
+  /** Uma cor: ele usa um brinco em cada orelha. */
+  brinco?: string;
+  modeloOculos?: 'comum' | 'lupa' | 'redondo';
+  modeloCorrente?: 'fina' | 'grossa';
   /** Feitio das peças: muda a forma. Sem isto, vale a roupa de sempre. */
-  molde?: 'camiseta' | 'regata' | 'listrada' | 'time' | 'comprida' | 'moletom' | 'jaqueta';
-  barra?: 'bermuda' | 'jeans' | 'moletom';
-  calcado?: 'tenis' | 'chinelo' | 'cano-alto';
-  chapeu?: 'bone' | 'bone-tras' | 'aba-reta' | 'touca' | 'nada';
-  corte?: 'curto' | 'raspado' | 'black' | 'trancas' | 'comprido';
+  molde?: 'camiseta' | 'regata' | 'listrada' | 'time' | 'comprida' | 'moletom' | 'jaqueta' | 'corta-vento' | 'lisa' | 'social';
+  barra?: 'bermuda' | 'jeans' | 'moletom' | 'cargo';
+  calcado?: 'tenis' | 'chinelo' | 'cano-alto' | 'slide';
+  chapeu?: 'bone' | 'bone-tras' | 'aba-reta' | 'touca' | 'pescador' | 'bandana' | 'nada';
+  corte?: 'degrade' | 'curto' | 'raspado' | 'black' | 'trancas' | 'comprido' | 'moicano' | 'topete' | 'nago' | 'dreads' | 'cacheado' | 'coque' | 'rabo';
   casco?: 'fechado' | 'aberto' | 'trilha';
+  /** Só pintura: não mudam a forma. Barba, calça com rasgos e tênis com recortes da cor da sola. */
+  barba?: 'nenhuma' | 'cavanhaque' | 'cheia' | 'bigode';
+  /** Desenho do pano: na camisa, com a cor da `faixa`; na calça, com um tom mais claro dela mesma. */
+  estampa?: Estampa;
+  estampaCalca?: Estampa;
+  rasgado?: boolean;
+  doisTons?: boolean;
+  /** Mostra os dentes. Sem isto, a boca fica fechada. */
+  sorriso?: boolean;
 }
 
 /** O que ele faz durante a ligação do QG. */
 export type GestoLigacao = 'espera' | 'ouve' | 'fala' | 'comemora' | 'apavora';
+
+/** Como cada um dança no baile. */
+export type PassoDeDanca = 'passinho' | 'gingado' | 'pulo' | 'maos-pro-alto';
 
 /** Uma parte do corpo que o ragdoll transforma em corpo físico. */
 export interface Parte {
@@ -76,7 +93,7 @@ export interface PosePiloto {
   /** Quanto o quadril desce para o pé alcançar o chão (m). */
   baixo?: number;
   /** Onde o quadril fica nesta moto e quanto o tronco se debruça (rad). */
-  assento?: { y: number; z: number; tronco: number };
+  assento?: { y: number; z: number; tronco: number; joelho?: number };
 }
 
 const BRACO = [J.braco, J.mao] as const;
@@ -129,7 +146,7 @@ const misturar3 = (a: P3, b: P3, t: number): Vector3 => new Vector3(...a).lerp(n
 /** Ordem das tintas na paleta do boneco. */
 const TINTAS = [
   'pele', 'camisa', 'faixa', 'perna', 'braco', 'casco', 'bermuda', 'tenis', 'bone', 'cabelo', 'olhos', 'sola', 'visor',
-  'friso', 'frisoCasco', 'oculos', 'corrente', 'labio', 'branco',
+  'friso', 'frisoCasco', 'oculos', 'corrente', 'labio', 'branco', 'brinco',
 ] as const;
 export type NomeTinta = (typeof TINTAS)[number];
 export const numeroDaTinta = (nome: NomeTinta): number => TINTAS.indexOf(nome);
@@ -149,9 +166,17 @@ function tintasDe(a: Aparencia): Tinta[] {
     visor: pano('#16252b', 0.12), friso: pano(a.friso ?? bone), frisoCasco: pano(a.frisoCapacete ?? bone),
     labio: { cor: corDoLabio(pele.cor), aspereza: 0.55 }, branco: pano('#e9e4da', 0.3),
     oculos: pano(a.oculos ?? '#17191c', 0.12), corrente: { cor: a.corrente ?? '#cfd5d8', aspereza: 0.3, metal: 0.35 },
+    brinco: { cor: a.brinco ?? '#cfd5d8', aspereza: 0.25, metal: 0.3 },
   };
   return TINTAS.map((nome) => todas[nome]);
 }
+
+/** O que o material da pessoa pinta por cima das cores. */
+const feitioDe = (a: Aparencia): Feitio => ({
+  jaqueta: a.molde === 'corta-vento', rasgado: !!a.rasgado, doisTons: !!a.doisTons, degrade: a.corte === 'degrade',
+  barba: ({ nenhuma: 0, cavanhaque: 1, cheia: 2, bigode: 3 } as const)[a.barba ?? 'nenhuma'], sorriso: a.sorriso ? 1 : 0,
+  estampa: a.estampa ? ESTAMPAS.indexOf(a.estampa) + 1 : 0, estampaCalca: a.estampaCalca ? ESTAMPAS.indexOf(a.estampaCalca) + 1 : 0, comprida: !!a.perna, golaAberta: a.molde === 'social',
+});
 
 /** O corpo é uma peça só, presa ao esqueleto; chapéu e capacete são peças duras na cabeça. */
 type NomeParte = 'corpo' | 'bone' | 'capacete';
@@ -165,17 +190,19 @@ export interface Forma {
   chapeu: NonNullable<Aparencia['chapeu']>;
   corte: NonNullable<Aparencia['corte']>;
   casco: NonNullable<Aparencia['casco']>;
-  oculos: boolean;
-  corrente: boolean;
+  oculos: false | NonNullable<Aparencia['modeloOculos']>;
+  corrente: false | NonNullable<Aparencia['modeloCorrente']>;
+  brinco: boolean;
 }
 const formaDe = (a: Aparencia): Forma => ({
   molde: a.molde ?? (a.faixa ? 'faixa' : 'camiseta'), barra: a.barra ?? 'bermuda', calcado: a.calcado ?? 'tenis',
-  chapeu: a.chapeu ?? 'bone', corte: a.corte ?? 'curto', casco: a.casco ?? 'fechado', oculos: !!a.oculos, corrente: !!a.corrente,
+  chapeu: a.chapeu ?? 'bone', corte: a.corte ?? 'curto', casco: a.casco ?? 'fechado', oculos: a.oculos ? a.modeloOculos ?? 'comum' : false,
+  corrente: a.corrente ? a.modeloCorrente ?? 'fina' : false, brinco: !!a.brinco,
 });
 
 /** De que cada parte depende: duas roupas que não mexem nela usam o mesmo molde. */
 const DEPENDE: Readonly<Record<NomeParte, readonly (keyof Forma)[]>> = {
-  corpo: ['molde', 'corrente', 'barra', 'calcado', 'corte', 'oculos'], bone: ['chapeu', 'corte'], capacete: ['casco'],
+  corpo: ['molde', 'corrente', 'barra', 'calcado', 'corte', 'oculos', 'brinco'], bone: ['chapeu', 'corte'], capacete: ['casco'],
 };
 
 /** Geometrias já prontas, que todos os bonecos dividem: montar uma vez demora, reaproveitar é de graça. */
@@ -218,6 +245,20 @@ const calota = (raio: number, ate = Math.PI / 2): SphereGeometry => new SphereGe
 const aba = (larg: number, comprida: number, grossa: number, sentido = 1): CylinderGeometry =>
   new CylinderGeometry(1, 1, grossa, 18, 1, false, -Math.PI / 2, Math.PI).scale(larg, 1, comprida).rotateY(sentido > 0 ? 0 : Math.PI) as CylinderGeometry;
 
+/** O que o corte tem por cima da cabeça. Com chapéu, fica embaixo dele. */
+function penteado(peca: Por, corte: Forma['corte']): void {
+  const por = (g: BufferGeometry): void => void peca(g, 'cabelo', 0, -ALTURA_CINTURA, 0);
+  if (corte === 'moicano') por(mecha(0, 0.6, 3.3, 44, 0.027, (t) => 0.056 * Math.sin(Math.PI * Math.min(1, 0.16 + t * 0.84)) ** 0.6 * (0.86 + 0.14 * Math.abs(Math.sin(t * 34)))));
+  else if (corte === 'topete') por(mecha(0, 0.56, 2.5, 30, 0.074, (t) => (0.016 + 0.044 * Math.exp(-(((t - 0.13) / 0.24) ** 2))) * (0.95 + 0.05 * Math.sin(t * 40)) * Math.min(1, (1 - t) * 4)));
+  else if (corte === 'nago') for (let k = -3; k <= 3; k++) por(mecha(k * 0.27, 0.64 + Math.abs(k) * 0.05, 3.42, 60, 0.0125, (t) => 0.0095 + 0.007 * Math.abs(Math.sin(t * 62))));
+  else if (corte === 'dreads') for (let k = -3; k <= 3; k++) por(mecha(k * 0.3, 0.64 + Math.abs(k) * 0.05, 3.0, 34, 0.017, (t) => 0.021 + 0.004 * Math.sin(t * 40 + k)));
+  else if (corte === 'cacheado') por(cachos(120, 0.0215));
+  else if (corte === 'coque') {
+    peca(new SphereGeometry(0.046, 16, 12), 'cabelo', 0, 0.857, -0.05).scale.set(1, 0.86, 1);
+    peca(new TorusGeometry(0.03, 0.007, 6, 18).rotateX(Math.PI / 2), 'visor', 0, 0.827, -0.045).rotation.x = -0.35;
+  }
+}
+
 /** Como o chapéu e o capacete são montados. Medidas a partir da cintura. */
 const COSTURA: Readonly<Record<'bone' | 'capacete', (peca: Por, f: Forma) => void>> = {
   /** O que fica por fora da cabeça e some embaixo do capacete: chapéu e volume do cabelo. */
@@ -237,10 +278,31 @@ const COSTURA: Readonly<Record<'bone' | 'capacete', (peca: Por, f: Forma) => voi
     } else if (chapeu === 'touca') {
       peca(calota(0.142), 'bone', 0, 0.75, -0.01).scale.set(1, 1.22, 1.02);
       peca(new CylinderGeometry(0.1455, 0.143, 0.055, 18), 'friso', 0, 0.76, -0.01).scale.set(1, 1, 1.02);
+    } else if (chapeu === 'pescador') {
+      // Copa de lados quase retos e topo chato.
+      peca(new CylinderGeometry(0.112, 0.136, 0.092, 30, 1, true), 'bone', 0, 0.806, -0.004);
+      peca(calota(0.1125), 'bone', 0, 0.8515, -0.004).scale.set(1, 0.16, 1);
+      // Aba caída, com o lado de baixo.
+      for (const s of [1, -1]) {
+        const g = new CylinderGeometry(0.136, 0.176, 0.052, 30, 1, true).scale(s, 1, 1);
+        g.computeVertexNormals();
+        peca(g, 'bone', 0, 0.737 - (s < 0 ? 0.004 : 0), -0.004);
+      }
+      peca(new CylinderGeometry(0.1325, 0.1372, 0.018, 30, 1, true), 'friso', 0, 0.775, -0.004);
+    } else if (chapeu === 'bandana') {
+      peca(calota(0.139), 'bone', 0, 0.748, 0.002).scale.set(0.87, 0.74, 0.97);
+      peca(new CylinderGeometry(0.1355, 0.1345, 0.034, 26, 1, true), 'friso', 0, 0.758, 0.002).scale.set(0.905, 1, 1.01);
+      peca(new SphereGeometry(0.019, 8, 6), 'friso', 0, 0.752, -0.138);
+      for (const s of [-1, 1]) peca(new BoxGeometry(0.03, 0.1, 0.005), 'friso', s * 0.02, 0.7, -0.147).rotation.set(0.14, 0, s * 0.3);
+    } else if (corte === 'degrade') {
+      peca(topoCrespo(), 'cabelo', 0, -ALTURA_CINTURA, 0);
     } else {
-      const volume = { raspado: 0.003, curto: 0.016, black: 0.012, trancas: 0.011, comprido: 0.014 }[corte];
+      const volume = {
+        raspado: 0.003, curto: 0.016, black: 0.012, trancas: 0.011, comprido: 0.014, moicano: 0.003, topete: 0.008, nago: 0.003, dreads: 0.009, cacheado: 0.01, coque: 0.009, rabo: 0.011,
+      }[corte];
       peca(cabeloRente(volume), 'cabelo', 0, -ALTURA_CINTURA, 0);
     }
+    if (chapeu === 'nada') penteado(peca, corte);
     if (corte === 'black') {
       // Com chapéu, o volume aparece só dos lados e atrás.
       const solto = chapeu === 'nada';
@@ -313,6 +375,30 @@ function alcancarAberto(base: Object3D, dobra: Object3D, alvo: Vector3, tamanhos
   dobra.rotation.x = misturar(dobra.rotation.x, -Math.acos(limitar(baixo.dot(cima), -1, 1)), peso);
 }
 
+/** Como `alcancar`, para a perna, mas com o joelho à distância `fora` do meio da moto: assim ele abraça o tanque por fora. */
+function alcancarPorFora(base: Object3D, dobra: Object3D, alvo: Vector3, tamanhos: readonly [number, number], lado: number, fora: number): void {
+  const [a, b] = tamanhos;
+  const rumo = alvo.clone().sub(base.position);
+  const d = limitar(rumo.length(), Math.abs(a - b) + 0.01, (a + b) * 0.998);
+  rumo.normalize();
+  const noQuadril = Math.acos(limitar((a * a + d * d - b * b) / (2 * a * d), -1, 1));
+  // O joelho fica em um círculo em volta da linha do quadril ao pé: `frente` é a ponta de cima dele e `aberto`, a de fora.
+  const frente = new Vector3(0, 0, 1).addScaledVector(rumo, -rumo.z).normalize();
+  const aberto = new Vector3(lado, 0, 0);
+  aberto.addScaledVector(rumo, -aberto.dot(rumo)).addScaledVector(frente, -aberto.dot(frente)).normalize();
+  const raio = a * Math.sin(noQuadril);
+  const falta = fora - lado * (base.position.x + rumo.x * a * Math.cos(noQuadril));
+  const [fx, ax] = [frente.x * lado, aberto.x * lado];
+  const giro = Math.asin(limitar(falta / (raio * Math.hypot(fx, ax) || 1), -0.95, 0.95)) - Math.atan2(fx, ax);
+  const coxa = rumo.clone().multiplyScalar(Math.cos(noQuadril))
+    .addScaledVector(frente, Math.sin(noQuadril) * Math.cos(giro)).addScaledVector(aberto, Math.sin(noQuadril) * Math.sin(giro));
+  const canela = rumo.multiplyScalar(d).addScaledVector(coxa, -a).normalize();
+  const y = coxa.clone().negate();
+  const z = canela.clone().addScaledVector(coxa, -canela.dot(coxa)).normalize().negate();
+  base.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(y.clone().cross(z), y, z));
+  dobra.rotation.set(Math.acos(limitar(canela.dot(coxa), -1, 1)), 0, 0);
+}
+
 /** Até onde o corpo pode ir em volta da cintura (m): usado para saber se ele aparece na tela. */
 const RAIO_CORPO = 1.5;
 
@@ -338,6 +424,9 @@ export class ModeloPersonagem {
   private balanco = 0;
   private noAr = 0;
   private tempo = 0;
+  private sorriso = 0;
+  private sorrisoAgora = 0;
+  private proximaPiscada: number = ROSTO.pisca.cada;
   /** Celular na mão, criado na primeira ligação. */
   private aparelho: Mesh | null = null;
   private readonly maosAgora = [new Vector3(), new Vector3()] as const;
@@ -347,7 +436,9 @@ export class ModeloPersonagem {
   constructor(aparencia: Aparencia = {}) {
     const forma = formaDe(aparencia);
     const tintas = tintasDe(aparencia);
-    this.material = new MaterialPessoa(tintas);
+    this.material = new MaterialPessoa(tintas, TINTAS);
+    this.material.mudarFeitio(feitioDe(aparencia));
+    this.sorriso = this.sorrisoAgora = aparencia.sorriso ? 1 : 0;
     this.materialCabeca = new MaterialPaleta(tintas);
     const junta = (pai: Object3D, x: number, y: number): Bone => {
       const osso = new Bone();
@@ -429,6 +520,8 @@ export class ModeloPersonagem {
     this.bone.geometry = pegarMolde('bone', forma);
     this.capacete.geometry = pegarMolde('capacete', forma);
     for (const m of [this.material, this.materialCabeca]) m.pintar(tintasDe(aparencia));
+    this.material.mudarFeitio(feitioDe(aparencia));
+    this.sorriso = this.sorrisoAgora = aparencia.sorriso ? 1 : 0;
   }
 
   /**
@@ -458,6 +551,15 @@ export class ModeloPersonagem {
   clarear(quanto: number): void {
     this.material.clarear(quanto);
     this.materialCabeca.clarear(quanto);
+  }
+
+  /** Pisca de vez em quando; `sorriso`: outro sorriso só neste quadro. Chame a cada quadro em que o rosto aparece. */
+  viverRosto(dt: number, sorriso = this.sorriso): void {
+    this.sorrisoAgora += (sorriso - this.sorrisoAgora) * Math.min(1, dt * 5);
+    this.proximaPiscada -= dt;
+    if (this.proximaPiscada < -ROSTO.pisca.dura) this.proximaPiscada = ROSTO.pisca.cada * (0.4 + Math.random() * 1.2);
+    const k = this.proximaPiscada < 0 ? Math.sin((-this.proximaPiscada / ROSTO.pisca.dura) * Math.PI) : 0;
+    this.material.expressao(this.sorrisoAgora, k);
   }
 
   /** Desfaz pilotagem e ragdoll, devolvendo cada parte ao lugar. */
@@ -526,6 +628,7 @@ export class ModeloPersonagem {
 
   /** Ajoelha com as mãos na cabeça, com `t` de 0 (de pé) a 1 (rendido). */
   render(t: number): void {
+    this.material.expressao(0, 0);
     this.interpretar(RENDIDO, t);
     // Com as mãos na nuca, olha para o chão.
     const k = suave(limitar((t - 0.55) / 0.4, 0, 1));
@@ -593,7 +696,10 @@ export class ModeloPersonagem {
       const { quadril, joelho, lado } = perna;
       quadril.position.set(lado * J.quadril[0], y - 0.02, z);
       const pe = p.pe(lado);
-      alcancar(quadril, joelho, new Vector3(pe[0], pe[1] + 0.02, pe[2]), PERNA, 1);
+      const alvo = new Vector3(pe[0], pe[1] + 0.02, pe[2]);
+      // Em pé no banco, os joelhos voltam para cima dos pés.
+      if (banco.joelho === undefined) alcancar(quadril, joelho, alvo, PERNA, 1);
+      else alcancarPorFora(quadril, joelho, alvo, PERNA, lado, misturar(banco.joelho, (J.quadril[0] + Math.abs(pe[0])) / 2, s));
       this.assentarPe(perna);
     }
   }
@@ -633,6 +739,7 @@ export class ModeloPersonagem {
     // Palma para cima e solta enquanto explica; punho firme na festa.
     esq.mao.rotation.set(gesto === 'fala' ? -0.35 + onda(t * 4.7) * 0.3 : -0.08, gesto === 'fala' ? -0.9 : 0, 0);
     const festa = gesto === 'comemora';
+    this.viverRosto(dt, festa ? 1 : gesto === 'apavora' ? 0 : 0.35);
     this.tronco.rotation.y = onda(t * 1.1) * (gesto === 'fala' ? 0.16 : 0.07);
     this.tronco.rotation.x = festa ? -0.06 : gesto === 'apavora' ? 0.16 : 0.04 + onda(t * 2.1) * 0.02;
     this.cabeca.rotation.set(
@@ -677,6 +784,83 @@ export class ModeloPersonagem {
     if (direito) alcancar(direito.ombro, direito.cotovelo, new Vector3(-0.32 + Math.sin(tempo * 5) * 0.06, 0.88, 0.28), BRACO, -1);
   }
 
+  /** Gestos de quem está na calçada. Chame depois de `animar`. */
+  gesto(qual: 'torcer' | 'filmar' | 'falar' | 'ouvir' | 'assustar', t: number): void {
+    const onda = Math.sin;
+    const poses: Record<typeof qual, readonly [P3, P3]> = {
+      torcer: [[-0.3, 0.95 + onda(t * 10) * 0.07, 0.12], [0.3, 0.95 + onda(t * 10 + 1.2) * 0.07, 0.12]],
+      filmar: [[-0.07, 0.6 + onda(t * 1.3) * 0.01, 0.42], [0.09, 0.53 + onda(t * 1.3) * 0.01, 0.36]],
+      falar: [[-0.24, 0.3 + onda(t * 4.1) * 0.1, 0.32 + onda(t * 2.7) * 0.06], [0.26, 0.27 + onda(t * 3.3 + 1) * 0.1, 0.3]],
+      ouvir: [[-0.06, 0.24, 0.2], [0.08, 0.27, 0.19]],
+      assustar: [[-0.2, 0.66, 0.34], [0.2, 0.68, 0.34]],
+    };
+    for (const { ombro, cotovelo, lado } of this.bracos) alcancar(ombro, cotovelo, new Vector3(...poses[qual][lado < 0 ? 0 : 1]), BRACO, -1);
+    if (qual === 'torcer') this.tronco.position.y += Math.max(0, onda(t * 10)) * 0.025;
+    if (qual === 'ouvir') this.cabeca.rotation.x = 0.04 + Math.max(0, onda(t * 2.3)) * 0.09;
+    if (qual === 'falar') this.cabeca.rotation.y = onda(t * 1.9) * 0.12;
+  }
+
+  /**
+   * Dança no ritmo. `b`: quantas batidas a música já tocou. Os pés ficam no chão e o corpo é que balança.
+   * Chame depois de `animar`, com ele parado.
+   */
+  dancar(passo: PassoDeDanca, b: number): void {
+    const onda = (vezes: number, atraso = 0): number => Math.sin((b * vezes + atraso) * Math.PI * 2);
+    /** Um quique por batida, mais forte na descida. */
+    const quica = Math.abs(Math.sin(b * Math.PI));
+    const cintura = ALTURA_CINTURA;
+    let meio: P3;
+    let giro: P3;
+    let maos: readonly [P3, P3];
+    let pes: readonly [P3, P3];
+    if (passo === 'passinho') {
+      // Os pés trocam de lugar, um de cada vez, com os braços no contratempo.
+      const anda = (atraso: number): number => onda(0.5, atraso);
+      const sobe = (atraso: number): number => Math.max(0, onda(0.5, atraso + 0.25)) * 0.13;
+      meio = [anda(0) * 0.05, cintura - 0.07 + quica * 0.03, 0];
+      giro = [0.14, anda(0) * 0.3, anda(0) * -0.06];
+      maos = [[-0.3, 1.12 + anda(0) * 0.16, 0.24], [0.3, 1.12 - anda(0) * 0.16, 0.24]];
+      pes = [[-0.13 + anda(0) * 0.07, 0.02 + sobe(0), anda(0) * 0.15], [0.13 + anda(0) * 0.07, 0.02 + sobe(0.5), anda(0.5) * 0.15]];
+    } else if (passo === 'gingado') {
+      // Joelhos dobrados e quadril de um lado para o outro, com os ombros parados.
+      meio = [onda(0.5) * 0.085, cintura - 0.13 - quica * 0.035, -0.05 + onda(1) * 0.025];
+      giro = [0.24, onda(0.5) * 0.16, onda(0.5) * 0.15];
+      maos = [[-0.34, 1.0 + onda(0.5) * 0.06, 0.26], [0.34, 1.0 - onda(0.5) * 0.06, 0.26]];
+      pes = [[-0.19, 0.02, 0.02], [0.19, 0.02, -0.02]];
+    } else if (passo === 'pulo') {
+      const alto = quica * 0.085;
+      meio = [0, cintura - 0.07 + alto, 0];
+      giro = [0.05, onda(0.25) * 0.15, 0];
+      maos = [[-0.24, 1.78 + quica * 0.1, 0.16], [0.31, 1.06 + quica * 0.05, 0.24]];
+      pes = [[-0.14, 0.02 + Math.max(0, alto - 0.03), 0], [0.14, 0.02 + Math.max(0, alto - 0.03), 0]];
+    } else {
+      // Mãos para o alto, de um lado para o outro.
+      meio = [onda(0.25) * 0.07, cintura - 0.05 - quica * 0.03, 0];
+      giro = [0, 0, onda(0.25) * -0.05];
+      const vai = onda(0.25) * 0.13;
+      maos = [[-0.28 - vai, 1.84, 0.1], [0.28 - vai, 1.84, 0.1]];
+      pes = [[-0.17, 0.02, 0], [0.17, 0.02, 0]];
+    }
+    this.tronco.position.set(...meio);
+    this.tronco.rotation.set(...giro);
+    this.cabeca.rotation.set(-giro[0] * 0.6 + quica * 0.1, -giro[1] * 0.5, -giro[2] * 0.7);
+    this.tronco.updateMatrix();
+    const paraTronco = this.tronco.matrix.clone().invert();
+    for (const { ombro, cotovelo, mao, lado } of this.bracos) {
+      alcancar(ombro, cotovelo, new Vector3(...maos[lado < 0 ? 0 : 1]).applyMatrix4(paraTronco), BRACO, -1);
+      mao.rotation.set(-0.08, 0, 0);
+    }
+    for (const perna of this.pernas) {
+      perna.quadril.position.set(meio[0] + perna.lado * J.quadril[0], meio[1] + J.quadril[1] - cintura, meio[2]);
+      alcancar(perna.quadril, perna.joelho, new Vector3(...pes[perna.lado < 0 ? 0 : 1]), PERNA, 1);
+      this.assentarPe(perna);
+    }
+  }
+
+  projetarSombra(sim: boolean): void {
+    this.corpo.castShadow = this.bone.castShadow = this.capacete.castShadow = sim;
+  }
+
   /** Libera a memória de vídeo. Os moldes ficam: outros bonecos usam. */
   descartar(): void {
     this.corpo.skeleton.dispose();
@@ -684,6 +868,7 @@ export class ModeloPersonagem {
   }
 
   animar(velocidade: number, noChao: boolean, dt: number): void {
+    this.viverRosto(dt);
     const k = suavizar(A.suavidade, dt);
     this.tempo += dt;
     this.fase = (this.fase + velocidade * A.passosPorMetro * dt) % (Math.PI * 2);

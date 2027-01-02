@@ -1,4 +1,6 @@
+import { DESTRAVAR } from '../config/destravar';
 import { SONS as S } from '../config/efeitos';
+import { HELICOPTERO } from '../config/helicoptero';
 import type { Piso } from '../world/piso';
 
 /** Sons curtos e contínuos feitos por código: pneu, vento, passos, dinheiro, bichos... */
@@ -6,6 +8,8 @@ export class EfeitosSonoros {
   private readonly chiado: AudioBuffer;
   private readonly continuos = new Map<string, { volume: GainNode; filtro: BiquadFilterNode }>();
   private proximoBicho = 2;
+  private proximoAlarme = 0;
+  private helice: GainNode | null = null;
 
   constructor(
     private readonly c: BaseAudioContext,
@@ -91,6 +95,55 @@ export class EfeitosSonoros {
     this.sopro(1400, 0.8, 0.12, S.marcha * 1.5);
   }
 
+  /** Pino da fechadura: um estalo de metal; aberta, o trinco inteiro. */
+  fechadura(som: 'certo' | 'errou' | 'abriu'): void {
+    if (som === 'errou') {
+      this.tom('square', 150, 90, 0.16, S.aviso * 0.5);
+      return;
+    }
+    this.sopro(3200, 4, 0.04, S.marcha * 2);
+    this.tom('triangle', 900, 620, 0.07, S.marcha * 1.4);
+    if (som === 'abriu') this.sopro(700, 1.5, 0.12, S.capacete, 0.09);
+  }
+
+  /** Alarme de veículo a tantos metros. Chame a cada quadro enquanto ele toca. */
+  alarme(distancia: number, dt: number): void {
+    this.proximoAlarme -= dt;
+    if (this.proximoAlarme > 0) return;
+    this.proximoAlarme = 0.42;
+    const { alcance, volume } = DESTRAVAR.alarme;
+    const forca = Math.max(0, 1 - distancia / alcance) ** 2 * volume;
+    this.tom('square', 780, 1040, 0.17, forca);
+    this.tom('square', 1040, 760, 0.17, forca, 0.19);
+  }
+
+  /** Pás do helicóptero: sopros graves, muitas vezes por segundo. `forca` de 0 a 1. */
+  helicoptero(forca: number): void {
+    if (!this.helice) {
+      if (forca <= 0) return;
+      const fonte = this.c.createBufferSource();
+      fonte.buffer = this.chiado;
+      fonte.loop = true;
+      const filtro = this.c.createBiquadFilter();
+      filtro.type = 'lowpass';
+      filtro.frequency.value = 380;
+      const corte = this.c.createGain();
+      corte.gain.value = 0.55;
+      const onda = this.c.createOscillator();
+      onda.type = 'sawtooth';
+      onda.frequency.value = HELICOPTERO.som.batidas;
+      const quanto = this.c.createGain();
+      quanto.gain.value = 0.5;
+      onda.connect(quanto).connect(corte.gain);
+      this.helice = this.c.createGain();
+      this.helice.gain.value = 0;
+      fonte.connect(filtro).connect(corte).connect(this.helice).connect(this.saida);
+      fonte.start();
+      onda.start();
+    }
+    this.helice.gain.setTargetAtTime(forca * HELICOPTERO.som.volume, this.c.currentTime, 0.12);
+  }
+
   clique(): void {
     this.tom('sine', 520, 430, 0.05, S.clique);
   }
@@ -103,6 +156,14 @@ export class EfeitosSonoros {
   /** Risada de desenho animado: HA HA HA. */
   risada(): void {
     for (let i = 0; i < 6; i++) this.tom('sawtooth', 330 - i * 14, 210 - i * 10, 0.11, S.aviso * 0.5, 0.15 + i * 0.16);
+  }
+
+  /** "Uhuu!" de quem vê o grau da calçada; `perto` de 0 a 1. */
+  torcida(perto: number): void {
+    const f = 380 + Math.random() * 160;
+    const forca = S.aviso * 0.7 * Math.max(0.15, perto);
+    this.tom('triangle', f, f * 1.7, 0.2, forca);
+    this.tom('triangle', f * 1.7, f * 1.45, 0.45, forca, 0.16);
   }
 
   capacete(): void {
@@ -132,6 +193,7 @@ export class EfeitosSonoros {
 
   calar(): void {
     for (const { volume } of this.continuos.values()) volume.gain.setTargetAtTime(0, this.c.currentTime, 0.04);
+    this.helice?.gain.setTargetAtTime(0, this.c.currentTime, 0.04);
   }
 
   private continuo(nome: string, tipo: BiquadFilterType, freq: number, q: number, forca: number, saida: AudioNode): void {

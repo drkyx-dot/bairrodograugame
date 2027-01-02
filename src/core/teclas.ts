@@ -57,7 +57,7 @@ export function trocarTecla(mapa: MapaTeclas, acao: Acao, codigo: string): MapaT
     if (novo[outra].length === 0) return null;
   }
   // Era a segunda tecla da mesma ação: as duas trocam de posição.
-  const minhas = mapa[acao].map((c, i) => (i === lugar ? codigo : c === codigo && antiga ? antiga : c));
+  const minhas = mapa[acao].length === 0 ? [codigo] : mapa[acao].map((c, i) => (i === lugar ? codigo : c === codigo && antiga ? antiga : c));
   if (minhas[lugar] === undefined) minhas[lugar] = codigo;
   novo[acao] = minhas;
   return novo;

@@ -186,15 +186,25 @@ describe('cassetete', () => {
     }
     return eventos;
   };
-  it('ergue o braço do lado certo, dá tempo de fugir e espera entre os golpes', () => {
+  it('ergue o braço só com o jogador à direita, dá tempo de fugir e espera entre os golpes', () => {
     const k = new Cassetete();
-    expect(rodar(k, () => ({ x: 1.3, z: 0 }), 3)).toEqual(['ergueu', 'acertou']);
-    expect([k.lado, k.pronto]).toEqual([1, false]);
+    expect(rodar(k, () => ({ x: -1.3, z: 0 }), 3)).toEqual(['ergueu', 'acertou']);
+    expect(k.pronto).toBe(false);
+    expect(rodar(new Cassetete(), () => ({ x: 1.3, z: 0 }), 3)).toEqual([]);
+    // O braço passa de uma posição para a outra sem somar mais que um corpo inteiro.
+    const visto = new Cassetete();
+    let [alto, desceu] = [0, 0];
+    for (let n = 0; n < 200; n++) {
+      visto.passo(DT, eu, { x: -1.3, z: 0, angulo: 0, v: 10 }, 3, true);
+      const { erguido, meio, batendo } = visto.braco;
+      expect(erguido + meio + batendo).toBeLessThanOrEqual(1.0001);
+      [alto, desceu] = [Math.max(alto, erguido), Math.max(desceu, batendo)];
+    }
+    expect([alto, desceu]).toEqual([1, expect.closeTo(1, 1)]);
     const outro = new Cassetete();
     // Desvia assim que o braço sobe.
     expect(rodar(outro, () => ({ x: outro.golpe ? -5 : -1.3, z: 0 }), 3)).toEqual(['ergueu', 'errou']);
-    expect(outro.lado).toBe(-1);
-    expect(rodar(new Cassetete(), () => ({ x: 1.3, z: 0 }), 3, false)).toEqual([]);
+    expect(rodar(new Cassetete(), () => ({ x: -1.3, z: 0 }), 3, false)).toEqual([]);
     expect(CASSETETE.aviso + CASSETETE.impacto).toBeGreaterThan(0.5);
   });
 });

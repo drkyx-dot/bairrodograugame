@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Object3D } from 'three';
 import { MOTO as M } from '../config/ajustes';
-import { formaDaRua, FORMAS, raioPneu, type FormaMoto } from '../config/motos';
+import { formaDaRua, FORMAS, raioPneu, type CoresDaMoto, type FormaMoto } from '../config/motos';
 import { PECAS_MOTO } from '../config/dano';
 import { DESENHO, MOTO_VISUAL } from '../config/motos-visual';
 import { semDano, temDano, type Dano } from '../gameplay/dano';
@@ -17,9 +17,16 @@ import { PecasAmassadas, tortoDe, type TintasDoRisco, type Torto } from './moto-
 const CIMA = new Vector3(0, 1, 0);
 
 /** Ordem das tintas na paleta da moto. O vidro da bolha é transparente e tem material próprio. */
-const TINTAS = ['tinta', 'preto', 'metal', 'motor', 'farol', 'lanterna', 'detalhe', 'pisca', 'pneu', 'aro', 'disco', 'placa'] as const;
+const TINTAS = ['tinta', 'preto', 'metal', 'motor', 'farol', 'lanterna', 'detalhe', 'pisca', 'pneu', 'aro', 'disco', 'placa', 'ouro', 'cinza', 'queimado', 'filete', 'protetor', 'garfo', 'faixa', 'letras'] as const;
 
-function tintasDe({ cor, roda, estilo }: VisualMoto): Tinta[] {
+const coresDa = ({ cor, estilo }: VisualMoto): CoresDaMoto => {
+  const { cores } = FORMAS[estilo];
+  return cores?.[cor] ?? cores?.['outra'] ?? { faixa: '#24282c', filete: '#d4d9db', letras: '#d4d9db', protetor: '#b4bcc0', garfo: '#5a6167', ponta: '#24282c' };
+};
+
+function tintasDe(visual: VisualMoto): Tinta[] {
+  const { cor, roda, estilo } = visual;
+  const c = coresDa(visual);
   const todas: Record<(typeof TINTAS)[number], Tinta> = {
     tinta: { cor, aspereza: 0.26, metal: 0.15 },
     preto: { cor: '#24282c', aspereza: 0.75 },
@@ -33,6 +40,14 @@ function tintasDe({ cor, roda, estilo }: VisualMoto): Tinta[] {
     aro: { cor: roda, aspereza: 0.3, metal: roda === '#d4d9db' ? 0.85 : 0.45 },
     disco: { cor: '#8f979b', aspereza: 0.35, metal: 0.8 },
     placa: { cor: '#dfe3e4', aspereza: 0.5 },
+    ouro: { cor: '#b98f45', aspereza: 0.35, metal: 0.55 },
+    cinza: { cor: '#9aa1a7', aspereza: 0.36, metal: 0.5 },
+    queimado: { cor: c.ponta, aspereza: 0.3, metal: 0.6 },
+    filete: { cor: c.filete, aspereza: 0.35, metal: 0.3 },
+    protetor: { cor: c.protetor, aspereza: 0.3, metal: 0.6 },
+    garfo: { cor: c.garfo, aspereza: 0.3, metal: 0.5 },
+    faixa: { cor: c.faixa, aspereza: 0.26 },
+    letras: { cor: c.letras, aspereza: 0.3 },
   };
   return TINTAS.map((nome) => todas[nome]);
 }
@@ -183,7 +198,7 @@ export class ModeloMoto {
       this.eixoDirecao = CIMA.clone().applyQuaternion(this.direcaoReta);
       return;
     }
-    const material = (this.material = new MaterialMoto(tintasDe(v)));
+    const material = (this.material = new MaterialMoto(tintasDe(v), TINTAS, coresDa(v).edicao));
     const vestir = (m: Molde): Group => {
       const grupo = new Group();
       const por = (g: BufferGeometry, doQue: MeshStandardMaterial, nome = 'moto'): void => {

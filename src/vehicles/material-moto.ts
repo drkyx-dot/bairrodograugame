@@ -1,8 +1,16 @@
 import { MeshStandardMaterial, Vector4, type WebGLProgramParametersWithUniforms } from 'three';
+import { GRAFISMO as G } from '../config/motos';
 import { DESENHO as D, MOTO_VISUAL as V } from '../config/motos-visual';
-import { MaterialPaleta } from '../world/paleta';
+import { MaterialPaleta, VAGAS, type Tinta } from '../world/paleta';
+import { QUANTAS_ESTAMPAS, texturaDeEstampas } from './estampas';
 
 const n = (v: number): string => v.toFixed(4);
+/** Altura, em p.x, da reta entre dois pontos [z, y]. */
+const reta = ([a, ya]: readonly [number, number], [b, yb]: readonly [number, number]): string => `(${n(ya)} + (p.x - ${n(a)}) * ${n((yb - ya) / (b - a))})`;
+/** De 0 a 1 dentro da caixa, no sentido em que se lê deste lado da moto. */
+const caixa = ([z0, z1]: readonly [number, number]): string => `(0.5 + lado * ((p.x - ${n(z0)}) / ${n(z1 - z0)} - 0.5))`;
+/** Lugar de uma tinta na paleta; o número entra na hora de compilar. */
+const q = (nome: string): string => `#${nome}#`;
 const suave = (x: number): number => Math.min(1, Math.max(0, x));
 
 /** O que acende e se mexe na moto de quem joga. */
@@ -21,6 +29,13 @@ export interface VidaDaMoto {
 export class MaterialMoto extends MaterialPaleta {
   /** Velocímetro, giro, freio e borrão do pneu. */
   private readonly vivo = { value: new Vector4() };
+  private readonly edicao: { value: number };
+
+  /** `nomes`: nome de cada tinta, na ordem. `edicao` liga a escrita do bairro, a bandeira e a costura do banco. */
+  constructor(tintas: readonly Tinta[], private readonly nomes: readonly string[] = [], edicao = false) {
+    super(tintas);
+    this.edicao = { value: Number(edicao) };
+  }
 
   mostrar({ velocidade, giro, freando }: VidaDaMoto): void {
     const v = Math.abs(velocidade);
@@ -30,16 +45,28 @@ export class MaterialMoto extends MaterialPaleta {
   override onBeforeCompile(shader: WebGLProgramParametersWithUniforms): void {
     super.onBeforeCompile(shader);
     shader.uniforms['vivo'] = this.vivo;
+    shader.uniforms['edicao'] = this.edicao;
+    shader.uniforms['estampas'] = { value: texturaDeEstampas() };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 desenho;\nvarying vec4 vDesenho;')
-      .replace('#include <color_vertex>', '#include <color_vertex>\nvDesenho = desenho;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 desenho;\nvarying vec4 vDesenho;\nvarying float vLado;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\nvDesenho = desenho;\nvLado = position.x;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec4 vDesenho;
         uniform vec4 vivo;
+        uniform sampler2D estampas;
+        uniform float edicao;
+        uniform vec4 paletaCor[${VAGAS}];
+        varying float vLado;
+        /** Quanto de letra ha neste ponto. b: lugar na caixa; qual: parte da textura; w: um ponto da tela, em alturas da caixa. */
+        float letras(vec2 b, float qual, float w) {
+          float d = textureLod(estampas, vec2((qual + clamp(b.x, 0.004, 0.996)) / ${n(QUANTAS_ESTAMPAS)}, b.y), 0.0).r;
+          float macio = clamp(w * 1.7, 0.015, 0.35);
+          return smoothstep(0.5 - macio, 0.5 + macio, d) * step(0.0, b.x) * step(b.x, 1.0) * step(0.0, b.y) * step(b.y, 1.0);
+        }
         float sorteio(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
         float risco(float d, float meia, float borda) { return 1.0 - smoothstep(meia, meia + borda, abs(d)); }`)
-      .replace('#include <lights_physical_fragment>', `${SUPERFICIE}\n#include <lights_physical_fragment>`)
+      .replace('#include <lights_physical_fragment>', `${SUPERFICIE.replace(/#(\w+)#/g, (_, nome: string) => String(Math.max(0, this.nomes.indexOf(nome))))}\n#include <lights_physical_fragment>`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         #ifdef USE_ENVMAP
         if (verniz > 0.0) {
@@ -65,9 +92,55 @@ const SUPERFICIE = `
   float relevo = 0.0;
   diffuseColor.rgb *= vDesenho.w;
   float finura = fwidth(vDesenho.x);
+  vec2 passoX = dFdx(vDesenho.xy), passoY = dFdy(vDesenho.xy);
   if (tipo == ${D.pintura}) {
     // Onde a tinta foi raspada até o metal não sobra verniz.
     verniz = ${n(V.verniz)} * step(metalnessFactor, 0.5);
+  } else if (tipo == ${D.tanque} || tipo == ${D.bico}) {
+    // Faixas e letras no lugar medido na moto: p.x é a frente (z) e p.y a altura. O lado decide o sentido da leitura.
+    vec2 p = vDesenho.xy;
+    float w = max(length(passoX), length(passoY)) * 0.7 + 0.0002;
+    float lado = vLado > 0.0 ? -1.0 : 1.0;
+    float luz = vDesenho.w;
+    verniz = ${n(V.verniz)} * step(metalnessFactor, 0.5);
+    float linha = p.x > ${n(G.linha[1][0])} ? ${reta(G.linha[0], G.linha[1])} : ${reta(G.linha[1], G.linha[2])};
+    float acima = p.y - linha;
+    vec3 cor = diffuseColor.rgb;
+    if (tipo == ${D.tanque}) {
+      cor = mix(cor, paletaCor[${q('faixa')}].rgb * luz, smoothstep(-w, w, acima));
+      // Um respiro na cor da moto entre a listra e o miolo de cima.
+      cor = mix(cor, diffuseColor.rgb, smoothstep(w, -w, abs(acima - 0.062) - 0.005));
+      cor = mix(cor, paletaCor[${q('filete')}].rgb * luz, smoothstep(w, -w, abs(acima) - ${n(G.filete / 2)}));
+      cor = mix(cor, paletaCor[${q('letras')}].rgb * luz, letras(vec2(${caixa(G.nome.z)}, (p.y - ${n(G.nome.y[0])}) / ${n(G.nome.y[1] - G.nome.y[0])}), 0.0, w / ${n(G.nome.y[1] - G.nome.y[0])}));
+      cor = mix(cor, vec3(0.85) * luz, letras(vec2(${caixa(G.numero.z)}, (acima - ${n(G.numero.sobe)}) / ${n(G.numero.alto)}), 2.0, w / ${n(G.numero.alto)}));
+    } else {
+      float resto = smoothstep(0.5, 0.49, p.x);
+      cor = mix(cor, paletaCor[${q('faixa')}].rgb * luz, smoothstep(-w, w, acima + 0.002) * resto);
+      cor = mix(cor, paletaCor[${q('filete')}].rgb * luz, smoothstep(w, -w, abs(acima + 0.002) - ${n(G.filete / 2)}) * resto);
+      if (edicao > 0.5) {
+        vec2 b = vec2(${caixa(G.bairro.z)}, (p.y - ${n(G.bairro.sobe)} * (p.x - ${n((G.bairro.z[0] + G.bairro.z[1]) / 2)}) - ${n(G.bairro.y[0])}) / ${n(G.bairro.y[1] - G.bairro.y[0])});
+        cor = mix(cor, paletaCor[${q('letras')}].rgb * luz, letras(b, 1.0, w / ${n(G.bairro.y[1] - G.bairro.y[0])}));
+        // Bandeira: losango, círculo e a faixa, sem letras.
+        vec2 f = vec2(${caixa(G.bandeira.z)} - 0.5, (p.y - ${n(G.bandeira.sobe)} * (p.x - ${n((G.bandeira.z[0] + G.bandeira.z[1]) / 2)}) - ${n(G.bandeira.y[0])}) / ${n(G.bandeira.y[1] - G.bandeira.y[0])} - 0.5) * vec2(1.43, 1.0);
+        float m = w / ${n(G.bandeira.y[1] - G.bandeira.y[0])};
+        vec3 pano = vec3(0.0, 0.28, 0.06);
+        pano = mix(pano, vec3(0.9, 0.56, 0.0), smoothstep(m, -m, abs(f.x) / 0.62 + abs(f.y) / 0.41 - 1.0));
+        pano = mix(pano, vec3(0.005, 0.03, 0.25), smoothstep(m, -m, length(f) - 0.235));
+        pano = mix(pano, vec3(0.8), smoothstep(m, -m, abs(length(f - vec2(-0.07, -0.72)) - 0.76) - 0.028) * step(length(f), 0.235));
+        cor = mix(cor, pano * luz, step(abs(f.x), 0.715) * step(abs(f.y), 0.5));
+      }
+    }
+    // Onde a tinta foi raspada até o metal, o desenho some.
+    diffuseColor.rgb = mix(cor, diffuseColor.rgb, step(0.5, metalnessFactor));
+  } else if (tipo == ${D.costura}) {
+    // Banco: losangos estofados, com o pano afundando na linha.
+    vec2 q = vec2(vDesenho.x + vDesenho.y, vDesenho.x - vDesenho.y) / ${n(V.losango)};
+    vec2 linha = abs(fract(q) - 0.5);
+    float perto = 1.0 - smoothstep(0.1, 0.35, (length(passoX) + length(passoY)) * 1.4 / ${n(V.losango)});
+    float costura = smoothstep(0.4, 0.5, max(linha.x, linha.y)) * perto * edicao;
+    relevo = -0.0025 * costura * costura;
+    diffuseColor.rgb *= 1.0 - 0.55 * smoothstep(0.455, 0.49, max(linha.x, linha.y)) * perto * edicao;
+    roughnessFactor = 0.62;
   } else if (tipo == ${D.pneu} || tipo == ${D.trilha}) {
     // x: volta inteira; y: em volta do tubo, com 0 no meio da banda que toca o chão.
     float lado = abs(fract(vDesenho.y + 0.5) - 0.5);

@@ -124,6 +124,42 @@ describe('perseguição', () => {
     }
   });
 
+  /** O jogador anda em linha reta na avenida, com a velocidade dada em cada instante. */
+  const escoltar = (quantos: number, v: (t: number) => number, s: number) => {
+    const alvo = { x: 192, z: 20, v: 0, angulo: 0 };
+    const grupo = Array.from({ length: quantos }, (_, n) => new Perseguidor(true, { x: 190 + n * 1.5, z: 4 - n * 3, angulo: 0 }, 10));
+    const passos: { t: number; longe: number[]; lado: number[]; vel: number[] }[] = [];
+    for (let t = 0; t < s; t += DT) {
+      alvo.v = v(t);
+      alvo.z += alvo.v * DT;
+      for (const p of grupo) p.passo(DT, alvo, 4, solidos, grupo);
+      passos.push({ t, longe: grupo.map((p) => alvo.z - p.atual.z), lado: grupo.map((p) => p.atual.x - alvo.x), vel: grupo.map((p) => p.v) });
+    }
+    return passos;
+  };
+
+  it('motos da polícia seguem soltas: cada uma no seu lugar, que muda, e nunca coladas', () => {
+    const passos = escoltar(3, () => 14, 22).filter((p) => p.t > 8);
+    for (const n of [0, 1, 2]) {
+      const longe = passos.map((p) => p.longe[n]!);
+      expect(Math.min(...longe)).toBeGreaterThan(3);
+      expect(Math.max(...longe)).toBeLessThan(25);
+      // Não fica a uma distância fixa, como um vagão.
+      expect(Math.max(...longe) - Math.min(...longe)).toBeGreaterThan(1.2);
+    }
+    const ultimo = passos.at(-1)!;
+    const lugares = ultimo.longe.map((l, n) => [l, ultimo.lado[n]!] as const);
+    for (const [a, p] of lugares.entries()) for (const q of lugares.slice(a + 1)) expect(Math.hypot(p[0] - q[0], p[1] - q[1])).toBeGreaterThan(1.5);
+  });
+
+  it('demoram um pouco para reagir quando o jogador acelera', () => {
+    const passos = escoltar(1, (t) => (t < 10 ? 9 : 16), 20);
+    const em = (t: number) => passos.find((p) => p.t >= t)!;
+    expect(em(10.3).vel[0]!).toBeLessThan(13);
+    expect(em(10.3 + 1.5).longe[0]!).toBeGreaterThan(em(10).longe[0]!);
+    expect(em(19).longe[0]!).toBeLessThan(25);
+  });
+
   it('não atropela: para perto e fica', () => {
     const p = new Perseguidor(false, { x: 192, z: 100, angulo: 0 }, 15);
     let menor = Infinity;

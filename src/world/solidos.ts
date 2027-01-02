@@ -54,6 +54,11 @@ export class Solidos {
     if (r) r.caiu = caiu;
   }
 
+  /** A coisa fina deste lugar (um tronco, um poste) foi derrubada? */
+  caiu(chave: string): boolean {
+    return this.finos.get(chave)?.caiu ?? false;
+  }
+
   /** Empurra um círculo para fora dos obstáculos. Altera `p` e diz se encostou. */
   empurrar(p: { x: number; z: number }, raio: number): boolean {
     let encostou = false;

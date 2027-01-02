@@ -3,7 +3,7 @@
  * WASM da física em arquivo separado, página que aparece na hora, service worker e licenças.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { Plugin } from 'vite';
 
@@ -44,6 +44,9 @@ export function adiantarPagina(html: string, arquivos: readonly string[]): strin
     .replace('</body>', () => `${estilos.map((l) => `  ${l}\n`).join('')}</body>`);
 }
 
+/** Som maior que isto (bytes) não vai para a cópia offline: ninguém baixa uma música inteira sem ouvir. Ele toca pela rede. */
+const MUSICA_GRANDE = 2_000_000;
+
 /** Arquivos que o jogador precisa ter para jogar sem internet, com o SHA-256 de cada um. */
 export function listarArquivos(pasta: string): Record<string, string> {
   const nomes = readdirSync(pasta, { recursive: true, withFileTypes: true })
@@ -51,6 +54,7 @@ export function listarArquivos(pasta: string): Record<string, string> {
     .map((f) => relative(pasta, join(f.parentPath, f.name)).split(sep).join('/'))
     // Arquivos ocultos são recusados por vários servidores, e um só que falte impede a instalação.
     .filter((n) => n !== 'sw.js' && n !== 'LICENCAS.txt' && !n.split('/').some((p) => p.startsWith('.')) && !n.endsWith('.map'))
+    .filter((n) => !/\.(mp3|ogg|wav)$/.test(n) || statSync(join(pasta, n)).size < MUSICA_GRANDE)
     .sort();
   return Object.fromEntries(nomes.map((n) => [n, createHash('sha256').update(readFileSync(join(pasta, n))).digest('hex')]));
 }

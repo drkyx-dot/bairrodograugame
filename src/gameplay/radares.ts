@@ -1,4 +1,5 @@
 import { RADAR as R, RADARES, type FichaRadar } from '../config/radares';
+import { MOTIVOS_DA_BLITZ, NOME_DA_BLITZ } from './revista';
 import { TRACADO } from '../world/relevo';
 
 export interface Multa {
@@ -8,6 +9,8 @@ export interface Multa {
   valor: number;
   /** "21:35" */
   hora: string;
+  /** Só nas da blitz: por que foi multado. Nelas não há velocidade. */
+  motivo?: string;
 }
 
 export interface Radar extends FichaRadar {
@@ -69,8 +72,11 @@ export function lerMultas(bruto: unknown): Multa[] {
   return bruto.flatMap((m: Partial<Record<keyof Multa, unknown>> | null): Multa[] => {
     const onde = RADARES.find((r) => r.nome === m?.onde)?.nome;
     const valor = numero(m?.valor);
-    if (!onde || !valor) return [];
+    if (!valor) return [];
     const hora = typeof m?.hora === 'string' && /^\d\d:\d\d$/.test(m.hora) ? m.hora : '00:00';
+    const motivo = MOTIVOS_DA_BLITZ.find((t) => t === m?.motivo);
+    if (m?.onde === NOME_DA_BLITZ && motivo) return [{ onde: NOME_DA_BLITZ, velocidade: 0, limite: 0, valor, hora, motivo }];
+    if (!onde) return [];
     return [{ onde, velocidade: numero(m?.velocidade), limite: numero(m?.limite), valor, hora }];
   }).slice(-R.maximo);
 }

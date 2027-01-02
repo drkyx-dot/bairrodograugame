@@ -1,0 +1,70 @@
+/* Tela de início. Dentro de .in-cena, 1 unidade (--u) é um ponto da ilustração, que fica no canvas, atrás. */
+.inicio { position: fixed; inset: 0; overflow: hidden; color: #eef1f4; font-family: "Barlow Condensed", Rubik, system-ui, sans-serif; }
+.in-cena { position: absolute; left: var(--x); top: var(--y); }
+.inicio h1 { position: absolute; left: calc(36 * var(--u)); top: calc(44 * var(--u)); width: calc(414 * var(--u)); margin: 0; line-height: 0; }
+.inicio h1 img { width: 100%; height: auto; filter: drop-shadow(0 0 calc(7 * var(--u)) #ff8a1c55); animation: in-logo .7s cubic-bezier(.2, 1.5, .4, 1) both, in-brasa 3.6s ease-in-out .8s infinite alternate; }
+@keyframes in-logo { from { opacity: 0; transform: scale(1.35) rotate(-3deg); } }
+@keyframes in-brasa { to { filter: drop-shadow(0 0 calc(15 * var(--u)) #ff8a1cbb); } }
+.in-botoes { position: absolute; left: calc(58 * var(--u)); top: calc(317 * var(--u)); width: calc(312 * var(--u)); }
+
+.in-botao { position: absolute; left: calc(3 * var(--u)); width: calc(296 * var(--u)); height: calc(64 * var(--u)); padding: 0; border: 0; background: none; color: #e9edf1; cursor: pointer; animation: in-entra .5s cubic-bezier(.2, 1, .3, 1) both; transition: transform .16s, filter .16s; }
+.in-botao:nth-child(1) { left: 0; top: 0; width: calc(312 * var(--u)); height: calc(84 * var(--u)); color: #4a2705; animation-delay: .25s; }
+.in-botao:nth-child(2) { top: calc(92 * var(--u)); animation-delay: .35s; }
+.in-botao:nth-child(3) { top: calc(167 * var(--u)); animation-delay: .45s; }
+/* Em telas pequenas, o dedo alcança um pouco além da borda. */
+.in-botao::after { content: ""; position: absolute; inset: calc(-4 * var(--u)) 0; }
+@keyframes in-entra { from { opacity: 0; transform: translateX(-26%); } }
+/* Placa chanfrada: contorno de aço, fundo escuro e o fio dourado. Cada camada é recortada no mesmo formato. */
+.in-placa, .in-placa::before, .in-placa::after { position: absolute; inset: 0; clip-path: polygon(7% 0, 97% 0, 100% 15%, 94.5% 90%, 91% 100%, 3% 100%, 0 86%, 4% 12%); }
+.in-placa { background: linear-gradient(#a9b1b9, #565e67 45%, #8b939b); }
+.in-placa::before { content: ""; inset: 4.5% 1% 4.5% 1%; background: radial-gradient(60% 9% at 42% 0, #ffc458, #0000 75%), radial-gradient(55% 9% at 46% 100%, #ffb436, #0000 75%), linear-gradient(#363d46, #20252b 52%, #171b20 53%, #2a3037); }
+.in-placa::after { content: ""; inset: 4.5% 1%; background: linear-gradient(105deg, #0000 42%, #ffffff3d 50%, #0000 58%) 130% 0 / 260% 100% no-repeat, radial-gradient(circle, #ffffff12 22%, #0000 26%) 100% 100% / calc(4 * var(--u)) calc(4 * var(--u)); mask: linear-gradient(90deg, #000 0 100%); }
+.in-botao:is(:hover, :focus-visible) .in-placa::after { background-position: -60% 0, 100% 100%; transition: background-position .6s; }
+.ouro .in-placa { background: linear-gradient(#ffe9a3, #ffb52c 45%, #ffdc74); }
+.in-botao.ouro { filter: drop-shadow(0 0 calc(7 * var(--u)) #ffae2a99); }
+.ouro .in-placa::before { background: linear-gradient(#6d4107, #6d4107) 0 0 / 0 0, radial-gradient(70% 22% at 50% 0, #fff3bd, #0000), radial-gradient(70% 22% at 50% 100%, #ffe27c, #0000), linear-gradient(#ffc842, #f3a521 55%, #d98412); box-shadow: inset 0 0 0 2px #7b4a08; }
+.ouro .in-placa::after { inset: 8% 1.8%; background: linear-gradient(105deg, #0000 42%, #fffbe0cc 50%, #0000 58%) 130% 0 / 260% 100% no-repeat; animation: in-brilho 4.2s ease-in-out 1.5s infinite; }
+@keyframes in-brilho { 0%, 55% { background-position: 130% 0; } 85%, 100% { background-position: -60% 0; } }
+.in-miolo { position: absolute; inset: 0; display: flex; align-items: center; gap: calc(13 * var(--u)); padding: 0 calc(20 * var(--u)) 0 calc(26 * var(--u)); }
+.in-miolo b { flex: 1; font: italic 700 calc(34 * var(--u))/1 "Barlow Condensed", Rubik, sans-serif; text-align: left; text-transform: uppercase; text-shadow: 0 calc(2 * var(--u)) calc(3 * var(--u)) #000a; }
+.in-miolo .icone { width: calc(33 * var(--u)); fill: #d3d8dd; }
+.in-miolo .setas { width: calc(31 * var(--u)); fill: #8f979f; transition: transform .2s; }
+.ouro .in-miolo { padding-left: calc(32 * var(--u)); }
+.ouro .in-miolo b { font-size: calc(48 * var(--u)); font-weight: 800; text-shadow: 0 1px 0 #ffe9a399; }
+.ouro .icone { fill: #4a2705; }
+.in-miolo .grau { width: calc(62 * var(--u)); color: #5a3006; transition: transform .25s; transform-origin: 30% 80%; }
+.in-botao:is(:hover, :focus-visible) { transform: translateX(calc(7 * var(--u))) scale(1.03); filter: brightness(1.14); outline: none; }
+.in-botao.ouro:is(:hover, :focus-visible) { filter: brightness(1.07) drop-shadow(0 0 calc(13 * var(--u)) #ffbe45); }
+.in-botao:is(:hover, :focus-visible) .setas { transform: translateX(calc(5 * var(--u))); fill: #ffc458; }
+.in-botao:is(:hover, :focus-visible) .grau { transform: rotate(-14deg); }
+.in-botao:focus-visible .in-placa { background: #fff; }
+.in-botao:active { transform: scale(.97); }
+
+.in-rodape { position: absolute; left: max(calc(30 * var(--u) + var(--x)), 14px, env(safe-area-inset-left)); bottom: max(calc(16 * var(--u)), 8px, env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 12px; font: 600 clamp(13px, calc(16 * var(--u)), 22px)/1 "Barlow Condensed", Rubik, sans-serif; letter-spacing: .03em; text-shadow: 0 1px 3px #000; animation: in-surge .6s .7s both; }
+@keyframes in-surge { from { opacity: 0; } }
+.in-rodape button { display: inline-flex; align-items: center; gap: 7px; min-height: 2em; padding: 0 .6em; border: 1px solid #ffffff3b; border-radius: 6px; background: #14171bb8; color: inherit; font: inherit; cursor: pointer; }
+.in-rodape b { font-weight: 600; text-transform: uppercase; }
+.in-rodape svg { width: 1.3em; height: 1.3em; fill: currentColor; }
+.in-rodape .traco { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.in-rodape button:is(:hover, :focus-visible) { border-color: #ffc458; background: #2b3036e0; outline: none; }
+[data-mudo][aria-pressed="true"] .desligado, [data-mudo][aria-pressed="false"] .ligado { display: none; }
+.inicio #versao-nova { position: absolute; right: 18px; bottom: 16px; display: flex; align-items: center; gap: 12px; margin: 0; padding: 8px 10px 8px 16px; border-radius: 8px; background: #14171be0; font-size: 18px; }
+.inicio #versao-nova p { margin: 0; }
+.inicio #versao-nova button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 6px; background: #ffb52c; color: #2b1703; font: 600 17px "Barlow Condensed", sans-serif; cursor: pointer; }
+
+/* Cédulas que passam voando e brasas do fim de tarde. */
+.in-ar { position: absolute; inset: 0; overflow: hidden; pointer-events: none; perspective: 700px; }
+.in-ar i { position: absolute; will-change: transform; animation: in-voa var(--dura) linear var(--atraso) infinite; }
+.cedula { top: -8%; width: calc(34 * var(--u) * var(--tam)); aspect-ratio: 2.2; border-radius: 1px; background: radial-gradient(circle at 50% 50%, #d9e6dc 0 17%, #0000 18%), linear-gradient(90deg, #5d9aa0, #9cc4bd 30%, #84b3b0 70%, #4f8a92); box-shadow: inset 0 0 0 1px #dcebe4aa; }
+@keyframes in-voa { from { transform: translate3d(0, 0, 0) rotate3d(.6, .3, .7, 0deg); } to { transform: translate3d(var(--vai), 118vh, 0) rotate3d(.6, .3, .7, calc(var(--gira) * 3)); } }
+.in-ar .brasa { top: 104%; width: calc(4 * var(--u) * var(--tam)); aspect-ratio: 1; border-radius: 50%; background: #ffc26a; box-shadow: 0 0 calc(6 * var(--u)) #ff9a2e; animation-name: in-sobe; }
+@keyframes in-sobe { 0% { transform: none; opacity: 0; } 12% { opacity: .85; } 60% { transform: translate(calc(var(--vai) * .5), -62vh); opacity: .5; } 100% { transform: translate(var(--vai), -96vh); opacity: 0; } }
+
+/* Em pé: a cena em cima, o logo no céu e os botões embaixo dela. */
+.em-pe { --b: min(calc(100vw / 350), calc(100vh / 640)); background: linear-gradient(#0000 98vw, #140e0f 118vw); }
+.em-pe .in-cena { inset: 0; }
+.em-pe h1 { left: auto; right: 3vw; top: max(2vw, env(safe-area-inset-top)); width: min(58vw, 40vh); }
+.em-pe .in-botoes { --u: var(--b) !important; left: 50%; top: max(calc(100vw * 1.08), 46vh); transform: translateX(-50%); }
+.em-pe .in-rodape { left: 0; right: 0; justify-content: center; flex-wrap: wrap; padding: 0 12px; }
+@media (max-height: 420px) { .in-rodape { gap: 8px; } .in-rodape button { min-height: 28px; } }
+@media (prefers-reduced-motion: reduce) { .in-ar { display: none; } .inicio *, .inicio *::after { animation: none !important; transition: none !important; } }

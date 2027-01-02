@@ -6,17 +6,18 @@ import './telas-celular.css';
 import './jogo-celular.css';
 import { ehToque } from '../core/aparelho';
 import type { SituacaoTela } from '../core/tela-cheia';
+import { alinharInicio, telaDeInicio } from './inicio';
 
-export type Painel = 'carregando' | 'menu' | 'pausa' | 'opcoes' | 'teclas' | 'desafios' | 'tela-cheia' | 'instalar' | 'erro' | null;
+export type Painel = 'carregando' | 'menu' | 'pausa' | 'opcoes' | 'teclas' | 'desafios' | 'config' | 'tela-cheia' | 'instalar' | 'erro' | null;
 
 /** Telas abertas a partir do menu ou da pausa, que têm para onde voltar. */
-const SECUNDARIAS: readonly Painel[] = ['opcoes', 'teclas', 'desafios', 'tela-cheia', 'instalar'];
+const SECUNDARIAS: readonly Painel[] = ['opcoes', 'teclas', 'desafios', 'config', 'tela-cheia', 'instalar'];
 const VOLTAR = '<button data-voltar class="leve">Voltar</button>';
 
 /** Telas em HTML por cima do canvas. */
 export class Interface {
   private readonly fps: HTMLElement;
-  private readonly progresso: HTMLProgressElement;
+  private readonly progresso: HTMLElement;
   private readonly etapa: HTMLElement;
   private readonly mensagemErro: HTMLElement;
   private readonly voltarCheia: HTMLElement;
@@ -33,9 +34,11 @@ export class Interface {
   aoTutorial: () => void = () => undefined;
   /** Qualquer botão das telas foi apertado. */
   aoClicar: () => void = () => undefined;
+  /** O botão "Personagem" da tela de início. */
+  aoPersonagem: () => void = () => undefined;
   private atual: Painel = 'carregando';
-  /** De onde a tela secundária foi aberta. */
-  private origem: Painel = 'menu';
+  /** De onde cada tela secundária foi aberta: as Teclas podem vir das Configurações, que vieram do início. */
+  private readonly origem = new Map<Painel, Painel>();
   /** Liga ou desliga o som e devolve se ficou ligado. */
   aoTrocarSom: () => boolean = () => true;
 
@@ -45,16 +48,19 @@ export class Interface {
   constructor(private readonly raiz: HTMLElement) {
     raiz.innerHTML = `
       <button id="voltar-cheia" data-tela-cheia aria-label="Voltar para a tela cheia" hidden></button>
-      <section class="painel" data-painel="carregando">
-        <div class="cartao"><h1>Bairro do Grau</h1>
-          <p id="etapa" role="status">Carregando</p><progress id="progresso" max="1" value="0"></progress></div>
+      <section class="abertura" data-painel="carregando">
+        <h1 class="escondido">Bairro do Grau</h1>
+        <div class="barra-abertura">
+          <div class="linha"><p id="etapa" role="status">Carregando</p><output id="porcento" aria-hidden="true">0%</output></div>
+          <div class="pista" id="progresso" role="progressbar" aria-label="Carregamento" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        </div>
       </section>
-      <section class="painel" data-painel="menu" hidden>
-        <div class="cartao"><h1>Bairro do Grau</h1>
-          <nav class="lista"><button data-jogar>Jogar</button><button data-tutorial>Tutorial</button>
-            <button data-abrir="opcoes">Opções</button><button data-abrir="teclas">Teclas</button>
+      ${telaDeInicio()}
+      <section class="painel" data-painel="config" hidden>
+        <div class="cartao"><h2>Configurações</h2>
+          <nav class="lista"><button data-abrir="teclas">Teclas</button><button data-tutorial>Jogar com o tutorial</button>
             <button data-tela-cheia>Tela cheia</button></nav>
-          <div id="versao-nova" hidden><p role="status">Há uma versão nova do jogo.</p><button class="leve">Atualizar agora</button></div></div>
+          <div class="rodape">${VOLTAR}</div></div>
       </section>
       <section class="painel" data-painel="pausa" hidden>
         <div class="cartao"><h2>Jogo pausado</h2>
@@ -90,12 +96,14 @@ export class Interface {
       </section>
       <output id="fps" hidden></output>`;
     this.fps = this.pegar('#fps');
-    this.progresso = this.pegar<HTMLProgressElement>('#progresso');
+    this.progresso = this.pegar('#progresso');
     this.etapa = this.pegar('#etapa');
     this.mensagemErro = this.pegar('#erro');
     this.voltarCheia = this.pegar('#voltar-cheia');
     this.voltarCheia.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg>';
     this.marcarAparelho();
+    alinharInicio(raiz);
+    this.pegar('[data-personagem]').addEventListener('click', () => this.aoPersonagem());
     for (const botao of raiz.querySelectorAll<HTMLElement>('[data-jogar]')) {
       const modo = botao.dataset['jogar'];
       botao.addEventListener('click', () => (modo === 'cheia' || modo === 'assim' ? this.aoResponderConvite(modo === 'cheia') : this.aoJogar()));
@@ -120,9 +128,11 @@ export class Interface {
       if (apagar.textContent === 'Apagar mesmo?') this.aoApagar();
       else apagar.textContent = 'Apagar mesmo?';
     });
-    const som = this.pegar('[data-som]');
-    som.addEventListener('click', () => {
-      som.textContent = this.aoTrocarSom() ? 'Som ligado' : 'Som desligado';
+    const [som, mudo] = [this.pegar('[data-som]'), this.pegar('[data-mudo]')];
+    for (const b of [som, mudo]) b.addEventListener('click', () => {
+      const ligado = this.aoTrocarSom();
+      som.textContent = ligado ? 'Som ligado' : 'Som desligado';
+      mudo.setAttribute('aria-pressed', String(ligado));
     });
   }
 
@@ -139,7 +149,7 @@ export class Interface {
 
   /** Abre uma tela a partir da atual; o botão de voltar retorna para cá. */
   abrirDaqui(painel: Painel): void {
-    this.origem = this.atual;
+    this.origem.set(painel, this.atual);
     this.mostrar(painel);
   }
 
@@ -150,6 +160,7 @@ export class Interface {
       botao.hidden = !serve;
       botao.textContent = situacao === 'cheia' ? 'Sair da tela cheia' : 'Tela cheia';
     }
+    this.pegar('[data-icone]').hidden = !serve;
   }
 
   /** Botão pequeno durante o jogo, para quem saiu da tela cheia sem querer. */
@@ -206,8 +217,9 @@ export class Interface {
   voltar(): boolean {
     if (!SECUNDARIAS.includes(this.atual)) return false;
     const vinhaDe = this.atual;
-    this.mostrar(this.origem);
-    this.raiz.querySelector<HTMLElement>(`[data-painel="${this.origem ?? ''}"] [data-abrir="${vinhaDe ?? ''}"]`)?.focus();
+    const origem = this.origem.get(vinhaDe) ?? 'menu';
+    this.mostrar(origem);
+    this.raiz.querySelector<HTMLElement>(`[data-painel="${origem ?? ''}"] [data-abrir="${vinhaDe ?? ''}"]`)?.focus();
     return true;
   }
 
@@ -227,7 +239,10 @@ export class Interface {
   }
 
   carregar(fracao: number, etapa: string): void {
-    this.progresso.value = fracao;
+    const cem = String(Math.round(fracao * 100));
+    this.progresso.style.setProperty('--f', String(fracao));
+    this.progresso.setAttribute('aria-valuenow', cem);
+    this.pegar('#porcento').textContent = `${cem}%`;
     this.etapa.textContent = etapa;
   }
 

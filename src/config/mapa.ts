@@ -47,6 +47,8 @@ export const CORES_MAPA = {
   delegacia: '#1b2f66',
   autoescola: '#c2590c',
   bloqueio: '#e5322d',
+  blitz: '#1b4fa0',
+  baile: '#d6248a',
   radar: '#4b5563',
   casa: '#0f8f63',
   passeio: '#3f8a45',

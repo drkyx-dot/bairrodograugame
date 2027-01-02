@@ -80,6 +80,14 @@ describe('roupas no save', () => {
       expect(interpretar(JSON.stringify({ ...progressoInicial(), roupas }))?.roupas).toEqual(guardaRoupaInicial());
     });
 
+  it('save da versão 3 ganha o piloto novo, sem mexer no que a pessoa escolheu', () => {
+    const antigo = (vestindo: object): object => ({ ...progressoInicial(), versao: 3, roupas: { vestindo, compradas: ['camisa:jaqueta-preta'] } });
+    const fabrica = { camisa: 'verde-agua', baixo: 'bermuda', pes: 'tenis', cabeca: 'bone', capacete: 'branco', cabelo: 'curto', corCabelo: 'castanho' };
+    expect(interpretar(JSON.stringify(antigo(fabrica)))?.roupas.vestindo).toEqual(guardaRoupaInicial().vestindo);
+    const lido = interpretar(JSON.stringify(antigo({ ...fabrica, camisa: 'jaqueta-preta', pes: 'chinelo' })))!.roupas.vestindo;
+    expect(lido).toEqual({ ...guardaRoupaInicial().vestindo, camisa: 'jaqueta-preta', pes: 'chinelo' });
+  });
+
   it('não deixa vestir o que não foi comprado, nem repete compras', () => {
     const lido = interpretar(JSON.stringify({
       ...progressoInicial(), roupas: { vestindo: { camisa: 'jaqueta-preta', cabeca: 'touca' }, compradas: ['cabeca:touca', 'cabeca:touca'] },
@@ -109,11 +117,12 @@ describe('roupa no corpo', () => {
   });
 
   it('o visual de fábrica é o de sempre, e trocar e voltar devolve os mesmos moldes', () => {
-    const deSempre = formas(new ModeloPersonagem());
+    const deSempre = formas(new ModeloPersonagem(aparenciaDe(guardaRoupaInicial().vestindo)));
     const m = new ModeloPersonagem(aparenciaDe(guardaRoupaInicial().vestindo));
-    // O de fábrica usa a camiseta de faixa fina, igual ao boneco sem roupa escolhida.
     expect(formas(m)).toEqual(deSempre);
-    m.vestir(aparenciaDe({ ...guardaRoupaInicial().vestindo, camisa: 'moletom-cinza', baixo: 'jeans', pes: 'chinelo', cabeca: 'touca' }));
+    // O jogador é o piloto de corta-vento; as outras pessoas continuam com a roupa simples.
+    expect(formas(new ModeloPersonagem())).not.toEqual(deSempre);
+    m.vestir(aparenciaDe({ ...guardaRoupaInicial().vestindo, camisa: 'moletom-cinza', baixo: 'bermuda', pes: 'chinelo', cabeca: 'touca' }));
     // Mudam o corpo e o chapéu; o capacete continua o mesmo.
     expect(formas(m).map((f, i) => f !== deSempre[i])).toEqual([true, false, true]);
     m.vestir(aparenciaDe(guardaRoupaInicial().vestindo));

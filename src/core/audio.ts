@@ -1,8 +1,10 @@
-import { SOM as S, type Motor } from '../config/ajustes';
+import { RONCO_GRAVADO as RG, SOM as S, type Motor, type Ronco } from '../config/ajustes';
 import { CHUVA } from '../config/clima';
 import { AJUSTES, type Ajustes } from '../config/opcoes';
 import type { Cambio } from '../vehicles/cambio';
 import { EfeitosSonoros } from './efeitos-sonoros';
+import { SomDoBaile } from './som-do-baile';
+import { RoncoGravado } from './ronco-gravado';
 import { VozMotor } from './voz-motor';
 
 /** Sons feitos por código com Web Audio. */
@@ -17,7 +19,11 @@ export class Audio {
   };
   /** Pneu, vento, passos, moedas... Só existe depois do primeiro `acordar`. */
   efeitos: EfeitosSonoros | null = null;
+  /** A música do baile funk. */
+  baile: SomDoBaile | null = null;
   private motor: VozMotor | null = null;
+  /** Gravações de cada tipo de motor, criadas quando o jogador usa uma moto dele. */
+  private readonly roncos = new Map<Ronco, RoncoGravado>();
   private pausado = false;
   private sono: ReturnType<typeof setTimeout> | undefined;
   private outro: VozMotor | null = null;
@@ -41,6 +47,7 @@ export class Audio {
       this.motor = new VozMotor(this.contexto, this.grupos.motores);
       this.outro = new VozMotor(this.contexto, this.grupos.motores);
       this.efeitos = new EfeitosSonoros(this.contexto, this.grupos.efeitos, this.grupos.ambiente);
+      this.baile = new SomDoBaile(this.contexto, this.grupos.ambiente);
     }
     this.aplicarVolumes();
     this.vigiar();
@@ -70,6 +77,7 @@ export class Audio {
     clearTimeout(this.sono);
     this.pausado = true;
     this.efeitos?.calar();
+    this.baile?.calar();
     this.aplicarVolumes();
     this.contexto?.suspend().catch(() => undefined);
   }
@@ -78,6 +86,7 @@ export class Audio {
   pausar(): void {
     this.pausado = true;
     this.efeitos?.calar();
+    this.baile?.calar();
     this.aplicarVolumes();
     this.dormirLogo();
   }
@@ -120,14 +129,27 @@ export class Audio {
 
   /** Som do veículo do jogador, a cada quadro. */
   atualizarMotor(ligado: boolean, motor: Motor, cambio: Cambio, gas: number, ronco = { tom: 1, volume: 1 }): void {
-    if (!this.motor) return;
+    if (!this.motor || !this.contexto || !this.grupos) return;
     if (!ligado) {
       this.motor.calar();
+      for (const r of this.roncos.values()) r.calar();
       return;
     }
     // Na troca de marcha, o acelerador fecha por um instante.
     const forca = cambio.trocando > 0 ? 0 : gas;
     const volume = (S.volumeParado + forca * S.volumeGas) * ronco.volume;
+    const qual = motor.ronco;
+    for (const [nome, r] of this.roncos) if (nome !== qual) r.calar();
+    if (qual) {
+      let gravado = this.roncos.get(qual);
+      if (!gravado) this.roncos.set(qual, (gravado = new RoncoGravado(this.contexto, this.grupos.motores, qual)));
+      void gravado.carregar();
+      if (gravado.pronto) {
+        this.motor.calar();
+        gravado.tocar(cambio.giro, forca, volume, ronco.tom * (RG.ccDaGravacao[qual] / motor.cc) ** RG.grave);
+        return;
+      }
+    }
     this.motor.tocar(motor, cambio.giro, cambio.marcha, forca, volume, ronco.tom);
   }
 

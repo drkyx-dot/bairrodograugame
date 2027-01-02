@@ -68,6 +68,7 @@ function juntarFrente(fixa: Pecas, frente: Pecas, d: Direcao): BufferGeometry {
 
 /** Cor das peças que não são pintadas. */
 const CORES_PECAS: Readonly<Record<Exclude<TintaPeca, 'tinta' | 'detalhe'>, string>> = {
+  ouro: '#d9a02a', cinza: '#9aa2a8', queimado: '#4a3a63', filete: '#d4d9db', protetor: '#b4bcc0', garfo: '#24282c',
   preto: COR.preto, metal: COR.metal, motor: COR.motor, farol: COR.farol, lanterna: COR.lanterna, vidro: '#8fa6b0', aro: '#d4d9db',
   pisca: '#ff9a2e', pneu: '#1b1d1f', disco: '#8f979b', placa: COR.placa,
 };
@@ -97,19 +98,24 @@ interface Juntas {
   golpes: readonly Float32Array[];
 }
 
-/** Posições do braço do cassetete: lado, mão e para onde ele aponta (no espaço da moto; +X é a esquerda de quem pilota). */
-const GOLPES = ([1, -1] as const).flatMap((s) => [
-  { s, mao: [s * 0.4, 1.78, -0.12], aponta: [s * 0.3, 0.85, -0.45] },
-  { s, mao: [s * 0.7, 1.28, 0.16], aponta: [s * 0.94, -0.22, 0.2] },
-] as const);
+/**
+ * Posições do braço direito do policial: onde fica a mão e para onde o cassetete aponta (no espaço da moto; -X é a
+ * direita de quem pilota). Na ordem: empunhado, erguido, no meio da descida e batendo.
+ */
+const GOLPES = [
+  { mao: [-0.5, 1.06, 0.14], aponta: [-0.3, 0.9, 0.3] },
+  { mao: [-0.46, 1.8, -0.1], aponta: [-0.25, 0.75, -0.6] },
+  { mao: [-0.76, 1.5, 0.12], aponta: [-0.8, 0.58, 0.15] },
+  { mao: [-0.7, 1.08, 0.22], aponta: [-0.93, -0.3, 0.22] },
+] as const;
 /** Cassetete guardado: preso no baú da direita. */
 const GUARDADO = { mao: [-0.385, 0.6, -0.5], aponta: [0, 0.35, -0.94] } as const;
-const CASSETETE = { raio: 0.019, comp: 0.58, punho: 0.1 } as const;
+const CASSETETE = { raio: 0.025, comp: 0.66, punho: 0.1 } as const;
 
 /** Usa o corpo e a pose do piloto do jogador, para mãos e pés caírem no guidão e nas pedaleiras. */
 function juntasDoPiloto(modelo: ModeloPersonagem, apoios: Apoios, roupa: Aparencia, comGolpes = false): Juntas {
   const posar = (esterco: number, g?: (typeof GOLPES)[number]): BufferGeometry => {
-    modelo.posarNaMoto({ assento: apoios.assento, mao: (lado) => (g && lado === g.s ? g.mao : apoios.mao(lado, esterco)), pe: apoios.pedaleira, emPe: 0, maoSolta: 0, grau: 0 });
+    modelo.posarNaMoto({ assento: apoios.assento, mao: (lado) => (g && lado === -1 ? g.mao : apoios.mao(lado, esterco)), pe: apoios.pedaleira, emPe: 0, maoSolta: 0, grau: 0 });
     return modelo.copiarPose(roupa);
   };
   const golpes = comGolpes ? GOLPES.map((g) => posar(0, g)) : [];
@@ -167,7 +173,7 @@ function vestir(j: Juntas, cores: Partial<Record<NomeTinta, string>>): { g: Buff
   return { g, desvio: new Float32Array(saida.desvio), golpes: saida.golpes.map((d) => new Float32Array(d)) };
 }
 
-/** O cassetete: nasce preso no baú e vai para a mão quando o braço sobe. */
+/** O cassetete: nasce preso no baú e vai para a mão quando começa a perseguição. */
 function cassetete(): { g: BufferGeometry; desvio: null; golpes: Float32Array[] } {
   const { raio, comp, punho } = CASSETETE;
   const em = (mao: readonly number[], aponta: readonly number[]): BufferGeometry => {
@@ -377,7 +383,7 @@ export class DesenhoMotos {
       if (!p || !podeAparecer(p, FOLGA_DA_VISTA, LEVEZA.alcanceMoto)) continue;
       moto.makeRotationY(p.angulo).multiply(m.makeRotationX(-p.ladeira)).multiply(m.makeRotationZ(p.rolagem)).setPosition(p.x, p.y, p.z);
       this.virado.morphTargetInfluences[0] = p.esterco / ESTERCO_REF;
-      const c = p.piloto === 'civil' ? this.daRua[formaDaRua(p.cor)] : this.daPolicia;
+      const c = p.piloto === 'policial' ? this.daPolicia : this.daRua[formaDaRua(p.cor)];
       this.por(c.pintura, moto, this.cor(p.cor));
       this.por(c.mecanica, moto);
       m.makeRotationX(p.rodas).setPosition(0, c.raioTras, -c.eixo).premultiply(moto);
@@ -385,6 +391,7 @@ export class DesenhoMotos {
       // A da frente rola no próprio eixo e vira em volta do garfo.
       n.makeRotationAxis(c.direcao.eixo, -p.esterco).multiply(m.makeRotationX(p.rodas)).setPosition(c.direcao.pivo).premultiply(moto);
       this.por(c.rodaFrente, n);
+      if (p.piloto === 'ninguem') continue;
       if (c === this.daPolicia) this.porPolicial(moto, p);
       else this.por(c.piloto, moto);
       if (c.camisa) {
@@ -417,9 +424,11 @@ export class DesenhoMotos {
     formas.fill(0);
     formas[0] = p.esterco / ESTERCO_REF;
     if (p.golpe) {
-      const de = p.golpe.lado > 0 ? 1 : 3;
-      formas[de] = p.golpe.erguido;
-      formas[de + 1] = p.golpe.batendo;
+      const { erguido, meio, batendo } = p.golpe;
+      formas[1] = 1 - erguido - meio - batendo;
+      formas[2] = erguido;
+      formas[3] = meio;
+      formas[4] = batendo;
     }
     piloto.setMatrixAt(piloto.count, moto);
     piloto.setMorphAt(piloto.count, this.batendo);

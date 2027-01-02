@@ -5,7 +5,10 @@ import { ModeloPersonagem, qualidadeDasPessoas, type Aparencia } from '../src/pl
 
 const ROUPAS: Aparencia[] = [
   {}, { molde: 'regata', calcado: 'chinelo', corrente: '#ffffff' }, { molde: 'jaqueta', barra: 'jeans', corte: 'trancas', oculos: '#000000' },
-  { molde: 'moletom', barra: 'moletom', calcado: 'cano-alto', corte: 'comprido' }, { molde: 'time' }, { molde: 'listrada' }, { molde: 'comprida', corte: 'black' },
+  { molde: 'moletom', barra: 'moletom', calcado: 'cano-alto', corte: 'comprido' },
+  { molde: 'corta-vento', barra: 'jeans', corte: 'degrade', rasgado: true, doisTons: true }, { molde: 'time' }, { molde: 'listrada' }, { molde: 'comprida', corte: 'black' },
+  { molde: 'social', estampa: 'floral', barra: 'cargo', calcado: 'slide', corte: 'nago', brinco: '#ffffff', oculos: '#000000', modeloOculos: 'lupa' },
+  { molde: 'lisa', corte: 'dreads', corrente: '#ffffff', modeloCorrente: 'grossa' }, { corte: 'cacheado', oculos: '#000000', modeloOculos: 'redondo' }, { corte: 'rabo' }, { corte: 'moicano' },
 ];
 const corpoDe = (m: ModeloPersonagem): SkinnedMesh => m.raiz.getObjectByName('corpo') as SkinnedMesh;
 const todos = function* (c: SkinnedMesh): Generator<[number, Vector3]> {
@@ -64,9 +67,16 @@ describe('corpo', () => {
   it('nas qualidades leves tem bem menos triângulos', () => {
     const conta = (): number => corpoDe(new ModeloPersonagem()).geometry.index!.count / 3;
     const completo = conta();
-    expect(completo).toBeLessThan(11500);
+    expect(completo).toBeLessThan(15500);
     qualidadeDasPessoas('baixa');
     expect(conta()).toBeLessThan(completo * 0.7);
+  });
+
+  it('o jogador tem 1,75 m, sem contar o cabelo', () => {
+    const c = corpoDe(new ModeloPersonagem({ corte: 'raspado' }));
+    let alto = 0;
+    for (const [, p] of todos(c)) alto = Math.max(alto, p.y);
+    expect(alto).toBeCloseTo(1.75, 2);
   });
 
   it('a sola fica reta no chão com a perna dobrada', () => {

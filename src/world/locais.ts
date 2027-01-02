@@ -434,13 +434,13 @@ function pegarMateriais(): Materiais {
   }
   materiais = {
     dentro: compartilhar(new MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })),
-    // Um pouco "na frente" da calçada, que também usa polygonOffset, para ela não aparecer de longe.
+    // Um pouco "na frente" da calçada, que também usa polygonOffset. Mais que isto, o piso cobriria pneus e sapatos.
     chao: compartilhar(new MeshStandardMaterial({
-      vertexColors: true, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
+      vertexColors: true, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
     })),
     // Quase no mesmo plano do salão: mais para a frente, o que está atrás de um pôster apareceria através dele.
     noite: compartilhar(materialMancha(V.corLampadaCasa, V.salaoDeNoite, { polygonOffsetFactor: 0, polygonOffsetUnits: -2 })),
-    noiteChao: compartilhar(materialMancha(V.corLampadaCasa, V.salaoDeNoite, { polygonOffsetFactor: -3, polygonOffsetUnits: -8 })),
+    noiteChao: compartilhar(materialMancha(V.corLampadaCasa, V.salaoDeNoite, { polygonOffsetFactor: -1, polygonOffsetUnits: -12 })),
     luz: compartilhar(new MeshStandardMaterial({ color: '#222222', emissive: '#fff1d6', emissiveIntensity: V.brilhoLampada })),
     cartaz: compartilhar(new MeshStandardMaterial({
       color: atlas ? '#ffffff' : '#d8c9a8', map: atlas, roughness: 0.8,

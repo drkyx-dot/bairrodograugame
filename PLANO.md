@@ -41,7 +41,7 @@ A próxima começa quando você escrever "próxima fase".
 - [x] A polícia persegue quem ela vê sem capacete, ou depois da ligação de quem foi roubado
 - [x] Bônus por tirar fina
 - [x] Queda: a moto cai de verdade, e o piloto levanta onde caiu, com animação
-- [ ] Pedestres (adiados a seu pedido; hoje só aparece quem teve o veículo roubado)
+- [x] Pedestres (adiados a seu pedido na época; feitos em 02/01/2027, ver a rodada "gente na rua")
 
 ## Fase 5: Economia (pronta)
 - [x] Dinheiro: grau pousado, entregas, desafios, desmanche e QG
@@ -126,7 +126,52 @@ Uma etapa por vez, com fotos de antes e depois e a mesma meta de FPS. A ordem po
 - [x] Otimização: na média e na alta, as sombras de longe são refeitas a cada 2 ou 4 quadros.
 - [ ] Conferir em celular de verdade, iPhone, Firefox e vídeo integrado.
 
+## Rodada extra: vídeo no celular, polícia solta e abertura (pronta, falta aparelho de verdade)
+
+- [x] Vídeo que caía ao abrir: shaders e texturas vão para a placa em lotes pequenos, e o jogo espera com calma se o navegador recusar o 3D.
+- [x] Cassetete na mão direita durante a perseguição, com o golpe em quatro posições.
+- [x] Polícia solta atrás do jogador: cada um com seu lugar, atraso para reagir e curvas mais abertas.
+- [x] Tela de abertura com a imagem do autor e barra de progresso.
+
+## Rodada extra: piloto novo e GêS do bairro (pronta)
+
+- [x] Tela de carregamento: saiu a motinha da ponta da barra
+- [x] Personagem do jogador refeito a partir da folha do Douglas: corta-vento com capuz, jeans rasgado, tênis cinza e branco, cabelo crespo com degradê, cavanhaque, relógio e capacete grafite
+- [x] Rosto novo para todo mundo: olhos, sobrancelhas, boca e barba pintados por pixel; pisca e muda de expressão
+- [x] Guarda-roupa com a categoria Barba e as peças novas, grátis
+- [x] BWM GêS 1250 refeita com as medidas da folha: tanque largo, abas e radiadores, câmbio, quadro, cardan, para-barro, protetor e bagageiro. Sai branca, azul e vermelha; no "Azul do Bairro" vira a edição com ouro, "Bairro do Grau" e a bandeira no bico
+- [x] Pernas por fora do tanque em todas as motos, e jogador com 1,75 m
+- [x] Piso da oficina e dos outros locais não cobre mais os pneus
+- [x] Ronco da GêS 1250 com gravação de um boxer de verdade (CC0), da marcha lenta ao corte, com estalos ao fechar o acelerador
+
+## Rodada extra: gente na rua
+
+- [x] Pedestres nas calçadas do bairro: andam, conversam, esperam no meio-fio e atravessam na faixa; menos gente à noite e na chuva
+- [x] Reações: torcem ou filmam o grau, olham a buzina, pulam da frente e correm de batida. Atingidos, caem, levantam e ligam para a polícia. Sem sangue.
+- [x] Buzina do jogador: tecla B, direcional esquerdo do controle e menu Mais no toque
+
+## Rodada extra: tela de início, blitz, furto, helicóptero, chuva, baile e roupas
+
+- [x] Outras 14 motos no nível da GêS e ronco gravado nas de um e de quatro cilindros
+- [x] Tela de início animada (nuvens, sol, janelas, farol), sem "R$ 0,00" e "Web game"
+- [x] Blitz: revista com diálogo; item ilegal dá multa ou apreensão, da moto também; sem CNH, aviso e depois multa; furar dá 3 estrelas
+- [x] Carros e motos estacionados com o marcador "T": minigame da fechadura; se errar, toca o alarme e chamam a polícia
+- [x] Helicóptero com 5 e 6 estrelas, com holofote; teto e árvore escondem
+- [x] Chuva: muito rápido, ou derrapando muito com o freio traseiro (Shift), a moto escorrega e cai
+- [x] Baile funk em algumas noites, em um dos três campinhos: paredão, luzes, gente dançando no ritmo, marca no mapa
+- [x] Mais 7 cortes, 5 cores de cabelo, bigode, 15 camisas, 8 calças e bermudas, 5 calçados, 7 chapéus, óculos, correntes e brincos
+- [ ] Ouvir os sons e testar em celular de verdade (só dá para fazer com o aparelho)
+
 ## Decisões
+- Baile: horas, chance, número de pessoas e música em `config/baile.ts`. `BAILE.musica` diz o arquivo que toca, aos poucos, sem abrir inteiro na memória; sem ele, vale o batidão feito por código (`core/batidao.ts`). Som com mais de 2 MB fica fora da cópia offline. Ele só se monta longe do jogador ou atrás da câmera. Ninguém é atropelado: as pessoas abrem caminho.
+- Estampas: `ESTAMPAS`, em `player/material-pessoa.ts`, desenhadas pelo lugar no corpo parado, sem imagem e sem emenda.
+- Blitz: lugares e regras em `config/blitz.ts`. Mochila e aviso da CNH ficam no save, sem mudar a versão.
+- Furto de estacionados: `config/destravar.ts`. Helicóptero: `config/helicoptero.ts`. Tombo na chuva: `config/escorregar.ts`.
+- Luz pintada, sem custo de luz de verdade: `world/luz-somada.ts` (holofote e baile).
+- Pedestres: `gameplay/pedestres.ts` tem as regras (grade das calçadas) e `gameplay/pedestres-visual.ts` os corpos, reaproveitados por vaga; números e roupas em `config/pedestres.ts`. Só andam na grade do bairro, não no morro, na praia nem na serra.
+- Abertura do vídeo: `Cenario.aquecer` e `core/video.ts`; números em `VIDEO` (`config/qualidade.ts`). Depois de uma queda ao abrir, o jogo volta na qualidade muito baixa.
+- Perseguição: `POLICIA.escolta`, `reacao` e `aderencia` (`config/policia.ts`).
+- A barra de abertura existe em `index.html` (antes do download) e em `ui/interface.ts` (com progresso); o estilo fica só no `index.html`.
 - Prisão, cassetete e folga de quem caiu: `config/policia.ts` (`RENDICAO`, `CASSETETE`). Radares: `config/radares.ts`. Prova: `config/prova.ts`.
 - Multa de radar não paga é cobrada na delegacia quando o jogador é preso.
 - Sombras de longe: `revezarCascatas` (`world/cenario.ts`) refaz na hora se a câmera girar ou andar mais que `SOMBRA.giroMaximo`/`andarMaximo`.
@@ -171,3 +216,8 @@ Uma etapa por vez, com fotos de antes e depois e a mesma meta de FPS. A ordem po
 - A sombra de contato (`src/world/oclusao.ts`) só existe na média e na alta. Na baixa, a mancha embaixo dos veículos assenta tudo no chão.
 - GPS com dois destinos: vale o marcado à mão; ao chegar ou tirar a marca, volta para o trabalho já aceito.
 - As ligações do QG são absurdas de propósito: nada nelas ensina um golpe real.
+- O rosto e os desenhos da roupa ficam em `src/player/material-pessoa.ts` e usam o lugar do ponto no corpo parado; as medidas do rosto estão em `config/rosto.ts`.
+- As letras das motos vêm de `src/vehicles/estampas.ts`, feitas por código. O lugar delas e das faixas está em `GRAFISMO`, e as cores por pintura em `cores`, na ficha da moto em `config/motos.ts`.
+- Ronco gravado: `src/core/ronco-gravado.ts`, com os números em `RONCO_BOXER` (`config/ajustes.ts`). Uma moto usa com `ronco: 'boxer'` no motor. Enquanto os arquivos não chegam, toca o som feito por código.
+- O joelho do piloto abre sozinho conforme a largura da moto: `abrirJoelho`, em `src/vehicles/garfo.ts`, lê as peças da ficha. Um teste mede se a perna entra na carroceria.
+- Save versão 4: troca o visual e as cores da GêS só de quem ainda usava os de fábrica antigos. O que a pessoa escolheu não muda.

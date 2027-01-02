@@ -23,7 +23,6 @@ body {
 }
 .cartao button:hover { background: #17474d; }
 .cartao button:focus-visible { outline: 3px solid var(--sol); outline-offset: 3px; }
-progress { width: 100%; height: 12px; margin-top: 12px; accent-color: var(--sol); }
 
 /* Convite de tela cheia, passos para instalar e convite para girar o aparelho. */
 .cartao ol { display: grid; gap: 6px; margin: 12px 0 0; padding-left: 22px; }

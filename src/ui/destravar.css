@@ -1,0 +1,27 @@
+#destravar { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(circle, #0b121888, #0b1218d9); color: #eef3f5; cursor: pointer; }
+#destravar[hidden] { display: none; }
+.dt-caixa { display: grid; justify-items: center; gap: 8px; text-align: center; }
+.dt-caixa h2 { margin: 0; font: 400 32px "Lilita One", Rubik, sans-serif; }
+.dt-caixa p, .dt-caixa small { margin: 0; font-size: 16px; }
+.dt-caixa svg { width: min(56vh, 340px); }
+.dt-corpo { fill: #39434a; stroke: #808d95; stroke-width: 3; }
+.dt-trilho { fill: none; stroke: #1b2227; stroke-width: 22; }
+.dt-verde { fill: none; stroke: #37d67a; stroke-width: 20; }
+.dt-miolo { fill: #b58b3a; stroke: #6d5220; stroke-width: 4; }
+.dt-chave { fill: none; stroke: #3b2c10; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s; }
+.dt-ponteiro { fill: none; stroke: #fff; stroke-width: 6; stroke-linecap: round; }
+.dt-ponteiro circle { fill: #fff; stroke: none; }
+.dt-pinos { display: flex; gap: 12px; }
+.dt-pinos i { width: 20px; height: 20px; border: 3px solid #93a1a9; border-radius: 50%; }
+.dt-pinos i.solto { border-color: #37d67a; background: #37d67a; }
+.dt-tempo { width: 260px; height: 8px; overflow: hidden; border-radius: 4px; background: #ffffff2b; }
+.dt-tempo i { display: block; height: 100%; background: #ffc23d; transform-origin: left; }
+/* Já errou uma vez: a próxima dispara o alarme. */
+#destravar.ultima .dt-corpo { stroke: #ff5a48; }
+#destravar.ultima .dt-tempo i { background: #ff5a48; }
+#destravar.errou .dt-caixa, #destravar.alarme .dt-caixa { animation: dt-treme .3s; }
+#destravar.alarme { background: radial-gradient(circle, #5b0f0aaa, #1c0504e6); }
+#destravar.abriu .dt-miolo { fill: #37d67a; }
+@keyframes dt-treme { 25% { transform: translateX(-9px); } 50% { transform: translateX(8px); } 75% { transform: translateX(-5px); } }
+@media (max-height: 420px) { .dt-caixa { gap: 4px; } .dt-caixa h2 { font-size: 24px; } .dt-caixa p { display: none; } }
+@media (prefers-reduced-motion: reduce) { #destravar .dt-caixa { animation: none; } }

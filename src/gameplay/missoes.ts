@@ -4,7 +4,7 @@ import {
   MISSAO as K, MISSOES, type ContaMissao, type EtapaMissao, type IdPersonagem, type LugarMissao, type Missao,
 } from '../config/missoes';
 import { MOTOS } from '../config/economia';
-import { motoNova } from '../core/save';
+import { motoDeFabrica } from '../core/save';
 import type { Carreira } from './carreira';
 
 export interface PontoMissao {
@@ -205,7 +205,7 @@ export function premiar(c: Carreira, m: Missao): string {
     const moto = MOTOS.find((o) => o.id === m.moto);
     if (moto && p.garagem[moto.id]) dinheiro += Math.round(moto.preco / 2); // já tinha: vale metade em dinheiro
     else if (moto) {
-      p.garagem[moto.id] = motoNova();
+      p.garagem[moto.id] = motoDeFabrica(moto.id);
       ganhos.push(`${moto.nome} na garagem`);
     }
   }

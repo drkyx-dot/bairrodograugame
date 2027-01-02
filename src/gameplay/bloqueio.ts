@@ -56,6 +56,55 @@ export function geometrias(): { cone: BufferGeometry; cavalete: BufferGeometry }
   return { cone, cavalete };
 }
 
+/** Cones e cavaletes de verdade: quem passa por cima joga longe. */
+export class Cones {
+  private readonly lista: { corpo: RAPIER.RigidBody; malha: Mesh }[] = [];
+
+  constructor(private readonly mundo: RAPIER.World, private readonly grupo: Group) {}
+
+  por(x: number, z: number, tipo: 'cone' | 'cavalete', angulo = 0): void {
+    const desc = RAPIER.RigidBodyDesc.dynamic().setTranslation(x, 0.02, z).setAngularDamping(1)
+      .setRotation({ x: 0, y: Math.sin(angulo / 2), z: 0, w: Math.cos(angulo / 2) });
+    const corpo = this.mundo.createRigidBody(desc);
+    const forma = tipo === 'cone'
+      ? RAPIER.ColliderDesc.cylinder(0.3, 0.17).setTranslation(0, 0.3, 0).setDensity(40)
+      : RAPIER.ColliderDesc.cuboid(1, 0.52, 0.25).setTranslation(0, 0.52, 0).setDensity(30);
+    this.mundo.createCollider(forma.setFriction(0.8).setCollisionGroups(GRUPO_BONECO), corpo);
+    const malha = new Mesh(geometrias()[tipo], MATERIAL_CORES);
+    malha.castShadow = true;
+    this.grupo.add(malha);
+    this.lista.push({ corpo, malha });
+  }
+
+  passo(j: { x: number; z: number; angulo: number; velocidade: number }, raio: number): void {
+    for (const { corpo } of this.lista) {
+      const p = corpo.translation();
+      const d = Math.hypot(p.x - j.x, p.z - j.z) || 1;
+      if (d > raio || j.velocidade < 1.5 || Math.hypot(corpo.linvel().x, corpo.linvel().z) > j.velocidade * 0.6) continue;
+      const v = j.velocidade * 1.1;
+      corpo.setLinvel({ x: Math.sin(j.angulo) * v + ((p.x - j.x) / d) * 2, y: 2 + v * 0.15, z: Math.cos(j.angulo) * v + ((p.z - j.z) / d) * 2 }, true);
+      corpo.setAngvel({ x: Math.cos(j.angulo) * 7, y: 2, z: -Math.sin(j.angulo) * 7 }, true);
+    }
+  }
+
+  desenhar(): void {
+    for (const { corpo, malha } of this.lista) {
+      const p = corpo.translation();
+      const r = corpo.rotation();
+      malha.position.set(p.x, p.y, p.z);
+      malha.quaternion.set(r.x, r.y, r.z, r.w);
+    }
+  }
+
+  remover(): void {
+    for (const c of this.lista) {
+      this.mundo.removeRigidBody(c.corpo);
+      c.malha.removeFromParent();
+    }
+    this.lista.length = 0;
+  }
+}
+
 /** Policiais dos bloqueios. Montar um boneco demora, então são feitos no carregamento e reaproveitados. */
 export class ReservaDePoliciais {
   private readonly livres: ModeloPersonagem[] = [];
@@ -88,7 +137,7 @@ export class Bloqueio {
   private readonly grupo = new Group();
   /** `lado`: distância ao meio da rua; ele se afasta de quem vem para cima. */
   private readonly policiais: { modelo: ModeloPersonagem; lado: number; ao: number; alvo: number; v: number }[] = [];
-  private readonly cones: { corpo: RAPIER.RigidBody; malha: Mesh }[] = [];
+  private readonly cones: Cones;
 
   constructor(
     private readonly mundo: RAPIER.World,
@@ -100,7 +149,7 @@ export class Bloqueio {
     private readonly reserva: ReservaDePoliciais,
   ) {
     this.viaturas = Bloqueio.posicoes(lugar);
-    const g = geometrias();
+    this.cones = new Cones(mundo, this.grupo);
     const s = Math.sin(lugar.angulo);
     const k = Math.cos(lugar.angulo);
     /** `lado` atravessa a rua, `ao` segue por ela. */
@@ -108,27 +157,10 @@ export class Bloqueio {
     for (const sentido of [-1, 1]) {
       for (let i = 0; i < B.cones / 2; i++) {
         const p = em(-3.6 + i * 3.6, sentido * 7.5);
-        const corpo = mundo.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, 0.02, p.z).setAngularDamping(1));
-        mundo.createCollider(
-          RAPIER.ColliderDesc.cylinder(0.3, 0.17).setTranslation(0, 0.3, 0).setDensity(40).setFriction(0.8).setCollisionGroups(GRUPO_BONECO), corpo,
-        );
-        const malha = new Mesh(g.cone, MATERIAL_CORES);
-        malha.castShadow = true;
-        this.grupo.add(malha);
-        this.cones.push({ corpo, malha });
+        this.cones.por(p.x, p.z, 'cone');
       }
       const c = em(sentido * 4.6, sentido * 4.2);
-      const barra = new Mesh(g.cavalete, MATERIAL_CORES);
-      barra.castShadow = true;
-      this.grupo.add(barra);
-      const corpoBarra = mundo.createRigidBody(
-        RAPIER.RigidBodyDesc.dynamic().setTranslation(c.x, 0.02, c.z).setAngularDamping(1)
-          .setRotation({ x: 0, y: Math.sin(lugar.angulo / 2), z: 0, w: Math.cos(lugar.angulo / 2) }),
-      );
-      mundo.createCollider(
-        RAPIER.ColliderDesc.cuboid(1, 0.52, 0.25).setTranslation(0, 0.52, 0).setDensity(30).setFriction(0.8).setCollisionGroups(GRUPO_BONECO), corpoBarra,
-      );
-      this.cones.push({ corpo: corpoBarra, malha: barra });
+      this.cones.por(c.x, c.z, 'cavalete', lugar.angulo);
       const modelo = reserva.pegar();
       modelo.raiz.rotation.y = lugar.angulo + (sentido > 0 ? 0 : Math.PI);
       this.policiais.push({ modelo, lado: sentido * 7.1, ao: sentido * 2.6, alvo: 7.1, v: 0 });
@@ -152,14 +184,7 @@ export class Bloqueio {
   passo(dt: number, j: { x: number; z: number; angulo: number; velocidade: number }, raio: number): void {
     this.idade += dt;
     this.desviar(j, dt);
-    for (const { corpo } of this.cones) {
-      const p = corpo.translation();
-      const d = Math.hypot(p.x - j.x, p.z - j.z) || 1;
-      if (d > raio || j.velocidade < 1.5 || Math.hypot(corpo.linvel().x, corpo.linvel().z) > j.velocidade * 0.6) continue;
-      const v = j.velocidade * 1.1;
-      corpo.setLinvel({ x: Math.sin(j.angulo) * v + ((p.x - j.x) / d) * 2, y: 2 + v * 0.15, z: Math.cos(j.angulo) * v + ((p.z - j.z) / d) * 2 }, true);
-      corpo.setAngvel({ x: Math.cos(j.angulo) * 7, y: 2, z: -Math.sin(j.angulo) * 7 }, true);
-    }
+    this.cones.passo(j, raio);
   }
 
   /** Quem está na calçada pula para o lado livre quando alguém vem rápido. */
@@ -181,12 +206,7 @@ export class Bloqueio {
   }
 
   desenhar(dt: number, animar: boolean): void {
-    for (const { corpo, malha } of this.cones) {
-      const p = corpo.translation();
-      const r = corpo.rotation();
-      malha.position.set(p.x, p.y, p.z);
-      malha.quaternion.set(r.x, r.y, r.z, r.w);
-    }
+    this.cones.desenhar();
     const { x, z, angulo } = this.lugar;
     for (const { modelo, lado, ao, v } of this.policiais) {
       const y = Math.abs(lado) > C.meiaRua ? C.calcada : 0;
@@ -199,8 +219,7 @@ export class Bloqueio {
 
   remover(): void {
     for (const c of this.corpos) this.mundo.removeRigidBody(c);
-    for (const c of this.cones) this.mundo.removeRigidBody(c.corpo);
-    this.cones.length = 0;
+    this.cones.remover();
     for (const p of this.policiais) this.reserva.devolver(p.modelo);
     this.cena.remove(this.grupo);
   }

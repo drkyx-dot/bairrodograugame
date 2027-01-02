@@ -419,11 +419,12 @@ export class MapaGrande {
     const d = this.dados!;
     const moveis = d.marcadores.flatMap((m): LugarMapa[] =>
       m.tipo === 'moto' || m.tipo === 'destino'
-        ? [{ id: m.tipo, tipo: m.tipo, nome: m.nome ?? '', filtro: 'moto', x: m.x, z: m.z }] : []);
+        ? [{ id: m.tipo, tipo: m.tipo, nome: m.nome ?? '', filtro: 'moto', x: m.x, z: m.z }]
+        : m.tipo === 'baile' ? [{ id: 'baile', tipo: 'baile', nome: m.nome ?? '', filtro: 'passeios', x: m.x, z: m.z }] : []);
     for (const l of [...moveis, ...this.fixos]) this.distancias.set(l.id, distanciaPelasRuas(d, l, d.emCarro));
     // Trabalho, moto e casa primeiro; depois os locais e os passeios, do mais perto ao mais longe.
     const vez = (l: LugarMapa): number =>
-      l.tipo === 'destino' ? 0 : l.tipo === 'moto' ? 1 : l.tipo === 'casa' ? 2 : l.filtro === 'locais' ? 3 : 4;
+      l.tipo === 'destino' ? 0 : l.tipo === 'moto' ? 1 : l.tipo === 'casa' || l.tipo === 'baile' ? 2 : l.filtro === 'locais' ? 3 : 4;
     this.lugares = [...moveis, ...this.fixos].sort((a, b) => vez(a) - vez(b) || this.distancias.get(a.id)! - this.distancias.get(b.id)!);
     this.lista.replaceChildren(...this.lugares.map((l) => {
       const li = document.createElement('li');
@@ -489,8 +490,10 @@ export class MapaGrande {
       }
     }
     for (const m of d.marcadores) {
-      if ((m.tipo === 'policia' || m.tipo === 'bloqueio') && !filtros.policia) continue;
+      if ((m.tipo === 'policia' || m.tipo === 'bloqueio' || m.tipo === 'blitz') && !filtros.policia) continue;
       if (m.tipo === 'moto' && !filtros.moto) continue;
+      // O baile já foi desenhado com os lugares da lista.
+      if (m.tipo === 'baile') continue;
       marcar(m.tipo, m.x, m.z, G.icone + (apontado?.id === m.tipo ? 3 : 0));
     }
     const eu = paraTela(v, janela, d.x, d.z);

@@ -5,7 +5,7 @@ import {
 } from '../config/economia';
 import { PECAS_MOTO, REGIOES_DA_MOTO } from '../config/dano';
 import { FORMAS, medidasDa, type IdForma } from '../config/motos';
-import { motoNova, type MotoGuardada, type Progresso } from '../core/save';
+import { motoDeFabrica, type MotoGuardada, type Progresso } from '../core/save';
 import { cabeBasico, consertarBasico, consertarItem, consertarTudo, orcamento, somar, type ItemConserto } from './dano';
 
 /** Compras e montagem das motos. Sem tela nem Three.js. */
@@ -53,7 +53,7 @@ export function escolherMoto(p: Progresso, id: string): boolean {
   if (!p.garagem[id]) {
     if (p.dinheiro < m.preco) return false;
     p.dinheiro -= m.preco;
-    p.garagem[id] = motoNova();
+    p.garagem[id] = motoDeFabrica(id);
   }
   p.moto = id;
   return true;

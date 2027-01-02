@@ -26,16 +26,38 @@
     .cartao h1 { margin: 0; color: #ff5a3c; font: 400 clamp(42px, 8vw, 62px)/1.05 "Lilita One", Rubik, sans-serif; }
     .cartao p { margin: 10px 0 0; }
     @media (hover: none) and (pointer: coarse) { .painel { padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); } }
-    progress { width: 100%; height: 12px; margin-top: 12px; accent-color: #ff5a3c; }
+    /* Abertura: a mesma tela continua em src/ui/interface.ts, já com o progresso de verdade. */
+    .abertura { position: fixed; inset: 0; overflow: hidden; background: #1c1210; color: #fff; }
+    .abertura::before { content: ""; position: absolute; inset: 0; background: url(/assets/imagens/abertura.webp) 50% 6% / cover no-repeat; }
+    .abertura::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#0000 62%, #140c0ae6 94%); }
+    .abertura .escondido { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+    .barra-abertura { position: absolute; z-index: 1; left: max(5vw, env(safe-area-inset-left)); right: max(5vw, env(safe-area-inset-right)); bottom: max(3.5vh, 14px, env(safe-area-inset-bottom)); }
+    .barra-abertura .linha { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin: 0 4px 9px; }
+    .barra-abertura p { margin: 0; font-weight: 600; font-size: clamp(15px, 1.5vw, 20px); text-shadow: 0 1px 4px #000c; }
+    .barra-abertura output { font: 400 clamp(22px, 2.4vw, 34px)/1 "Lilita One", Rubik, sans-serif; color: #ffb52e; text-shadow: 0 2px 0 #14100e, 0 0 8px #0009; }
+    .pista { --f: 0; position: relative; height: 20px; border: 3px solid #14100e; border-radius: 7px; background: #3b3431 repeating-linear-gradient(90deg, #f5d9a0 0 16px, #0000 16px 38px) 0 50% / 100% 2px no-repeat; box-shadow: 0 0 0 2px #e9e2da, 0 4px 14px #0009; }
+    .pista i { position: absolute; inset: 0 auto 0 0; width: calc(var(--f) * 100%); border-radius: 4px; background: linear-gradient(#ffe06a, #ff9d1e 55%, #f2590f); transition: width .25s ease-out; }
+    .pista.esperando i { width: 22%; animation: vaivem 1.5s ease-in-out infinite alternate; }
+    @keyframes vaivem { to { left: 78%; } }
+    @media (prefers-reduced-motion: reduce) { .pista.esperando i { animation-duration: 6s; } .pista i { transition: none; } }
+    /* Em pé, a cena aparece inteira na largura que importa: logo, piloto e moto. */
+    @media (max-aspect-ratio: 1/1) {
+      .abertura::before { inset: 0 0 auto; height: 74vh; background-position: 52% 0; }
+      .abertura::after { background: linear-gradient(#0000 48%, #1c1210 73.5%); }
+      .barra-abertura { bottom: max(11vh, env(safe-area-inset-bottom)); }
+    }
   </style>
 </head>
 <body>
   <canvas id="tela"></canvas>
   <div id="interface">
-    <section class="painel" id="inicial">
-      <div class="cartao"><h1>Bairro do Grau</h1>
-        <p role="status">Baixando o jogo</p><progress></progress>
-        <noscript><p>O jogo precisa do JavaScript, que está desligado neste navegador.</p></noscript></div>
+    <section class="abertura" id="inicial">
+      <h1 class="escondido">Bairro do Grau</h1>
+      <div class="barra-abertura">
+        <div class="linha"><p role="status">Baixando o jogo</p></div>
+        <div class="pista esperando"><i></i></div>
+        <noscript><p>O jogo precisa do JavaScript, que está desligado neste navegador.</p></noscript>
+      </div>
     </section>
   </div>
   <script>
@@ -64,12 +86,12 @@
         dizer(location.protocol === 'file:'
           ? 'Abrir o index.html direto da pasta não funciona. Rode "npm run preview" ou coloque a pasta dist em uma hospedagem.'
           : 'O jogo não carregou. Confira a internet e tente de novo. Se continuar, atualize o navegador.');
-        tela.querySelector('progress').hidden = true;
+        tela.querySelector('.pista').style.display = 'none';
         var botao = document.createElement('button');
         botao.textContent = 'Tentar de novo';
-        botao.style.cssText = 'margin-top:16px;padding:12px 24px;border:0;border-radius:10px;background:#0d2f33;color:#fff;font:600 18px Rubik,system-ui,sans-serif;cursor:pointer';
+        botao.style.cssText = 'margin-top:6px;padding:12px 24px;border:0;border-radius:10px;background:#ffb52e;color:#14100e;font:600 18px Rubik,system-ui,sans-serif;cursor:pointer';
         botao.onclick = tentarDeNovo;
-        tela.querySelector('.cartao').appendChild(botao);
+        tela.querySelector('.barra-abertura').appendChild(botao);
       }
       // Com "true" chegam também os arquivos que não baixaram, e não só os erros de código.
       addEventListener('error', function (e) {

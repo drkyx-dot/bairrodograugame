@@ -196,7 +196,7 @@ interface Cruzamento {
 
 export type Metas = Readonly<Record<Classe, number>>;
 
-const CORES_MOTO = ['#1769d2', '#24282c', '#e5322d', '#f4f4f0', '#1f8a4c', '#7a2bbf', '#e07b1a'] as const;
+export const CORES_MOTO = ['#1769d2', '#24282c', '#e5322d', '#f4f4f0', '#1f8a4c', '#7a2bbf', '#e07b1a'] as const;
 const CAMISAS = ['#f2b705', '#fff8ec', '#7a2bbf', '#ff8f6b', '#2f7fc4', '#3b5b66', '#b9d48b', '#c92f2a'] as const;
 
 export class Trafego {
