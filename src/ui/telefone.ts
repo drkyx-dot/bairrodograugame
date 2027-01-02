@@ -30,6 +30,8 @@ const faixa = ([de, ate]: readonly [number, number]): string => {
 export class TelefoneUI {
   /** Sons da ligação. */
   aoSoar: (som: SomDoTelefone) => void = () => undefined;
+  /** Entrou (true) ou saiu (false) da comemoração do golpe bem-sucedido. */
+  aoComemorar: (sim: boolean) => void = () => undefined;
   private readonly raiz = document.createElement('section');
   private ligacao: Ligacao | null = null;
   private aoTerminar: ((r: ResultadoGolpe) => void) | null = null;
@@ -169,6 +171,7 @@ export class TelefoneUI {
     this.ligacao = null;
     window.removeEventListener('keydown', this.aoTeclar, true);
     this.raiz.hidden = true;
+    this.aoComemorar(false);
     this.pegar('grade').replaceChildren();
     this.notas(0);
     avisar(resultado);
@@ -369,6 +372,7 @@ export class TelefoneUI {
       this.escrever('fim-texto', `${nome} desligou feliz da vida e já está contando para todo mundo.`);
       this.aoSoar('conquista');
       this.aoSoar('risada');
+      this.aoComemorar(true);
       this.notas(C.notas);
     } else if (r.tipo === 'denuncia') {
       this.escrever('fim-titulo', 'Desconfiou!');

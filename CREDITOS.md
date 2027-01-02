@@ -9,6 +9,7 @@ As imagens da tela de início (`inicio-fundo.webp`, `inicio-logo.webp` e `inicio
 As imagens da seleção de personagem (`selecao-fundo.webp`, `selecao-figuras.webp` e `selecao-ceu.webp`) saíram da arte fornecida pelo autor do jogo, separada em camadas, com as marcas reais da moto e do tênis trocadas por desenhos próprios.
 A música do baile (`public/assets/sons/baile.mp3`) foi colocada pelo autor do jogo. **Falta registrar aqui: nome, autor e licença ou autorização.**
 Sem ela, toca o batidão de `src/core/batidao.ts`, original e composto por código.
+A música do golpe bem-sucedido (`public/assets/sons/300do7.mp3`) foi colocada pelo autor do jogo. **Falta registrar aqui: nome, autor e licença ou autorização.**
 O personagem, a moto, o bairro, a pista, as texturas, o céu e os outros sons são criados por código.
 
 | Arquivo | Origem | Autor | Licença |

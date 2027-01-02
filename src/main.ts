@@ -258,7 +258,12 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   const garagem = lugar.planta ? new GaragemVisivel(mundo, cenario.cena) : null;
   mapa?.morar(carreira.progresso.casa);
   const telefone = new TelefoneUI(raizInterface);
-  telefone.aoSoar = (som) => audio.efeitos?.[som]();
+  telefone.aoSoar = (som) => {
+    audio.efeitos?.[som]();
+    // Os cliques da ligação já deixam a música da vitória pronta.
+    if (som === 'clique') audio.vitoria?.preparar();
+  };
+  telefone.aoComemorar = (sim) => (sim ? audio.vitoria?.tocar() : audio.vitoria?.parar());
   await respirar();
   const bonde = vida?.bonde ?? null;
   const favor = lugar.planta && bonde ? new Favor(lugar.planta, Math.random) : null;
@@ -1090,7 +1095,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
       );
       vida.carroDeSom = baile.carro;
       vida.doBaile = baile.naRua;
-      if (estado === 'jogando' && !parado) audio.baile?.atualizar(baile.distancia(foco));
+      if (estado === 'jogando' && !parado) audio.baile?.atualizar(audio.vitoria?.tocando ? null : baile.distancia(foco));
     }
     vida?.desenhar(passoFixo.alfa, foco, sessao.carro, !parado, dt * sessao.ritmo);
     marcasDeRoubo.atualizar(vida && sessao.modo === 'pe' && !oficina.aberta && !armario.aberto ? vida.marcados(foco) : [], foco, entrada.peloToque ? '' : tecla('celular'), parado ? 0 : dt);

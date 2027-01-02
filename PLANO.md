@@ -193,7 +193,12 @@ Uma etapa por vez, com fotos de antes e depois e a mesma meta de FPS. A ordem po
 - [x] Manu: corpo feminino de verdade no jogo, com rosto, cachos longos, argolas, corta-vento aberto e calça skinny.
 - [x] Cada personagem guarda a sua roupa; o que foi comprado serve para os dois. "Trocar de roupa" leva ao guarda-roupa.
 
+## Rodada extra: música do golpe (pronta)
+
+- [x] Golpe bem-sucedido toca `300do7.mp3` a partir de 0:06, até fechar a tela do resultado. O jogo em pausa segura a música.
+
 ## Decisões
+- Música do golpe: `core/musica-da-vitoria.ts`, com os números em `MUSICA_DO_GOLPE` (`config/golpes.ts`). Enquanto ela toca, o baile fica mudo. Sem internet ela não toca, como a do baile.
 - Baile: horas, chance, número de pessoas e música em `config/baile.ts`. `BAILE.musica` diz o arquivo que toca, aos poucos, sem abrir inteiro na memória; sem ele, vale o batidão feito por código (`core/batidao.ts`). Som com mais de 2 MB fica fora da cópia offline. Ele só se monta longe do jogador ou atrás da câmera. Ninguém é atropelado: as pessoas abrem caminho.
 - Estampas: `ESTAMPAS`, em `player/material-pessoa.ts`, desenhadas pelo lugar no corpo parado, sem imagem e sem emenda.
 - Blitz: lugares e regras em `config/blitz.ts`. Mochila e aviso da CNH ficam no save, sem mudar a versão.

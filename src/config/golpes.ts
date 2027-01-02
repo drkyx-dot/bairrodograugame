@@ -43,6 +43,16 @@ export const TROPA = {
   chamando: 'Atende, atende...',
 } as const;
 
+/** Música de quando o golpe dá certo. O arquivo fica em public/assets/sons. */
+export const MUSICA_DO_GOLPE = {
+  arquivo: '300do7.mp3',
+  /** Em que segundo da música ela começa. Se acabar, volta para cá. */
+  comeca: 6,
+  volume: 0.55,
+  /** Tempo para sumir quando a tela do golpe fecha (s). */
+  some: 0.3,
+} as const;
+
 /** A cena da ligação dentro do QG (m), a partir do meio do salão: Z cresce para a rua. */
 export const CENA_LIGACAO = {
   /** Onde ele fica, atrás da mesa. */

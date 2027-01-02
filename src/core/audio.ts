@@ -3,6 +3,7 @@ import { CHUVA } from '../config/clima';
 import { AJUSTES, type Ajustes } from '../config/opcoes';
 import type { Cambio } from '../vehicles/cambio';
 import { EfeitosSonoros } from './efeitos-sonoros';
+import { MusicaDaVitoria } from './musica-da-vitoria';
 import { SomDoBaile } from './som-do-baile';
 import { RoncoGravado } from './ronco-gravado';
 import { VozMotor } from './voz-motor';
@@ -21,6 +22,8 @@ export class Audio {
   efeitos: EfeitosSonoros | null = null;
   /** A música do baile funk. */
   baile: SomDoBaile | null = null;
+  /** A música do golpe bem-sucedido. */
+  vitoria: MusicaDaVitoria | null = null;
   private motor: VozMotor | null = null;
   /** Gravações de cada tipo de motor, criadas quando o jogador usa uma moto dele. */
   private readonly roncos = new Map<Ronco, RoncoGravado>();
@@ -48,10 +51,12 @@ export class Audio {
       this.outro = new VozMotor(this.contexto, this.grupos.motores);
       this.efeitos = new EfeitosSonoros(this.contexto, this.grupos.efeitos, this.grupos.ambiente);
       this.baile = new SomDoBaile(this.contexto, this.grupos.ambiente);
+      this.vitoria = new MusicaDaVitoria(this.contexto, this.grupos.ambiente);
     }
     this.aplicarVolumes();
     this.vigiar();
     this.retomar();
+    this.vitoria?.voltar();
   }
 
   /** Liga o som de novo. Fora de um toque, ou no meio de uma ligação, o navegador pode recusar: fica para o próximo toque. */
@@ -78,6 +83,7 @@ export class Audio {
     this.pausado = true;
     this.efeitos?.calar();
     this.baile?.calar();
+    this.vitoria?.calar();
     this.aplicarVolumes();
     this.contexto?.suspend().catch(() => undefined);
   }
@@ -87,6 +93,7 @@ export class Audio {
     this.pausado = true;
     this.efeitos?.calar();
     this.baile?.calar();
+    this.vitoria?.calar();
     this.aplicarVolumes();
     this.dormirLogo();
   }
