@@ -3,7 +3,45 @@ import {
 } from 'three';
 import { enquadrarInicio, INICIO } from '../config/inicio';
 
-const VERTICE = 'varying vec2 tela; void main() { tela = vec2(position.x, -position.y) * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+export const VERTICE = 'varying vec2 tela; void main() { tela = vec2(position.x, -position.y) * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+
+/** Sorteio por ponto e ruído macio. */
+export const RUIDO = `
+  float sorte(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+  float ruido(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(sorte(i), sorte(i + vec2(1, 0)), f.x), mix(sorte(i + vec2(0, 1)), sorte(i + vec2(1, 1)), f.x), f.y);
+  }`;
+
+/** Lê as ilustrações, ou devolve null se alguma não chegar. `recortes`: as que têm transparência. */
+export async function lerImagens(nomes: readonly string[], recortes: readonly string[] = []): Promise<Texture[] | null> {
+  const leitor = new TextureLoader();
+  try {
+    return await Promise.all(nomes.map(async (nome) => {
+      const t = await leitor.loadAsync(`${import.meta.env.BASE_URL}assets/imagens/${nome}`);
+      // As cores vão da imagem para a tela como estão, sem passar pela luz do jogo.
+      t.colorSpace = NoColorSpace;
+      t.minFilter = t.magFilter = LinearFilter;
+      t.generateMipmaps = false;
+      t.premultiplyAlpha = recortes.includes(nome);
+      return t;
+    }));
+  } catch (erro) {
+    console.warn('A ilustração não carregou; fica o bairro atrás do menu.', erro);
+    return null;
+  }
+}
+
+/** Desenha direto na tela, sem a luz e as cores do jogo. */
+export function pintarTela(r: WebGLRenderer, cena: Scene, camera: OrthographicCamera): void {
+  const [tom, alvo] = [r.toneMapping, r.getRenderTarget()];
+  r.toneMapping = NoToneMapping;
+  r.setRenderTarget(null);
+  r.render(cena, camera);
+  r.toneMapping = tom;
+  r.setRenderTarget(alvo);
+}
 
 /** `mapa`: vermelho é céu, verde é o primeiro plano. Lugares em pontos da imagem, com o zero em cima à esquerda. */
 const DESENHO = `
@@ -15,12 +53,7 @@ const DESENHO = `
   varying vec2 tela;
   const vec2 IMAGEM = vec2(${INICIO.largura}.0, ${INICIO.altura}.0);
 
-  float sorte(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-  float ruido(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(sorte(i), sorte(i + vec2(1, 0)), f.x), mix(sorte(i + vec2(0, 1)), sorte(i + vec2(1, 1)), f.x), f.y);
-  }
+${RUIDO}
   vec4 ler(sampler2D t, vec2 p) { return texture2D(t, vec2(p.x, IMAGEM.y - p.y) / IMAGEM); }
   /** Peso de uma mancha redonda em volta de um ponto. */
   float mancha(vec2 p, vec2 c, vec2 r) { vec2 d = (p - c) / r; return exp(-dot(d, d)); }
@@ -115,21 +148,8 @@ export class TelaInicio {
 
   /** Devolve null se as imagens não chegarem: o menu aparece mesmo assim, por cima do bairro. */
   static async carregar(): Promise<TelaInicio | null> {
-    const leitor = new TextureLoader();
-    try {
-      const [fundo, mapa] = await Promise.all([INICIO.arquivos.fundo, INICIO.arquivos.mapa].map(async (nome) => {
-        const t = await leitor.loadAsync(`${import.meta.env.BASE_URL}assets/imagens/${nome}`);
-        // As cores vão da imagem para a tela como estão, sem passar pela luz do jogo.
-        t.colorSpace = NoColorSpace;
-        t.minFilter = t.magFilter = LinearFilter;
-        t.generateMipmaps = false;
-        return t;
-      }));
-      return new TelaInicio([fundo!, mapa!]);
-    } catch (erro) {
-      console.warn('A imagem do início não carregou; fica o bairro atrás do menu.', erro);
-      return null;
-    }
+    const texturas = await lerImagens([INICIO.arquivos.fundo, INICIO.arquivos.mapa]);
+    return texturas && new TelaInicio([texturas[0]!, texturas[1]!]);
   }
 
   private readonly mirar = (e: PointerEvent): void => {
@@ -149,12 +169,7 @@ export class TelaInicio {
       const leve = new Vector2(Math.sin(t * 0.23) * 0.5, Math.sin(t * 0.31) * 0.3).add(this.alvo);
       (u.mouse.value as Vector2).lerp(leve, Math.min(1, dt * 2.5));
     }
-    const [tom, alvo] = [r.toneMapping, r.getRenderTarget()];
-    r.toneMapping = NoToneMapping;
-    r.setRenderTarget(null);
-    r.render(this.cena, this.camera);
-    r.toneMapping = tom;
-    r.setRenderTarget(alvo);
+    pintarTela(r, this.cena, this.camera);
   }
 
   /** O jogo começou: devolve a memória. */

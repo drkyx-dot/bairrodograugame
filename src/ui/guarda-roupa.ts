@@ -4,6 +4,7 @@ import { vitrineDoToque } from './vitrine';
 import type { PerspectiveCamera } from 'three';
 import { CASA, SONO } from '../config/locais';
 import { CATEGORIAS, ROUPAS, type Categoria } from '../config/roupas';
+import { jogavel } from '../config/personagens';
 import { diferencaAngulo } from '../core/matematica';
 import type { Carreira } from '../gameplay/carreira';
 import { aparenciaDe, roupa, temRoupa, vestirRoupa } from '../gameplay/guarda-roupa';
@@ -49,6 +50,7 @@ export class GuardaRoupaUI {
   abrir(aoFechar: () => void): void {
     if (this.aberto) return;
     this.aoFechar = aoFechar;
+    if (!this.abas().includes(this.aba)) this.aba = 'camisa';
     this.provando = null;
     this.giro = this.angulo = 0;
     this.perto = CATEGORIAS[this.aba].rosto ? 1 : 0;
@@ -65,7 +67,7 @@ export class GuardaRoupaUI {
     this.provando = null;
     this.raiz.hidden = true;
     // O que ele só provou volta para o armário.
-    this.mostrar(aparenciaDe(this.carreira.progresso.roupas.vestindo), false);
+    this.mostrar(aparenciaDe(this.carreira.progresso.roupas.vestindo, this.carreira.progresso.roupas.quem), false);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     avisar();
   }
@@ -87,6 +89,12 @@ export class GuardaRoupaUI {
     const alvo = CATEGORIAS[this.aba].rosto ? Math.sin(this.giro) * CASA.giroRosto : this.giro;
     this.angulo += diferencaAngulo(this.angulo, alvo) * Math.min(1, dt * 6);
     return casa.giro + this.angulo;
+  }
+
+  /** As abas que servem para quem está jogando. */
+  private abas(): Categoria[] {
+    const { corpo } = jogavel(this.carreira.progresso.roupas.quem);
+    return (Object.keys(CATEGORIAS) as Categoria[]).filter((c) => !CATEGORIAS[c].soPara || CATEGORIAS[c].soPara === corpo);
   }
 
   private clicar(botao: HTMLButtonElement): void {
@@ -119,9 +127,9 @@ export class GuardaRoupaUI {
   }
 
   private vestir(): void {
-    const { vestindo } = this.carreira.progresso.roupas;
+    const { vestindo, quem } = this.carreira.progresso.roupas;
     const agora = this.provando ? { ...vestindo, [this.aba]: this.provando } : vestindo;
-    this.mostrar(aparenciaDe(agora), CATEGORIAS[this.aba].comCapacete === true);
+    this.mostrar(aparenciaDe(agora, quem), CATEGORIAS[this.aba].comCapacete === true);
   }
 
   private desenhar(): void {
@@ -133,7 +141,7 @@ export class GuardaRoupaUI {
     this.raiz.innerHTML = `
       <div class="of-painel gr-painel">
         <header><h2>Guarda-roupa</h2><p class="of-saldo">${reais(p.dinheiro)}</p></header>
-        <div class="gr-abas" role="group" aria-label="Categorias">${(Object.keys(CATEGORIAS) as Categoria[]).map((c) =>
+        <div class="gr-abas" role="group" aria-label="Categorias">${this.abas().map((c) =>
           `<button data-aba="${c}" aria-pressed="${c === aba}">${CATEGORIAS[c].nome}</button>`).join('')}</div>
         <div class="of-corpo" data-de="${aba}">
           <div class="of-pecas" role="group" aria-label="${CATEGORIAS[aba].nome}">${ROUPAS[aba].map((r) => {

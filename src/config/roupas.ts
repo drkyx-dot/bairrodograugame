@@ -17,8 +17,8 @@ export interface Roupa {
 
 export type Categoria = 'camisa' | 'baixo' | 'pes' | 'cabeca' | 'capacete' | 'oculos' | 'corrente' | 'brinco' | 'pele' | 'cabelo' | 'corCabelo' | 'barba';
 
-/** Ordem das abas. `rosto`: a câmera chega perto; `comCapacete`: ele aparece de capacete. */
-export const CATEGORIAS: Readonly<Record<Categoria, { nome: string; rosto?: true; comCapacete?: true }>> = {
+/** Ordem das abas. `rosto`: a câmera chega perto; `comCapacete`: aparece de capacete; `soPara`: só este corpo usa. */
+export const CATEGORIAS: Readonly<Record<Categoria, { nome: string; rosto?: true; comCapacete?: true; soPara?: 'masculino' }>> = {
   camisa: { nome: 'Camisa' },
   baixo: { nome: 'Bermuda e calça' },
   pes: { nome: 'Calçado' },
@@ -29,7 +29,7 @@ export const CATEGORIAS: Readonly<Record<Categoria, { nome: string; rosto?: true
   brinco: { nome: 'Brinco', rosto: true },
   cabelo: { nome: 'Corte', rosto: true },
   corCabelo: { nome: 'Cor do cabelo', rosto: true },
-  barba: { nome: 'Barba', rosto: true },
+  barba: { nome: 'Barba', rosto: true, soPara: 'masculino' },
   pele: { nome: 'Tom de pele', rosto: true },
 };
 
@@ -42,6 +42,7 @@ const pano = (id: string, nome: string, preco: number, camisa: string, faixa: st
 export const ROUPAS: Readonly<Record<Categoria, Lista>> = {
   camisa: [
     pano('corta-vento', 'Corta-vento do grau', 0, '#1b1d20', '#474c52', 'corta-vento'),
+    pano('vento-aberto', 'Corta-vento aberto', 0, '#1b1d20', '#474c52', 'vento-aberto'),
     pano('verde-agua', 'Camiseta do bairro', 0, '#17a7a0', '#fff8ec', 'camiseta'),
     pano('branca', 'Camiseta branca', 0, '#f4f2ec', '#c9ccc9', 'camiseta'),
     pano('preta', 'Camiseta preta', 0, '#22262a', '#ff5a3c', 'camiseta'),
@@ -73,6 +74,9 @@ export const ROUPAS: Readonly<Record<Categoria, Lista>> = {
   ],
   baixo: [
     { id: 'jeans-rasgado', nome: 'Jeans rasgado', preco: 0, cores: ['#3d618c'], visual: { calca: '#3d618c', perna: '#3d618c', barra: 'jeans', rasgado: true } },
+    { id: 'skinny-rasgado', nome: 'Skinny rasgado', preco: 0, cores: ['#41658f'], visual: { calca: '#41658f', perna: '#41658f', barra: 'skinny', rasgado: true } },
+    { id: 'skinny', nome: 'Calça skinny', preco: 0, cores: ['#2c4566'], visual: { calca: '#2c4566', perna: '#2c4566', barra: 'skinny' } },
+    { id: 'skinny-preta', nome: 'Skinny preta', preco: 140, cores: ['#212428'], visual: { calca: '#212428', perna: '#212428', barra: 'skinny' } },
     { id: 'bermuda', nome: 'Bermuda', preco: 0, cores: ['#29384f'], visual: { calca: '#29384f' } },
     { id: 'bermuda-caqui', nome: 'Bermuda cáqui', preco: 0, cores: ['#a08a62'], visual: { calca: '#a08a62' } },
     { id: 'jeans', nome: 'Calça jeans', preco: 0, cores: ['#34567f'], visual: { calca: '#34567f', perna: '#34567f', barra: 'jeans' } },
@@ -143,6 +147,7 @@ export const ROUPAS: Readonly<Record<Categoria, Lista>> = {
   ],
   corrente: [
     { id: 'nada', nome: 'Sem corrente', preco: 0, cores: ['#d8d2c4'], visual: {} },
+    { id: 'pingente', nome: 'Correntinha', preco: 0, cores: ['#cfd5d8'], visual: { corrente: '#cfd5d8', modeloCorrente: 'delicada' } },
     { id: 'prata', nome: 'Prateada', preco: 200, cores: ['#cfd5d8'], visual: { corrente: '#cfd5d8' } },
     { id: 'dourada', nome: 'Dourada', preco: 600, cores: ['#f0b429'], visual: { corrente: '#f0b429' } },
     { id: 'cordao-prata', nome: 'Cordão grosso de prata', preco: 900, cores: ['#cfd5d8'], visual: { corrente: '#cfd5d8', modeloCorrente: 'grossa' } },
@@ -150,6 +155,8 @@ export const ROUPAS: Readonly<Record<Categoria, Lista>> = {
   ],
   brinco: [
     { id: 'nada', nome: 'Sem brinco', preco: 0, cores: ['#d8d2c4'], visual: {} },
+    { id: 'argola', nome: 'Argola prateada', preco: 0, cores: ['#cfd5d8'], visual: { brinco: '#cfd5d8', modeloBrinco: 'argola' } },
+    { id: 'argola-dourada', nome: 'Argola dourada', preco: 180, cores: ['#f0b429'], visual: { brinco: '#f0b429', modeloBrinco: 'argola' } },
     { id: 'prata', nome: 'Prateado', preco: 60, cores: ['#cfd5d8'], visual: { brinco: '#cfd5d8' } },
     { id: 'dourado', nome: 'Dourado', preco: 150, cores: ['#f0b429'], visual: { brinco: '#f0b429' } },
     { id: 'azul', nome: 'Pedra azul', preco: 220, cores: ['#2f8fe8'], visual: { brinco: '#2f8fe8' } },
@@ -174,6 +181,7 @@ export const ROUPAS: Readonly<Record<Categoria, Lista>> = {
     { id: 'cacheado', nome: 'Cacheado', preco: 0, cores: ['#d8d2c4'], visual: { corte: 'cacheado' } },
     { id: 'topete', nome: 'Topete', preco: 0, cores: ['#d8d2c4'], visual: { corte: 'topete' } },
     { id: 'moicano', nome: 'Moicano', preco: 0, cores: ['#d8d2c4'], visual: { corte: 'moicano' } },
+    { id: 'cachos-longos', nome: 'Cachos longos', preco: 0, cores: ['#d8d2c4'], visual: { corte: 'cachos-longos' } },
     { id: 'coque', nome: 'Coque', preco: 0, cores: ['#d8d2c4'], visual: { corte: 'coque' } },
     { id: 'rabo', nome: 'Rabo de cavalo', preco: 0, cores: ['#d8d2c4'], visual: { corte: 'rabo' } },
   ],
@@ -186,6 +194,7 @@ export const ROUPAS: Readonly<Record<Categoria, Lista>> = {
   corCabelo: [
     { id: 'preto', nome: 'Preto', preco: 0, cores: ['#121111'], visual: { cabelo: '#121111' } },
     { id: 'castanho', nome: 'Castanho', preco: 0, cores: ['#2a1c14'], visual: { cabelo: '#2a1c14' } },
+    { id: 'castanho-claro', nome: 'Castanho claro', preco: 0, cores: ['#5b3520'], visual: { cabelo: '#5b3520' } },
     { id: 'ruivo', nome: 'Ruivo', preco: 0, cores: ['#8a3f1c'], visual: { cabelo: '#8a3f1c' } },
     { id: 'grisalho', nome: 'Grisalho', preco: 0, cores: ['#b9b4ad'], visual: { cabelo: '#b9b4ad' } },
     { id: 'loiro', nome: 'Descolorido', preco: 40, cores: ['#ecd282'], visual: { cabelo: '#ecd282' } },

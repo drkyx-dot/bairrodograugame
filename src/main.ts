@@ -94,6 +94,9 @@ import { DestravarUI } from './ui/destravar';
 import { MarcasDeRoubo } from './world/marca-roubo';
 import { Chuva } from './world/chuva';
 import { TelaInicio } from './world/tela-inicio';
+import { TelaSelecao } from './world/tela-selecao';
+import { SelecaoUI } from './ui/selecao';
+import { trocarPersonagem } from './gameplay/guarda-roupa';
 import { NivelAutomatico } from './world/nivel-automatico';
 import { acordarEm, dentroDoLocal, doLocal, motoEm, type Lar } from './world/cidade-dados';
 import { MarcadorLocal } from './world/locais';
@@ -126,6 +129,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   const fisica = criarMundoFisico();
   fisica.catch(() => undefined); // a falha é tratada no await, mais abaixo
   let telaInicio: TelaInicio | null = null;
+  let telaSelecao: TelaSelecao | null = null;
   const imagemDoInicio = TelaInicio.carregar();
   const moto3D = carregarModelo('moto', (f) => ui.carregar(0.15 + f * 0.1, 'Carregando a moto'));
   await respirar();
@@ -186,7 +190,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   const avisar = (texto: string): void => painel.avisar(texto);
   const carreira = new Carreira(salvo, avisar);
   clima.hora = carreira.progresso.acordou;
-  const modelo = new ModeloPersonagem(aparenciaDe(carreira.progresso.roupas.vestindo));
+  const modelo = new ModeloPersonagem(aparenciaDe(carreira.progresso.roupas.vestindo, carreira.progresso.roupas.quem));
   const minhaMoto = (p: Progresso) => {
     const guardada = p.garagem[p.moto]!;
     return { ficha: fichaCompleta(p.moto, guardada), modelo: new ModeloMoto(visualDa(p.moto, guardada), modeloExterno) };
@@ -377,6 +381,8 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     if (estado === 'menu') {
       telaInicio?.descartar();
       telaInicio = null;
+      telaSelecao?.descartar();
+      telaSelecao = null;
       camera.angulo = personagem.posicao.angulo;
       camera.inclinacao = CAMERA.inclinacaoInicial;
       // Na primeira vez, o tutorial começa sozinho.
@@ -460,9 +466,37 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     modelo.vestir(roupa);
     modelo.usarCapacete(comCapacete);
   });
+  const selecao = new SelecaoUI(raizInterface);
+  /** Veste no personagem do jogo o que está no save: corpo, rosto e roupa de quem foi escolhido. */
+  const vestirEscolhido = (): void => {
+    const { vestindo, quem } = carreira.progresso.roupas;
+    modelo.vestir(aparenciaDe(vestindo, quem));
+    preso.chamar(quem === 'manu');
+  };
   ui.aoPersonagem = () => {
-    sessao.irAoEspelho();
+    const { quem } = carreira.progresso.roupas;
     ui.mostrar(null);
+    telaSelecao?.entrar(quem);
+    selecao.abrir(quem);
+  };
+  selecao.aoDestacar = (quem) => {
+    telaSelecao?.escolher(quem);
+    audio.efeitos?.marcha();
+  };
+  selecao.aoConfirmar = (quem) => {
+    telaSelecao?.confirmar();
+    audio.efeitos?.conquista();
+    if (!trocarPersonagem(carreira.progresso.roupas, quem)) return;
+    carreira.mudou = true;
+    gravar();
+    vestirEscolhido();
+  };
+  selecao.aoSair = (roupas) => {
+    if (!roupas) {
+      ui.mostrar('menu');
+      return;
+    }
+    sessao.irAoEspelho();
     armario.abrir(() => {
       gravar();
       ui.mostrar('menu');
@@ -660,6 +694,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     entrada.soltarMouse();
   };
   const preso = new PresoUI(raizInterface, tela, personagem.colisor);
+  preso.chamar(carreira.progresso.roupas.quem === 'manu');
   const apagado = new ApagadoUI(raizInterface);
   if (bonde) bonde.aoAtirar = (distancia) => audio.efeitos?.tiro(Math.max(0.25, 1 - distancia / 70));
   sessao.aoApagar = () => {
@@ -766,13 +801,16 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     corridas?.ligar(false, sessao.jogador());
     favor?.ligar(false);
     bonde?.acabar();
+    // Recomeça do zero, mas com o personagem que a pessoa escolheu.
+    const { quem } = carreira.progresso.roupas;
     carreira.progresso = progressoInicial();
+    trocarPersonagem(carreira.progresso.roupas, quem);
     carreira.mudou = true;
     gravar();
     const nova = minhaMoto(carreira.progresso);
     sessao.trocarMoto(nova.ficha, nova.modelo, carreira.progresso.garagem[carreira.progresso.moto]?.dano);
     if (clima.opcaoHora === 'passa') clima.hora = carreira.progresso.acordou;
-    modelo.vestir(aparenciaDe(carreira.progresso.roupas.vestindo));
+    modelo.vestir(aparenciaDe(carreira.progresso.roupas.vestindo, carreira.progresso.roupas.quem));
     mapa?.morar(carreira.progresso.casa);
     sessao.voltarParaCasa(lugar.inicio, lugar.inicioMoto);
     camera.angulo = lugar.inicio.angulo;
@@ -882,6 +920,13 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   for (let i = 0; i < 10; i++) passo(LOOP.passo);
 
   telaInicio = await imagemDoInicio;
+  // A da seleção vem depois, sem atrasar o menu. Se o jogo começar antes, ela não é mais precisa.
+  void TelaSelecao.carregar().then((t) => {
+    if (estado === 'menu') {
+      telaSelecao = t;
+      if (selecao.aberta) t?.entrar(carreira.progresso.roupas.quem);
+    } else t?.descartar();
+  });
   if (semVideo) return;
   ui.carregar(1, 'Pronto');
   ui.mostrar('menu');
@@ -1116,7 +1161,8 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     }
     if (estado !== 'jogando') toqueUI.atualizar(false, sessao.modo, false, '');
     if (!parado && estado === 'jogando') cenario.adaptarResolucao(dt);
-    if (estado === 'menu' && telaInicio && !armario.aberto) telaInicio.desenhar(cenario.renderizador, dt);
+    if (selecao.aberta && telaSelecao) telaSelecao.desenhar(cenario.renderizador, dt);
+    else if (estado === 'menu' && telaInicio && !armario.aberto) telaInicio.desenhar(cenario.renderizador, dt);
     else cenario.desenhar(foco);
     if (automatico) {
       if (!parado && estado === 'jogando') {
@@ -1173,7 +1219,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   });
 
   // Só no modo de desenvolvimento: permite inspecionar o jogo pelo console (F12).
-  if (import.meta.env.DEV) Object.assign(window, { jogo: { baile, bonde, favor, garagem, dancas, automatico: () => automatico, armario, destravar, sono, modeloPersonagem: modelo, soltos, passaros, personagem, moto, sessao, camera, cenario, lugar, vida, telefone, oficina, carreira, entregas, corridas, missoes, elenco, celular, clima, mapa, gps, dialogo, tutorial, particulas, marcas, audio, estado: () => estado, ui, painel, telaCheia, girar, boletim, pausar, jogar, abrirMapa, abrirCelular, prova, sms } });
+  if (import.meta.env.DEV) Object.assign(window, { jogo: { selecao, baile, bonde, favor, garagem, dancas, automatico: () => automatico, armario, destravar, sono, modeloPersonagem: modelo, soltos, passaros, personagem, moto, sessao, camera, cenario, lugar, vida, telefone, oficina, carreira, entregas, corridas, missoes, elenco, celular, clima, mapa, gps, dialogo, tutorial, particulas, marcas, audio, estado: () => estado, ui, painel, telaCheia, girar, boletim, pausar, jogar, abrirMapa, abrirCelular, prova, sms } });
 }
 
 let recomecando = false;

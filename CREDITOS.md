@@ -5,6 +5,8 @@ Todo arquivo de terceiros usado no jogo é registrado aqui.
 ## Modelos, texturas e sons
 A imagem de abertura (`public/assets/imagens/abertura.webp`) foi fornecida pelo autor do jogo.
 As imagens da tela de início (`inicio-fundo.webp`, `inicio-logo.webp` e `inicio-mapa.webp`) saíram da arte fornecida pelo autor do jogo, com o emblema e o nome reais da moto trocados por desenhos próprios.
+
+As imagens da seleção de personagem (`selecao-fundo.webp`, `selecao-figuras.webp` e `selecao-ceu.webp`) saíram da arte fornecida pelo autor do jogo, separada em camadas, com as marcas reais da moto e do tênis trocadas por desenhos próprios.
 A música do baile (`public/assets/sons/baile.mp3`) foi colocada pelo autor do jogo. **Falta registrar aqui: nome, autor e licença ou autorização.**
 Sem ela, toca o batidão de `src/core/batidao.ts`, original e composto por código.
 O personagem, a moto, o bairro, a pista, as texturas, o céu e os outros sons são criados por código.

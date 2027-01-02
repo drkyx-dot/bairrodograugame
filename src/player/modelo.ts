@@ -4,7 +4,7 @@ import {
   Vector3, type BufferGeometry,
 } from 'three';
 import { ANIMACAO as A } from '../config/ajustes';
-import { JUNTAS as J, PUNHO_MOTO, TORNOZELO } from '../config/corpo';
+import { FEMININO, JUNTAS as J, PUNHO_MOTO, TORNOZELO } from '../config/corpo';
 import { ROSTO } from '../config/rosto';
 import type { NivelQualidade } from '../config/qualidade';
 import { limitar, misturar, suavizar } from '../core/matematica';
@@ -13,11 +13,13 @@ import { MATERIAL_CORES } from '../world/natureza';
 import { geometriaDaArma, geometriaDoCopo } from './adereco';
 import { geometriaDaBag } from './bag';
 import { juntarComTinta, MaterialPaleta, type Tinta } from '../world/paleta';
-import { cabeloRente, cachos, mecha, montarCorpo, topoCrespo } from './corpo';
+import { cabeloRente, cachos, cachosPresos, mecha, montarCorpo, topoCrespo } from './corpo';
 import { ESTAMPAS, MaterialPessoa, type Estampa, type Feitio } from './material-pessoa';
 
 /** Cores e feitio da roupa. O que faltar usa o visual de fábrica. */
 export interface Aparencia {
+  /** Sem isto, o corpo é o masculino. */
+  corpo?: 'masculino' | 'feminino';
   camisa?: string;
   faixa?: string;
   calca?: string;
@@ -39,13 +41,14 @@ export interface Aparencia {
   /** Uma cor: ele usa um brinco em cada orelha. */
   brinco?: string;
   modeloOculos?: 'comum' | 'lupa' | 'redondo';
-  modeloCorrente?: 'fina' | 'grossa';
+  modeloCorrente?: 'delicada' | 'fina' | 'grossa';
+  modeloBrinco?: 'ponto' | 'argola';
   /** Feitio das peças: muda a forma. Sem isto, vale a roupa de sempre. */
-  molde?: 'camiseta' | 'regata' | 'listrada' | 'time' | 'comprida' | 'moletom' | 'jaqueta' | 'corta-vento' | 'lisa' | 'social';
-  barra?: 'bermuda' | 'jeans' | 'moletom' | 'cargo';
+  molde?: 'camiseta' | 'regata' | 'listrada' | 'time' | 'comprida' | 'moletom' | 'jaqueta' | 'corta-vento' | 'vento-aberto' | 'lisa' | 'social';
+  barra?: 'bermuda' | 'jeans' | 'skinny' | 'moletom' | 'cargo';
   calcado?: 'tenis' | 'chinelo' | 'cano-alto' | 'slide';
   chapeu?: 'bone' | 'bone-tras' | 'aba-reta' | 'touca' | 'pescador' | 'bandana' | 'nada';
-  corte?: 'degrade' | 'curto' | 'raspado' | 'black' | 'trancas' | 'comprido' | 'moicano' | 'topete' | 'nago' | 'dreads' | 'cacheado' | 'coque' | 'rabo';
+  corte?: 'degrade' | 'curto' | 'raspado' | 'black' | 'trancas' | 'comprido' | 'moicano' | 'topete' | 'nago' | 'dreads' | 'cacheado' | 'coque' | 'rabo' | 'cachos-longos';
   casco?: 'fechado' | 'aberto' | 'trilha';
   /** Só pintura: não mudam a forma. Barba, calça com rasgos e tênis com recortes da cor da sola. */
   barba?: 'nenhuma' | 'cavanhaque' | 'cheia' | 'bigode';
@@ -161,7 +164,7 @@ export type NomeTinta = (typeof TINTAS)[number];
 export const numeroDaTinta = (nome: NomeTinta): number => TINTAS.indexOf(nome);
 
 /** A cor da pele, mais escura e avermelhada. */
-const corDoLabio = (pele: string): string => `#${new Color(pele).lerp(new Color('#7a2b2b'), 0.38).getHexString()}`;
+const corDoLabio = (pele: string, feminino: boolean): string => `#${new Color(pele).lerp(new Color(feminino ? '#8f2a35' : '#7a2b2b'), feminino ? 0.55 : 0.38).getHexString()}`;
 
 function tintasDe(a: Aparencia): Tinta[] {
   const pele: Tinta = { cor: a.pele ?? '#a8693f', aspereza: 0.7 };
@@ -173,7 +176,7 @@ function tintasDe(a: Aparencia): Tinta[] {
     casco: pano(a.capacete ?? '#fff8ec', 0.5), bermuda: pano(a.calca ?? '#29384f', 0.95), tenis: pano(a.tenis ?? '#f4f4f0', 0.6),
     bone: pano(bone), cabelo: pano(a.cabelo ?? '#2a1c14', 1), olhos: pano('#2a1c14', 1), sola: pano(a.sola ?? '#d9573f', 0.9),
     visor: pano('#16252b', 0.12), friso: pano(a.friso ?? bone), frisoCasco: pano(a.frisoCapacete ?? bone),
-    labio: { cor: corDoLabio(pele.cor), aspereza: 0.55 }, branco: pano('#e9e4da', 0.3),
+    labio: { cor: corDoLabio(pele.cor, a.corpo === 'feminino'), aspereza: 0.55 }, branco: pano('#e9e4da', 0.3),
     oculos: pano(a.oculos ?? '#17191c', 0.12), corrente: { cor: a.corrente ?? '#cfd5d8', aspereza: 0.3, metal: 0.35 },
     brinco: { cor: a.brinco ?? '#cfd5d8', aspereza: 0.25, metal: 0.3 },
   };
@@ -182,7 +185,7 @@ function tintasDe(a: Aparencia): Tinta[] {
 
 /** O que o material da pessoa pinta por cima das cores. */
 const feitioDe = (a: Aparencia): Feitio => ({
-  jaqueta: a.molde === 'corta-vento', rasgado: !!a.rasgado, doisTons: !!a.doisTons, degrade: a.corte === 'degrade',
+  feminino: a.corpo === 'feminino', jaqueta: a.molde === 'corta-vento' ? 1 : a.molde === 'vento-aberto' ? 2 : 0, rasgado: !!a.rasgado, doisTons: !!a.doisTons, degrade: a.corte === 'degrade',
   barba: ({ nenhuma: 0, cavanhaque: 1, cheia: 2, bigode: 3 } as const)[a.barba ?? 'nenhuma'], sorriso: a.sorriso ? 1 : 0,
   estampa: a.estampa ? ESTAMPAS.indexOf(a.estampa) + 1 : 0, estampaCalca: a.estampaCalca ? ESTAMPAS.indexOf(a.estampaCalca) + 1 : 0, comprida: !!a.perna, golaAberta: a.molde === 'social',
 });
@@ -201,17 +204,18 @@ export interface Forma {
   casco: NonNullable<Aparencia['casco']>;
   oculos: false | NonNullable<Aparencia['modeloOculos']>;
   corrente: false | NonNullable<Aparencia['modeloCorrente']>;
-  brinco: boolean;
+  brinco: false | NonNullable<Aparencia['modeloBrinco']>;
+  corpo: NonNullable<Aparencia['corpo']>;
 }
 const formaDe = (a: Aparencia): Forma => ({
   molde: a.molde ?? (a.faixa ? 'faixa' : 'camiseta'), barra: a.barra ?? 'bermuda', calcado: a.calcado ?? 'tenis',
   chapeu: a.chapeu ?? 'bone', corte: a.corte ?? 'curto', casco: a.casco ?? 'fechado', oculos: a.oculos ? a.modeloOculos ?? 'comum' : false,
-  corrente: a.corrente ? a.modeloCorrente ?? 'fina' : false, brinco: !!a.brinco,
+  corrente: a.corrente ? a.modeloCorrente ?? 'fina' : false, brinco: a.brinco ? a.modeloBrinco ?? 'ponto' : false, corpo: a.corpo ?? 'masculino',
 });
 
 /** De que cada parte depende: duas roupas que não mexem nela usam o mesmo molde. */
 const DEPENDE: Readonly<Record<NomeParte, readonly (keyof Forma)[]>> = {
-  corpo: ['molde', 'corrente', 'barra', 'calcado', 'corte', 'oculos', 'brinco'], bone: ['chapeu', 'corte'], capacete: ['casco'],
+  corpo: ['corpo', 'molde', 'corrente', 'barra', 'calcado', 'corte', 'oculos', 'brinco'], bone: ['chapeu', 'corte'], capacete: ['casco'],
 };
 
 /** Geometrias já prontas, que todos os bonecos dividem: montar uma vez demora, reaproveitar é de graça. */
@@ -262,6 +266,7 @@ function penteado(peca: Por, corte: Forma['corte']): void {
   else if (corte === 'nago') for (let k = -3; k <= 3; k++) por(mecha(k * 0.27, 0.64 + Math.abs(k) * 0.05, 3.42, 60, 0.0125, (t) => 0.0095 + 0.007 * Math.abs(Math.sin(t * 62))));
   else if (corte === 'dreads') for (let k = -3; k <= 3; k++) por(mecha(k * 0.3, 0.64 + Math.abs(k) * 0.05, 3.0, 34, 0.017, (t) => 0.021 + 0.004 * Math.sin(t * 40 + k)));
   else if (corte === 'cacheado') por(cachos(120, 0.0215));
+  else if (corte === 'cachos-longos') por(cachosPresos());
   else if (corte === 'coque') {
     peca(new SphereGeometry(0.046, 16, 12), 'cabelo', 0, 0.857, -0.05).scale.set(1, 0.86, 1);
     peca(new TorusGeometry(0.03, 0.007, 6, 18).rotateX(Math.PI / 2), 'visor', 0, 0.827, -0.045).rotation.x = -0.35;
@@ -307,9 +312,9 @@ const COSTURA: Readonly<Record<'bone' | 'capacete', (peca: Por, f: Forma) => voi
       peca(topoCrespo(), 'cabelo', 0, -ALTURA_CINTURA, 0);
     } else {
       const volume = {
-        raspado: 0.003, curto: 0.016, black: 0.012, trancas: 0.011, comprido: 0.014, moicano: 0.003, topete: 0.008, nago: 0.003, dreads: 0.009, cacheado: 0.01, coque: 0.009, rabo: 0.011,
+        raspado: 0.003, curto: 0.016, black: 0.012, trancas: 0.011, comprido: 0.014, moicano: 0.003, topete: 0.008, nago: 0.003, dreads: 0.009, cacheado: 0.01, coque: 0.009, rabo: 0.011, 'cachos-longos': 0.009,
       }[corte];
-      peca(cabeloRente(volume), 'cabelo', 0, -ALTURA_CINTURA, 0);
+      peca(cabeloRente(volume, corte === 'cachos-longos'), 'cabelo', 0, -ALTURA_CINTURA, 0);
     }
     if (chapeu === 'nada') penteado(peca, corte);
     if (corte === 'black') {
@@ -509,6 +514,7 @@ export class ModeloPersonagem {
     ]);
     this.corpo = new SkinnedMesh(pegarMolde('corpo', forma), this.material);
     this.corpo.bind(esqueleto, new Matrix4());
+    this.acertarOmbros(forma.corpo);
     this.corpo.name = 'corpo';
     // Recalcular o tamanho a cada pose é caro: vale uma esfera folgada em volta da cintura.
     const esfera = (this.corpo.boundingSphere = new Sphere(new Vector3(), RAIO_CORPO));
@@ -532,6 +538,7 @@ export class ModeloPersonagem {
     // Capacete: aparece no lugar do boné quando ele pilota.
     this.capacete = naCabeca('capacete');
     this.capacete.visible = false;
+    this.acertarCabeca(forma.corpo);
     for (const malha of [this.corpo, this.bone, this.capacete]) malha.castShadow = malha.receiveShadow = true;
   }
 
@@ -539,11 +546,35 @@ export class ModeloPersonagem {
   vestir(aparencia: Aparencia): void {
     const forma = formaDe(aparencia);
     this.corpo.geometry = pegarMolde('corpo', forma);
+    this.acertarOmbros(forma.corpo);
     this.bone.geometry = pegarMolde('bone', forma);
+    this.acertarCabeca(forma.corpo);
     this.capacete.geometry = pegarMolde('capacete', forma);
     for (const m of [this.material, this.materialCabeca]) m.pintar(tintasDe(aparencia));
     this.material.mudarFeitio(feitioDe(aparencia));
     this.sorriso = this.sorrisoAgora = aparencia.sorriso ? 1 : 0;
+  }
+
+  /** Os ossos do braço ficam mais perto do meio no corpo feminino. Vale em qualquer pose. */
+  private acertarOmbros(corpo: Forma['corpo']): void {
+    const x = corpo === 'feminino' ? FEMININO.ombro : J.ombro[0];
+    const { bones, boneInverses } = this.corpo.skeleton;
+    for (const { ombro, cotovelo, mao, lado } of this.bracos) {
+      ombro.position.x = lado * x;
+      this.repouso[this.partes.findIndex((p) => p.grupo === ombro)]!.x = lado * x;
+      // No corpo de pé estes ossos só estão deslocados, sem giro: basta acertar o lado.
+      for (const osso of [ombro, cotovelo, mao]) boneInverses[bones.indexOf(osso)]!.elements[12] = -lado * x;
+    }
+  }
+
+  /** Chapéu, cabelo e capacete acompanham o tamanho da cabeça. */
+  private acertarCabeca(corpo: Forma['corpo']): void {
+    const { tamanho, topo } = FEMININO.cabeca;
+    const k = corpo === 'feminino' ? tamanho : 1;
+    for (const malha of [this.bone, this.capacete]) {
+      malha.scale.setScalar(k);
+      malha.position.y = -PESCOCO + (topo - ALTURA_CINTURA) * (1 - k);
+    }
   }
 
   /**

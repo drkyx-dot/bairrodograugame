@@ -1,6 +1,6 @@
 import { Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat, RepeatWrapping, Vector3, Vector4, type WebGLProgramParametersWithUniforms } from 'three';
 import { CABECA as H, JUNTAS as J, PANO as P } from '../config/corpo';
-import { ROSTO as R } from '../config/rosto';
+import { ROSTO, ROSTO_FEMININO } from '../config/rosto';
 import { MaterialPaleta, type Tinta } from '../world/paleta';
 import { mapaDeNuvens } from '../world/ruido-nuvens';
 
@@ -18,7 +18,8 @@ function texturaDeRuido(): DataTexture {
 
 /** O que é pintado por cima das cores da roupa e da pele. */
 export interface Feitio {
-  jaqueta: boolean;
+  /** 0 = não, 1 = fechada, 2 = aberta e curta. */
+  jaqueta: 0 | 1 | 2;
   rasgado: boolean;
   doisTons: boolean;
   degrade: boolean;
@@ -33,6 +34,7 @@ export interface Feitio {
   golaAberta: boolean;
   /** 0 = boca fechada, 1 = sorriso aberto. */
   sorriso: number;
+  feminino: boolean;
 }
 
 /** Desenhos do pano. O número de cada um no shader é a posição mais 1. */
@@ -40,10 +42,9 @@ export const ESTAMPAS = ['floral', 'camuflado', 'xadrez', 'degrade', 'tie-dye', 
 export type Estampa = (typeof ESTAMPAS)[number];
 
 const n = (v: number): string => v.toFixed(5);
-const irisLinear = new Color(R.olho.cor);
 
 /** Olhos, sobrancelhas, nariz, boca, barba e degradê. `p`: lugar no corpo parado, a partir do centro da cabeça. */
-const PINTAR_ROSTO = `
+const pintarRosto = (R: typeof ROSTO | typeof ROSTO_FEMININO, irisLinear = new Color(R.olho.cor)): string => `
   vec3 pintarRosto(vec3 cor, vec3 p, vec3 cabelo, vec3 labio, vec3 branco, float nuvem, inout float molhado) {
     float lado = abs(p.x);
     float w = ponto * 0.75 + 0.00012;
@@ -99,7 +100,7 @@ const PINTAR_ROSTO = `
     cor *= 1.0 - 0.16 * perto * smoothstep(0.0022, 0.0, abs(meio - baixo + 0.0022));
     cor = mix(cor, olho, dentro);
     molhado = max(molhado, dentro);
-    float cilio = smoothstep(0.0013 + w, 0.0004, abs(meio - cima - 0.0004)) * smoothstep(1.13, 1.0, abs(e));
+    float cilio = smoothstep(${n(R.cilio.grossa)} + w, 0.0004, abs(meio - cima - 0.0004)) * smoothstep(${n(R.cilio.passa)}, 1.0, abs(e));
     cor = mix(cor, vec3(0.008, 0.005, 0.004), cilio * 0.92);
 
     // Sobrancelha: cheia perto do nariz, fina na ponta, com falhas de pelo.
@@ -148,7 +149,8 @@ const PINTAR_JAQUETA = `
     cor *= 1.0 + 0.5 * step(0.034, sobe) * nuvem;
     // Elástico da cintura e dos punhos.
     bool punho = !tronco && p.y < 0.907;
-    if ((tronco && p.y < 0.962) || punho) cor *= 0.66 + 0.34 * abs(sin(atan(p.x - (tronco ? 0.0 : sign(p.x) * ${n(J.ombro[0])}), p.z) * (punho ? 22.0 : 46.0)));
+    bool aberta = feitio.x > 1.5;
+    if ((tronco && p.y < (aberta ? 1.096 : 0.962)) || punho) cor *= 0.66 + 0.34 * abs(sin(atan(p.x - (tronco ? 0.0 : sign(p.x) * ${n(J.ombro[0])}), p.z) * (punho ? 22.0 : 46.0)));
     if (tronco && p.z > 0.04) {
       // Camiseta no vão da gola.
       float vao = smoothstep(w, -w, lado - (p.y - 1.395) * 0.62);
@@ -159,7 +161,7 @@ const PINTAR_JAQUETA = `
       cor = mix(cor, vec3(0.74, 0.73, 0.71) * (1.0 + nuvem * 0.2), vao);
       // Bolsos inclinados.
       float bolso = smoothstep(0.0022 + w, 0.001, abs(lado - 0.118 - (1.05 - p.y) * 0.32)) * smoothstep(0.056, 0.053, abs(p.y - 1.05));
-      cor = mix(cor, cor * 0.32, bolso);
+      if (!aberta) cor = mix(cor, cor * 0.32, bolso);
       // Emblema do bairro: uma roda dentro de um escudo deitado.
       vec2 b = vec2(p.x - 0.098, p.y - 1.315);
       float escudo = max(abs(b.x) * 0.8 + abs(b.y) * 0.55, abs(b.y) * 1.35);
@@ -171,7 +173,7 @@ const PINTAR_JAQUETA = `
   }`;
 
 /** Jeans: coxa desbotada, costura de lado, bolsos e rasgos com fiapos por onde a pele aparece. */
-const PINTAR_JEANS = `
+const pintarJeans = (feminino: boolean): string => `
   vec3 pintarJeans(vec3 cor, vec3 p, vec3 pele, float nuvem, float fino) {
     float w = ponto + 0.0003;
     vec2 q = vec2(abs(p.x) - ${n(J.quadril[0])}, p.y);
@@ -189,7 +191,7 @@ const PINTAR_JEANS = `
       float esq = step(0.0, p.x);
       // [lado, altura, meia largura, meia altura]: um em cada joelho e um na coxa.
       vec4 r1 = mix(vec4(0.004, 0.495, 0.041, 0.0155), vec4(-0.002, 0.512, 0.043, 0.0175), esq);
-      vec4 r2 = mix(vec4(0.008, 0.702, 0.026, 0.0085), vec4(-0.01, 0.655, 0.0, 0.0), esq);
+      vec4 r2 = mix(vec4(0.008, 0.702, 0.026, 0.0085), ${feminino ? 'vec4(0.002, 0.69, 0.03, 0.0095)' : 'vec4(-0.01, 0.655, 0.0, 0.0)'}, esq);
       for (int k = 0; k < 2; k++) {
         vec4 r = k == 0 ? r1 : r2;
         if (r.z <= 0.0) continue;
@@ -295,6 +297,7 @@ export class MaterialPessoa extends MaterialPaleta {
   private readonly rosto = new Vector3();
   /** Estampa da camisa, da calça, se a calça é comprida e se a gola é aberta. */
   private readonly estampa = new Vector4();
+  private feminino = false;
   private readonly numeros: Readonly<Record<string, number>>;
 
   constructor(tintas: readonly Tinta[], nomes: readonly string[]) {
@@ -303,7 +306,12 @@ export class MaterialPessoa extends MaterialPaleta {
   }
 
   mudarFeitio(f: Feitio): void {
-    this.feitio.set(Number(f.jaqueta), Number(f.rasgado), Number(f.doisTons), Number(f.degrade));
+    // Cada corpo tem o seu programa de desenho: só quem troca de um para o outro paga por isso.
+    if (f.feminino !== this.feminino) {
+      this.feminino = f.feminino;
+      this.needsUpdate = true;
+    }
+    this.feitio.set(f.jaqueta, Number(f.rasgado), Number(f.doisTons), Number(f.degrade));
     this.rosto.set(f.sorriso, this.rosto.y, f.barba);
     this.estampa.set(f.estampa, f.estampaCalca, Number(f.comprida), Number(f.golaAberta));
   }
@@ -324,8 +332,8 @@ export class MaterialPessoa extends MaterialPaleta {
     shader.fragmentShader = shader.fragmentShader.replace('diffuseColor.rgb *= vTintaCor.rgb;', '');
     const depois = (codigo: string, trecho: string, extra: string): string => codigo.replace(`#include <${trecho}>`, `#include <${trecho}>\n${extra}`);
     shader.vertexShader = depois(
-      depois(shader.vertexShader, 'common', 'attribute float sombra;\nvarying vec4 vCorpo;\nvarying float vQual;'),
-      'color_vertex', 'vCorpo = vec4(position, sombra);\nvQual = tinta;',
+      depois(shader.vertexShader, 'common', `attribute float sombra;\n${this.feminino ? 'attribute vec3 molde;\n' : ''}varying vec4 vCorpo;\nvarying float vQual;`),
+      'color_vertex', `vCorpo = vec4(${this.feminino ? 'molde' : 'position'}, sombra);\nvQual = tinta;`,
     );
     const e = (nome: string): string => `qual == ${this.numeros[nome]}`;
     const cor = (nome: string): string => `paletaCor[${this.numeros[nome]}].rgb`;
@@ -338,9 +346,9 @@ export class MaterialPessoa extends MaterialPaleta {
       
       /** Tamanho de um ponto da tela no corpo (m). Medido fora dos desvios, onde a placa de vídeo sabe medir. */
       float ponto;
-      ${PINTAR_ROSTO}
+      ${pintarRosto(this.feminino ? ROSTO_FEMININO : ROSTO)}
       ${PINTAR_JAQUETA}
-      ${PINTAR_JEANS}
+      ${pintarJeans(this.feminino)}
       ${PINTAR_TENIS}
       ${PINTAR_ESTAMPA}`);
     f = depois(f, 'color_fragment', `
@@ -378,6 +386,6 @@ export class MaterialPessoa extends MaterialPaleta {
   }
 
   override customProgramCacheKey(): string {
-    return 'pessoa';
+    return this.feminino ? 'pessoa-feminina' : 'pessoa';
   }
 }

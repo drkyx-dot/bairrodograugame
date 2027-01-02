@@ -21,8 +21,14 @@ export class PresoUI {
     this.raiz.id = 'preso';
     this.raiz.hidden = true;
     this.raiz.setAttribute('role', 'status');
-    this.raiz.innerHTML = '<strong>PERDEU EMOCIONADO</strong>';
+    this.raiz.innerHTML = '<strong></strong>';
+    this.chamar(false);
     pai.prepend(this.raiz);
+  }
+
+  /** O texto combina com quem está jogando. */
+  chamar(feminino: boolean): void {
+    this.raiz.querySelector('strong')!.textContent = feminino ? 'PERDEU EMOCIONADA' : 'PERDEU EMOCIONADO';
   }
 
   /** Chame a cada quadro. `cena` é null quando ninguém está se rendendo. */

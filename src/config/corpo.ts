@@ -74,6 +74,11 @@ export const PERNA_CORPO = {
     [0.07, 0.05, 0.06], [0.03, 0.082, 0.098, -0.006], [-0.05, 0.091, 0.104, -0.004], [-0.16, 0.084, 0.095], [-0.28, 0.073, 0.082], [-0.42, 0.064, 0.07, 0.004],
     [-0.55, 0.063, 0.07, -0.006], [-0.7, 0.056, 0.062, -0.003], [-0.8, 0.057, 0.064],
   ],
+  /** Justa, com a barra dobrada acima do tornozelo. */
+  skinny: [
+    [0.105, 0.05, 0.07, -0.004], [0.075, 0.074, 0.094, -0.005], [0.03, 0.087, 0.105, -0.005], [-0.05, 0.09, 0.105, -0.004], [-0.16, 0.081, 0.091], [-0.28, 0.068, 0.076], [-0.42, 0.057, 0.062, 0.004],
+    [-0.55, 0.058, 0.064, -0.009], [-0.66, 0.048, 0.053, -0.006], [-0.745, 0.042, 0.047, -0.003],
+  ],
   cargo: [
     [0.07, 0.05, 0.06], [0.03, 0.086, 0.102, -0.006], [-0.05, 0.096, 0.109, -0.004], [-0.16, 0.091, 0.101], [-0.28, 0.084, 0.092], [-0.42, 0.077, 0.083, 0.004],
     [-0.55, 0.074, 0.081, -0.005], [-0.7, 0.07, 0.076, -0.003], [-0.8, 0.068, 0.075],
@@ -105,6 +110,18 @@ export const CORTA_VENTO = {
     [-0.27, 0.059, 0.064], [-0.36, 0.058, 0.062], [-0.43, 0.055, 0.058], [-0.458, 0.044, 0.048], [-0.492, 0.04, 0.044],
   ],
   dobras: 0.0055,
+  /** Aberta e curta: começa aqui, e a abertura da frente tem esta meia volta (rad), em baixo e em cima. */
+  aberta: {
+    tronco: [
+      [1.045, 0.184, 0.138, -0.002], [1.085, 0.186, 0.14], [1.108, 0.198, 0.15, 0.003], [1.19, 0.203, 0.148, 0.006],
+      [1.28, 0.213, 0.147, 0.006], [1.34, 0.217, 0.139, 0.002], [1.385, 0.209, 0.126, -0.003], [1.425, 0.174, 0.108, -0.008], [1.457, 0.124, 0.092, -0.01], [1.482, 0.09, 0.082, -0.01],
+    ],
+    abre: [0.5, 0.62],
+    /** Barra da camiseta curta que aparece por baixo. */
+    camiseta: 1.1,
+    /** Quanto a gola da camiseta desce na frente (m). */
+    decote: 0.045,
+  },
 } as const;
 
 /**
@@ -125,3 +142,29 @@ export const TORNOZELO = { minimo: -0.75, maximo: 0.85 } as const;
 
 /** Superfície: daqui para cima a aspereza é de pano. Repetições por metro e força de cada textura. */
 export const PANO = { asperezaDoPano: 0.8, desbotado: 2.3, forcaDesbotado: 0.3, trama: 61, forcaTrama: 0.08, forcaPele: 0.14 } as const;
+
+/**
+ * Corpo feminino: o mesmo esqueleto e as mesmas roupas, remodelados depois de prontos. Cada número multiplica a medida
+ * do corpo de base, e cada `em` é [altura do centro, quanto espalha] (m).
+ */
+export const FEMININO = {
+  /** Distância do ombro ao meio do corpo (m). */
+  ombro: 0.184,
+  cintura: { em: [1.085, 0.085], largura: 0.17, fundo: 0.13 },
+  quadril: { em: [0.885, 0.075], largura: 0.055, fundo: 0.06 },
+  /** O alto do tronco afina daqui até ali. */
+  peito: { de: 1.2, ate: 1.36, largura: 0.1, fundo: 0.07 },
+  busto: { em: [1.262, 0.058], lado: [0.074, 0.05], frente: 0.036 },
+  braco: 0.83,
+  mao: 0.88,
+  coxa: 0.99,
+  joelho: 0.9,
+  pe: 0.93,
+  /** Rosto: quanto o maxilar afina e o queixo recua (m), de baixo dos olhos para baixo. */
+  maxilar: 0.17,
+  queixo: 0.006,
+  /** Cabeça menor, medida a partir do alto: a altura da pessoa fica igual e o pescoço aparece mais. */
+  cabeca: { tamanho: 0.935, largura: 0.965, topo: 1.744 },
+  /** Frente do quadril mais reta (parte da profundidade). */
+  ventre: 0.2,
+} as const;

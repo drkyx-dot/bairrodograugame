@@ -187,6 +187,12 @@ Uma etapa por vez, com fotos de antes e depois e a mesma meta de FPS. A ordem po
   meio-fio e na queda, e o garfo estica no grau. Garfo, balança, corrente e molas se mexem com as rodas.
 - [x] Curso próprio para cada tipo de moto: trail mexe mais; esportiva, custom e scooter, menos.
 
+## Rodada extra: seleção de personagem (pronta)
+
+- [x] Botão "Personagem" do menu abre a tela de seleção, com a arte do autor em camadas animadas: céu, cidade, moto, Miguel e Manu.
+- [x] Manu: corpo feminino de verdade no jogo, com rosto, cachos longos, argolas, corta-vento aberto e calça skinny.
+- [x] Cada personagem guarda a sua roupa; o que foi comprado serve para os dois. "Trocar de roupa" leva ao guarda-roupa.
+
 ## Decisões
 - Baile: horas, chance, número de pessoas e música em `config/baile.ts`. `BAILE.musica` diz o arquivo que toca, aos poucos, sem abrir inteiro na memória; sem ele, vale o batidão feito por código (`core/batidao.ts`). Som com mais de 2 MB fica fora da cópia offline. Ele só se monta longe do jogador ou atrás da câmera. Ninguém é atropelado: as pessoas abrem caminho.
 - Estampas: `ESTAMPAS`, em `player/material-pessoa.ts`, desenhadas pelo lugar no corpo parado, sem imagem e sem emenda.
@@ -249,3 +255,5 @@ Uma etapa por vez, com fotos de antes e depois e a mesma meta de FPS. A ordem po
 - Morro: números em `config/morro.ts`; regras sem tela em `gameplay/morro.ts` e `piloto.ts`; `bonde.ts` liga os rolês ao trânsito. As três cores de `MOTOS_DO_BONDE` decidem o modelo, e não podem ser usadas no trânsito comum.
 - A primeira moto ou pessoa de cada tipo é cara de montar. Modelo novo que possa surgir no meio do jogo entra em `gameplay/adiantar.ts`; objeto novo da cidade, em `adiantarModelos` (`world/lugares.ts`).
 - Suspensão: só desenho, a física da moto não a lê. Números em `config/suspensao.ts`; `curso` na ficha da moto limita quanto a roda sobe sem entrar na carroceria. O atributo `mola` de cada vértice diz se ele segue a roda da frente (1), a de trás (-1) ou o corpo (0). Motos do trânsito, mais leves, não têm.
+- Personagens: `config/personagens.ts`. Os dois jogam igual; as notas da ficha são só desenho. O save guarda `roupas.quem` e a roupa do outro em `roupas.guardado`.
+- Corpo feminino: as peças são montadas uma vez e remodeladas no fim (`feminilizar`, em `player/corpo.ts`, números em `FEMININO`). O atributo `molde` guarda o lugar antigo de cada ponto, porque as estampas e o rosto são pintados por ele. Roupa nova serve nos dois corpos sem trabalho extra.
