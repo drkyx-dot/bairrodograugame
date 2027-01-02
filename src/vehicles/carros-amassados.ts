@@ -71,7 +71,7 @@ interface Chapa {
 function preparar(g: BufferGeometry, trechos: readonly Trecho[], comCor: boolean): Chapa {
   const { pos, cor, inicio } = dividirTriangulos(g.getAttribute('position').array, comCor ? g.getAttribute('color').array : null, A.malha);
   const normais = new Float32Array(pos.length);
-  normaisRetas(pos, normais, pos.length / 3);
+  misturarNormais(g, pos, normais, inicio);
   return {
     pos, normais, cor,
     trechos: trechos.map((t) => {
@@ -79,6 +79,31 @@ function preparar(g: BufferGeometry, trechos: readonly Trecho[], comCor: boolean
       return { ...t, de, quantos: inicio[(t.de + t.quantos) / 3]! - de };
     }),
   };
+}
+
+/** Cada vértice novo fica com a normal do lugar dele no triângulo de onde saiu: a chapa inteira continua lisa. */
+function misturarNormais(g: BufferGeometry, pos: Float32Array, normais: Float32Array, inicio: Uint32Array): void {
+  const de = g.getAttribute('position').array;
+  const n = g.getAttribute('normal').array;
+  const [a, b, c, p, ab, ac, ap] = Array.from({ length: 7 }, () => new Vector3()) as [Vector3, Vector3, Vector3, Vector3, Vector3, Vector3, Vector3];
+  for (let t = 0; t < inicio.length - 1; t++) {
+    a.fromArray(de, t * 9);
+    ab.subVectors(b.fromArray(de, t * 9 + 3), a);
+    ac.subVectors(c.fromArray(de, t * 9 + 6), a);
+    const [d00, d01, d11] = [ab.dot(ab), ab.dot(ac), ac.dot(ac)];
+    const area = d00 * d11 - d01 * d01 || 1;
+    for (let v = inicio[t]!; v < inicio[t + 1]!; v++) {
+      ap.subVectors(p.fromArray(pos, v * 3), a);
+      const [d20, d21] = [ap.dot(ab), ap.dot(ac)];
+      const u = (d11 * d20 - d01 * d21) / area;
+      const w = (d00 * d21 - d01 * d20) / area;
+      p.set(0, 0, 0);
+      for (const [k, peso] of [[0, 1 - u - w], [3, u], [6, w]] as const) {
+        for (const e of [0, 1, 2] as const) p.setComponent(e, p.getComponent(e) + n[t * 9 + k + e]! * peso);
+      }
+      p.normalize().toArray(normais, v * 3);
+    }
+  }
 }
 
 type Chapas = { lataria: Chapa; detalhes: Chapa };

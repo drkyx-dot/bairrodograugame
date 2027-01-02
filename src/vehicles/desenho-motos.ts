@@ -1,18 +1,20 @@
 import {
-  BufferAttribute, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, Line3, Matrix4, Mesh, MeshStandardMaterial,
-  SphereGeometry, Vector3, type BufferGeometry,
+  BufferAttribute, BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial,
+  SphereGeometry, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FORMA_POLICIA, formaDaRua, FORMAS, FORMAS_DA_RUA, raioPneu, type FormaMoto, type FormaRua } from '../config/motos';
+import { JUNTAS, TRONCO } from '../config/corpo';
+import { ACABAMENTO } from '../config/motos-visual';
 import { FOLGA_DA_VISTA, LEVEZA } from '../config/qualidade';
-import { ModeloPersonagem } from '../player/modelo';
+import { tubo } from '../player/corpo';
+import { ModeloPersonagem, numeroDaTinta, type Aparencia, type NomeTinta } from '../player/modelo';
 import type { PoseMotoNpc } from '../world/vida-tipos';
 import { podeAparecer } from '../world/visao';
 import { lampejo, Pecas } from './desenho-carros';
 import { apoiosDaForma, direcaoDaForma, girarComGuidao, type Apoios, type Direcao } from './garfo';
+import { MaterialTransito } from './material-moto';
 import { montarMoto, montarRoda, type PecaPronta, type TintaPeca } from './montar-moto';
-
-type V = [number, number, number];
 
 const COR = {
   preto: '#24282c', metal: '#b4bcc0', motor: '#5a6167', farol: '#fff3cf', lanterna: '#d4241c', placa: '#dfe3e4',
@@ -64,24 +66,6 @@ function juntarFrente(fixa: Pecas, frente: Pecas, d: Direcao): BufferGeometry {
   return virarComGuidao(mergeGeometries([a, frente.montar()]), d, (_, i) => (i >= limite ? 1 : 0));
 }
 
-/** Os braços acompanham as mãos: o ombro fica parado e a mão vai por inteiro. */
-function virarBracos(g: BufferGeometry, j: Juntas, d: Direcao): BufferGeometry {
-  const linha = new Line3();
-  const perto = new Vector3();
-  return virarComGuidao(g, d, (p) => {
-    let peso = 0;
-    for (const m of j.membros) {
-      const [ombro, cotovelo, mao] = [m.ombro, m.cotovelo, j.apoios.mao(m.lado)].map((v) => new Vector3(...v)) as [Vector3, Vector3, Vector3];
-      for (const [de, ate, raio, inicio] of [[ombro, cotovelo, 0.068, 0], [cotovelo, mao, 0.06, 0.5]] as const) {
-        linha.set(de, ate);
-        const t = linha.closestPointToPointParameter(p, true);
-        if (linha.at(t, perto).distanceTo(p) < raio) peso = Math.max(peso, inicio + t / 2);
-      }
-    }
-    return peso;
-  });
-}
-
 /** Cor das peças que não são pintadas. */
 const CORES_PECAS: Readonly<Record<Exclude<TintaPeca, 'tinta' | 'detalhe'>, string>> = {
   preto: COR.preto, metal: COR.metal, motor: COR.motor, farol: COR.farol, lanterna: COR.lanterna, vidro: '#8fa6b0', aro: '#d4d9db',
@@ -92,7 +76,7 @@ const CORES_PECAS: Readonly<Record<Exclude<TintaPeca, 'tinta' | 'detalhe'>, stri
 function separar(pecas: readonly PecaPronta[], detalhe: string, tinta: Pecas, resto: Pecas): void {
   for (const p of pecas) {
     if (p.tinta === 'tinta') tinta.por(p.geometria, COR.branco);
-    else resto.por(p.geometria, p.tinta === 'detalhe' ? detalhe : CORES_PECAS[p.tinta]);
+    else resto.por(p.geometria, p.tinta === 'detalhe' ? detalhe : CORES_PECAS[p.tinta], 0, 0, 0, ACABAMENTO[p.tinta]);
   }
 }
 
@@ -104,83 +88,110 @@ function geometriaRoda(f: FormaMoto, qual: 0 | 1): BufferGeometry {
 
 interface Juntas {
   apoios: Apoios;
-  cintura: Vector3;
   /** Do alto da cintura para o pescoço, no eixo do tronco inclinado. */
   tronco: Matrix4;
-  membros: { lado: number; ombro: V; cotovelo: V; quadril: V; joelho: V }[];
+  /** Corpo do piloto com a moto reta e quanto cada ponto anda com o guidão virado (`ESTERCO_REF`). */
+  corpo: BufferGeometry;
+  desvio: Float32Array;
 }
 
-/** Usa a mesma pose do piloto do jogador, para mãos e pés caírem no guidão e nas pedaleiras. */
-function juntasDoPiloto(modelo: ModeloPersonagem, apoios: Apoios): Juntas {
-  modelo.posarNaMoto({ assento: apoios.assento, mao: (lado) => apoios.mao(lado), pe: apoios.pedaleira, emPe: 0, maoSolta: 0, grau: 0 });
-  modelo.raiz.updateMatrixWorld(true);
-  const lugar = (i: number): V => {
-    const parte = modelo.partes[i];
-    if (!parte) throw new Error('O modelo do personagem mudou: parte não encontrada.');
-    return new Vector3().setFromMatrixPosition(parte.grupo.matrixWorld).toArray() as V;
+/** Usa o corpo e a pose do piloto do jogador, para mãos e pés caírem no guidão e nas pedaleiras. */
+function juntasDoPiloto(modelo: ModeloPersonagem, apoios: Apoios, roupa: Aparencia): Juntas {
+  const posar = (esterco: number): BufferGeometry => {
+    modelo.posarNaMoto({ assento: apoios.assento, mao: (lado) => apoios.mao(lado, esterco), pe: apoios.pedaleira, emPe: 0, maoSolta: 0, grau: 0 });
+    return modelo.copiarPose(roupa);
   };
-  const tronco = modelo.partes[0]?.grupo.matrixWorld.clone() ?? new Matrix4();
-  // Partes: 0 tronco; depois ombro, cotovelo, quadril e joelho de cada lado.
-  const membros = ([[-1, 1], [1, 5]] as const).map(([lado, i]) => ({
-    lado, ombro: lugar(i), cotovelo: lugar(i + 1), quadril: lugar(i + 2), joelho: lugar(i + 3),
-  }));
-  return { apoios, cintura: new Vector3(...lugar(0)), tronco, membros };
+  const [direita, esquerda, corpo] = [posar(ESTERCO_REF), posar(-ESTERCO_REF), posar(0)];
+  const [a, b] = [direita.getAttribute('position').array, esquerda.getAttribute('position').array];
+  // Metade da diferença entre os dois lados, como nas peças do guidão.
+  const desvio = Float32Array.from(a, (v, i) => (v - b[i]!) / 2);
+  for (const g of [direita, esquerda]) g.dispose();
+  return { apoios, tronco: modelo.partes[0]?.grupo.matrixWorld.clone() ?? new Matrix4(), corpo, desvio };
 }
 
-interface Roupa {
-  tronco: Pecas;
-  corTronco: string;
-  /** Sem isto, o capacete é desenhado à parte. */
-  capacete?: Pecas;
-  corCapacete: string;
-  resto: Pecas;
-  calca: string;
-  sapato: string;
-  bracoInteiro: boolean;
+/** Geometria pronta do piloto: as peças do corpo que interessam, mais as que não se mexem com o guidão. */
+function comDesvio(pecas: { g: BufferGeometry; desvio: Float32Array | null }[]): BufferGeometry {
+  const unida = mergeGeometries(pecas.map((p) => p.g));
+  const todos = new Float32Array(unida.getAttribute('position').count * 3);
+  let de = 0;
+  for (const { g, desvio } of pecas) {
+    if (desvio) todos.set(desvio, de);
+    de += g.getAttribute('position').count * 3;
+  }
+  unida.morphAttributes['position'] = [new BufferAttribute(todos, 3)];
+  unida.morphTargetsRelative = true;
+  return unida;
 }
 
-const capaceteNaOrigem = (): BufferGeometry => new SphereGeometry(0.17, 12, 9).scale(0.95, 1.02, 1.1);
+/** Recorta do corpo os triângulos das tintas pedidas e pinta cada um. Sem cor na lista, a tinta fica de fora. */
+function vestir(j: Juntas, cores: Partial<Record<NomeTinta, string>>): { g: BufferGeometry; desvio: Float32Array } {
+  const { corpo, desvio } = j;
+  const [pos, normal, tinta, sombra] = ['position', 'normal', 'tinta', 'sombra'].map((n) => corpo.getAttribute(n)) as
+    [BufferAttribute, BufferAttribute, BufferAttribute, BufferAttribute];
+  const porNumero = new Map(Object.entries(cores).map(([nome, c]) => [numeroDaTinta(nome as NomeTinta), new Color(c)]));
+  const saida = { pos: [] as number[], normal: [] as number[], cor: [] as number[], desvio: [] as number[] };
+  const indice = corpo.index!;
+  for (let k = 0; k < indice.count; k++) {
+    const i = indice.getX(k);
+    const c = porNumero.get(tinta.getX(i));
+    if (!c) continue;
+    saida.pos.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+    saida.normal.push(normal.getX(i), normal.getY(i), normal.getZ(i));
+    const s = sombra.getX(i);
+    saida.cor.push(c.r * s, c.g * s, c.b * s, 0.9);
+    saida.desvio.push(desvio[i * 3]!, desvio[i * 3 + 1]!, desvio[i * 3 + 2]!);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(saida.pos), 3));
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(saida.normal), 3));
+  g.setAttribute('color', new BufferAttribute(new Float32Array(saida.cor), 4));
+  return { g, desvio: new Float32Array(saida.desvio) };
+}
+
+const ROUPA_CIVIL: Aparencia = { molde: 'camiseta', barra: 'jeans', calcado: 'tenis' };
+const ROUPA_POLICIAL: Aparencia = { molde: 'comprida', barra: 'jeans', calcado: 'cano-alto' };
+
+/** Um pouco ovalado, com o queixo mais estreito que o alto. */
+const capaceteNaOrigem = (): BufferGeometry => {
+  const g = new SphereGeometry(0.17, 16, 11).scale(0.95, 1.02, 1.1);
+  const pos = g.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) if (pos.getY(i) < -0.04) pos.setX(i, pos.getX(i) * (1 + (pos.getY(i) + 0.04) * 1.1));
+  g.computeVertexNormals();
+  return g;
+};
 const lugarDaCabeca = (j: Juntas): Vector3 => new Vector3(0, 0.72, 0).applyMatrix4(j.tronco);
 
-function vestirPiloto(j: Juntas, r: Roupa): void {
-  const noTronco = (g: BufferGeometry, x: number, y: number, z: number): BufferGeometry => g.translate(x, y, z).applyMatrix4(j.tronco);
-  r.tronco.por(noTronco(new CylinderGeometry(0.19, 0.155, 0.46, 9).scale(1.1, 1, 0.68), 0, 0.27, 0), r.corTronco);
-  r.resto.por(noTronco(new SphereGeometry(0.17, 9, 6).scale(1, 0.75, 0.8), 0, 0.02, 0), r.calca);
-  r.resto.por(noTronco(new CylinderGeometry(0.055, 0.06, 0.12, 6), 0, 0.55, 0), COR.pele);
-  // O capacete olha para a frente, mesmo com o tronco inclinado.
-  const cabeca = lugarDaCabeca(j);
-  r.capacete?.por(capaceteNaOrigem(), r.corCapacete, cabeca.x, cabeca.y, cabeca.z);
-  // Viseira: um pedaço da mesma esfera, um pouco maior, virado para a frente.
-  const viseira = new SphereGeometry(0.176, 10, 3, Math.PI / 2 - 1.15, 2.3, 1.2, 0.62).scale(0.95, 1.02, 1.1);
-  r.resto.por(viseira, COR.visor, cabeca.x, cabeca.y, cabeca.z);
-  for (const m of j.membros) {
-    const mao = j.apoios.mao(m.lado);
-    const pe = j.apoios.pedaleira(m.lado);
-    r.tronco.cano(r.corTronco, m.ombro, m.cotovelo, 0.06, 6);
-    if (r.bracoInteiro) r.tronco.cano(r.corTronco, m.cotovelo, mao, 0.048, 6);
-    else r.resto.cano(COR.pele, m.cotovelo, mao, 0.042, 6);
-    r.resto.por(new SphereGeometry(0.052, 6, 4), r.bracoInteiro ? COR.bota : COR.pele, ...mao);
-    r.resto.cano(r.calca, m.quadril, m.joelho, 0.082, 7).cano(r.calca, m.joelho, [pe[0], pe[1] + 0.08, pe[2]], 0.058, 6);
-    r.resto.por(new SphereGeometry(0.075, 6, 4), r.calca, ...m.joelho);
-    r.resto.caixa(r.sapato, 0.1, 0.1, 0.26, pe[0], pe[1] + 0.05, pe[2] + 0.05);
-  }
+/** Viseira com moldura e a entrada de ar do queixo. O capacete olha para a frente, mesmo com o tronco inclinado. */
+function viseira(p: Pecas, j: Juntas): void {
+  const c = lugarDaCabeca(j);
+  const faixa = (raio: number, largo: number, de: number, alt: number): BufferGeometry =>
+    new SphereGeometry(raio, 12, 3, Math.PI / 2 - largo, largo * 2, de, alt).scale(0.95, 1.02, 1.1);
+  p.por(faixa(0.1735, 1.22, 1.14, 0.7), COR.preto, c.x, c.y, c.z, ACABAMENTO.preto);
+  p.por(faixa(0.177, 1.15, 1.19, 0.6), COR.visor, c.x, c.y, c.z, 0.5);
+  p.caixa(COR.preto, 0.075, 0.03, 0.02, c.x, c.y - 0.1, c.z + 0.155);
 }
 
 /** Farda, colete refletivo, capacete branco, baús e giroflex apagado: tudo em uma peça só. */
 function geometriaPolicial(j: Juntas): BufferGeometry {
   const p = new Pecas();
-  vestirPiloto(j, {
-    tronco: p, corTronco: COR.farda, capacete: p, corCapacete: COR.branco, resto: p, calca: COR.fardaEscura,
-    sapato: COR.bota, bracoInteiro: true,
-  });
-  const cinta = (alt: number, y: number, folga: number, cor: string): void => {
-    const largura = (h: number): number => 0.155 + (0.035 * (h - 0.04)) / 0.46 + folga;
-    const g = new CylinderGeometry(largura(y + alt / 2), largura(y - alt / 2), alt, 9).scale(1.1, 1, 0.68);
-    p.por(g.translate(0, y, 0).applyMatrix4(j.tronco), cor);
+  viseira(p, j);
+  const noCapacete = lugarDaCabeca(j);
+  p.por(capaceteNaOrigem(), COR.branco, noCapacete.x, noCapacete.y, noCapacete.z, 0.5);
+  // O colete segue o corte da camisa, um pouco por fora, com duas faixas que brilham.
+  const cinta = (de: number, ate: number, folga: number, cor: string): void => {
+    const aneis = TRONCO.camisa.filter(([y]) => y > de && y < ate);
+    const em = (y: number): readonly [number, number, number, number] => {
+      const k = Math.max(1, TRONCO.camisa.findIndex(([v]) => v >= y));
+      const [a, b] = [TRONCO.camisa[k - 1]!, TRONCO.camisa[k]!];
+      const t = (y - a[0]) / (b[0] - a[0]);
+      return [y, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, (a[3] ?? 0) + ((b[3] ?? 0) - (a[3] ?? 0)) * t];
+    };
+    const g = tubo([em(de), ...aneis, em(ate)], { lados: 12, passo: 0.2, folga, quina: 2.25 });
+    p.por(g.translate(0, -JUNTAS.cintura, 0).applyMatrix4(j.tronco), cor);
   };
-  cinta(0.36, 0.3, 0.014, COR.colete);
-  cinta(0.045, 0.22, 0.02, COR.refletivo);
-  cinta(0.045, 0.36, 0.02, COR.refletivo);
+  cinta(0.97, 1.41, 0.011, COR.colete);
+  cinta(1.08, 1.125, 0.015, COR.refletivo);
+  cinta(1.22, 1.265, 0.015, COR.refletivo);
   // Faixa azul no capacete.
   const cabeca = new Vector3(0, 0.72, 0).applyMatrix4(j.tronco);
   const faixa = new CylinderGeometry(0.175, 0.175, 0.05, 12, 1, true, 0.45, 2.4).rotateZ(Math.PI / 2).scale(1, 1.02, 1.1);
@@ -200,7 +211,10 @@ function geometriaPolicial(j: Juntas): BufferGeometry {
   for (const [s, cor] of [[-1, '#8c1a16'], [1, '#1a3390']] as const) {
     p.por(new CylinderGeometry(g.lado / 2, g.lado / 2, g.alt, 8), cor, s * g.x, g.y - 0.01, g.z + 0.02);
   }
-  return p.montar();
+  const corpo = vestir(j, {
+    camisa: COR.farda, faixa: COR.farda, pele: COR.pele, braco: COR.farda, bermuda: COR.fardaEscura, perna: COR.fardaEscura, tenis: COR.bota, sola: COR.bota,
+  });
+  return comDesvio([{ g: p.montar(), desvio: null }, corpo]);
 }
 
 /** Malhas de um modelo, com o piloto na medida dele. */
@@ -239,20 +253,18 @@ function moldesDe(id: string, f: FormaMoto, policia: boolean): Moldes {
   separar(fixa, f.detalhe, tinta1, resto1);
   separar(frente, f.detalhe, tinta2, resto2);
   const direcao = direcaoDaForma(f);
-  const juntas = juntasDoPiloto(boneco, apoiosDaForma(f));
+  const juntas = juntasDoPiloto(boneco, apoiosDaForma(f), policia ? ROUPA_POLICIAL : ROUPA_CIVIL);
   boneco.descartar();
-  const camisa = new Pecas();
-  const civil = new Pecas();
-  if (!policia) {
-    vestirPiloto(juntas, {
-      tronco: camisa, corTronco: COR.branco, corCapacete: COR.branco, resto: civil, calca: COR.calca, sapato: COR.tenis, bracoInteiro: false,
-    });
-  }
-  const corpo = policia ? geometriaPolicial(juntas) : civil.montar();
+  const doCivil = (): BufferGeometry => {
+    const fixo = new Pecas();
+    viseira(fixo, juntas);
+    const corpo = vestir(juntas, { pele: COR.pele, braco: COR.pele, bermuda: COR.calca, perna: COR.calca, tenis: COR.tenis, sola: COR.branco });
+    return comDesvio([{ g: fixo.montar(), desvio: null }, corpo]);
+  };
   const m: Moldes = {
     pintura: juntarFrente(tinta1, tinta2, direcao), mecanica: juntarFrente(resto1, resto2, direcao),
-    rodas: [geometriaRoda(f, 0), geometriaRoda(f, 1)], piloto: virarBracos(corpo, juntas, direcao),
-    camisa: policia ? null : virarBracos(camisa.montar(), juntas, direcao), cabeca: lugarDaCabeca(juntas), direcao,
+    rodas: [geometriaRoda(f, 0), geometriaRoda(f, 1)], piloto: policia ? geometriaPolicial(juntas) : doCivil(),
+    camisa: policia ? null : comDesvio([vestir(juntas, { camisa: COR.branco })]), cabeca: lugarDaCabeca(juntas), direcao,
   };
   moldes.set(id, m);
   return m;
@@ -284,12 +296,12 @@ export class DesenhoMotos {
 
   constructor(private readonly maximo: number) {
     this.grupo.name = 'motos';
-    const cores = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1 });
-    const tinta = new MeshStandardMaterial({ roughness: 0.45 });
+    const cores = new MaterialTransito();
+    const tinta = new MeshStandardMaterial({ roughness: 0.27, metalness: 0.1 });
     // Rodas e capacetes não viram com o guidão. Com material próprio, o Three.js não troca de shader no meio do quadro.
-    const coresRodas = cores.clone();
+    const coresRodas = new MaterialTransito();
     const tintaCapacete = tinta.clone();
-    const tecido = new MeshStandardMaterial({ roughness: 0.85 });
+    const tecido = new MeshStandardMaterial({ roughness: 0.85, vertexColors: true });
     const luz = (color: string, emissive: string): MeshStandardMaterial =>
       new MeshStandardMaterial({ color, emissive, emissiveIntensity: 2 });
 

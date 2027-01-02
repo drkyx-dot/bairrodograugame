@@ -1,0 +1,116 @@
+/* Informações por cima do jogo no computador; no aparelho de toque, jogo-celular.css muda lugares e tamanhos. */
+#painel-jogo {
+  --placa: #0d2f33cc; --verde: #2fd08a; --verde-claro: #7df0b5; --ouro: #ffc531; --alerta: #ffb199;
+  position: fixed; inset: 0; color: #fff; pointer-events: none;
+}
+#painel-jogo .n { font-family: "Lilita One", Rubik, sans-serif; line-height: 1.05; }
+#painel-jogo small svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#painel-jogo small { display: flex; align-items: center; gap: 5px; font: 400 15px/1.2 Rubik, sans-serif; }
+#painel-jogo small:empty, #painel-jogo small span:empty { display: none; }
+#painel-jogo .barra { height: 5px; border-radius: 3px; background: #ffffff2b; overflow: hidden; }
+#painel-jogo .barra i { display: block; height: 100%; border-radius: 3px; background: var(--verde); transform: scaleX(var(--parte, 0)); transform-origin: left; }
+
+/* Dinheiro, hora, capacete e CNH. */
+#total { position: absolute; left: 20px; top: 18px; display: grid; gap: 7px; width: max-content; max-width: 330px; padding: 11px 16px 13px; border-radius: 14px; background: var(--placa); }
+#total .n { display: flex; align-items: baseline; gap: 9px; font-size: 30px; font-variant-numeric: tabular-nums; }
+#dinheiro { color: var(--verde-claro); }
+#ganho { font-size: 20px; opacity: 0; transition: opacity .3s; }
+#ganho.entrou, #ganho.saiu { opacity: 1; animation: chegar .3s ease-out; }
+#ganho.saiu { color: var(--alerta); }
+#fichas { display: flex; flex-wrap: wrap; gap: 5px 14px; }
+#fichas .falta { color: var(--alerta); }
+#relogio { font-variant-numeric: tabular-nums; }
+#relogio svg { display: none; }
+#relogio[data-ceu=sol] .sol { display: block; color: var(--ouro); }
+#relogio[data-ceu=lua] .lua { display: block; color: #c9d8ff; }
+#relogio[data-ceu=chuva] .chuva { display: block; color: #9fdcf0; }
+#desafio { display: grid; gap: 5px; margin-top: 2px; }
+#painel-jogo #desafio small { justify-content: space-between; gap: 16px; font-size: 14px; }
+#desafio b { color: var(--ouro); font-weight: 600; white-space: nowrap; }
+#desafio .barra i { background: var(--ouro); }
+#painel-jogo #entrega { color: #ffe08a; font-size: 14px; }
+
+/* Polícia. Estrelas paradas: estão vendo; piscando: perderam de vista. */
+#policia { position: absolute; left: 50%; top: 18px; width: 290px; margin-left: -145px; padding: 9px 16px 12px; border-radius: 14px; background: var(--placa); text-align: center; font-weight: 600; }
+#policia b { display: flex; justify-content: center; gap: 5px; margin-bottom: 3px; font-size: 29px; line-height: 1; }
+#policia b i { color: #ffffff33; font-style: normal; }
+#policia b i.acesa { color: var(--ouro); }
+#policia b i.nova { animation: saltar .45s ease-out; }
+#policia .barra { margin-top: 7px; }
+#policia[data-situacao=vendo] .barra, #policia[data-situacao=ligacao] .barra, #policia[data-situacao=ligacao] b { display: none; }
+#policia[data-situacao=despistando] b { animation: piscar 1s steps(2, jump-none) infinite; }
+#policia[data-situacao=prendendo] { background: #b3261ee6; }
+#policia[data-situacao=prendendo] .barra i { background: #fff; }
+
+/* Trabalho aceito no celular. */
+#missao { position: absolute; right: 20px; top: 18px; width: 300px; padding: 11px 16px 13px; border-radius: 14px; background: var(--placa); }
+#missao b { display: block; color: var(--ouro); font: 400 22px/1.1 "Lilita One", Rubik, sans-serif; }
+#missao > span { display: block; margin-top: 4px; line-height: 1.35; }
+#missao-conta { display: flex; gap: 16px; margin-top: 7px; }
+#painel-jogo #missao-conta small { font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#missao.pressa #missao-prazo { color: var(--alerta); animation: piscar .8s steps(2, jump-none) infinite; }
+
+/* O grau em andamento. Em tela baixa, começa depois do quadro da polícia. */
+#grau { position: absolute; left: 50%; top: max(12%, 116px); display: grid; justify-items: center; gap: 3px; width: 320px; margin-left: -160px; text-align: center; text-shadow: 0 2px 0 #0d2f33b0, 0 0 10px #0d2f3390; }
+#grau-tempo { font-size: 66px; font-variant-numeric: tabular-nums; transition: color .15s; }
+[data-zona=bom] #grau-tempo { color: var(--verde-claro); }
+[data-zona=perigo] #grau-tempo { color: #ff9d86; }
+#grau-conta { display: flex; align-items: center; gap: 9px; font-size: 26px; font-variant-numeric: tabular-nums; }
+#grau-vezes { padding: 2px 9px 3px; border-radius: 8px; background: var(--ouro); color: #2a1a00; font-size: 21px; text-shadow: none; }
+#grau-recorde { width: 170px; margin-top: 4px; }
+#grau-recorde .barra { background: #0d2f3399; }
+#painel-jogo #recorde { justify-content: center; margin-top: 3px; font-size: 14px; font-weight: 600; }
+#grau-recorde.passou .barra i { background: var(--ouro); }
+#grau-recorde.passou #recorde { color: var(--ouro); }
+#grau-manobras { font-size: 20px; color: #ffe08a; }
+
+/* Recados, em uma placa. */
+#aviso { position: absolute; left: 50%; top: max(33%, 280px); width: max-content; max-width: min(620px, calc(100vw - 720px)); transform: translate(-50%, 8px); opacity: 0; transition: opacity .2s, transform .2s; }
+#aviso.visivel { opacity: 1; transform: translate(-50%, 0); }
+#aviso span { display: block; padding: 9px 20px 11px; border-radius: 12px; background: var(--cal); color: var(--tinta); font-size: 25px; line-height: 1.15; text-align: center; text-wrap: balance; box-shadow: 0 3px 0 #0d2f3359; }
+@media (max-width: 1100px) { #aviso { max-width: 316px; } #aviso span { font-size: 21px; } }
+
+#dica { position: absolute; left: 50%; bottom: 178px; display: flex; align-items: center; gap: 10px; width: max-content; max-width: 560px; padding: 7px 16px 7px 8px; border-radius: 12px; background: var(--placa); transform: translateX(-50%); font-size: 18px; font-weight: 600; }
+#dica kbd { min-width: 32px; padding: 3px 8px 4px; border-radius: 7px; background: var(--cal); color: var(--tinta); font: 400 19px/1.25 "Lilita One", Rubik, sans-serif; text-align: center; box-shadow: 0 3px 0 #a89f8d; }
+#dica kbd:empty { display: none; }
+#dica:has(kbd:empty) { padding-left: 16px; }
+[data-modo=pe] #dica { bottom: 44px; }
+
+/* Painel da moto: equilíbrio por fora, giro do motor por dentro, velocidade e marcha no meio. */
+#medidor { position: absolute; left: 50%; bottom: 14px; width: 270px; transform: translateX(-50%); overflow: visible; filter: drop-shadow(0 3px 6px #0d2f3359); }
+[data-modo=pe] #medidor, [data-modo=pe] #estrago { display: none; }
+#medidor .fundo { fill: #0d2f33c4; }
+#medidor path { fill: none; }
+#equilibrio path { stroke-width: 16; }
+#equilibrio .borda { stroke: #0d2f33; stroke-width: 21; }
+#equilibrio .antes { stroke: #fff8ec; }
+#equilibrio .certo { stroke: #2fd08a; }
+#equilibrio .tombo { stroke: #ff5a3c; }
+/* Com a roda no chão o equilíbrio descansa, e a velocidade fica em primeiro plano. */
+#equilibrio { transition: opacity .2s; }
+[data-zona=""] #equilibrio { opacity: .5; }
+[data-zona=""] #ponteiro { opacity: 0; }
+[data-zona=bom] #equilibrio .certo { stroke: #6dffbd; stroke-width: 20; }
+[data-zona=perigo] #equilibrio .tombo { stroke: #ff7459; stroke-width: 20; }
+#ponteiro path { fill: #fff; stroke: #0d2f33; stroke-width: 3; stroke-linejoin: round; }
+#medidor .trilho { stroke: #ffffff2b; stroke-width: 6; }
+#giro { stroke: #ffc531; stroke-width: 6; }
+#giro.corte { stroke: #ff5a3c; }
+#medidor text { fill: #fff; font: 400 46px "Lilita One", Rubik, sans-serif; text-anchor: middle; font-variant-numeric: tabular-nums; }
+#medidor .unidade { font: 600 14px Rubik, sans-serif; text-anchor: end; opacity: .85; }
+#medidor #marcha { fill: #ffc531; font-size: 19px; text-anchor: start; }
+[data-modo=carro] :is(#equilibrio, #ponteiro) { display: none; }
+[data-modo=carro] :is(#medidor .trilho, #giro) { stroke-width: 11; }
+
+#painel-jogo #estrago { position: absolute; left: 50%; bottom: 164px; width: max-content; padding: 4px 11px 4px 8px; border-radius: 9px; background: var(--placa); color: #ffe2b0; transform: translateX(-50%); font-size: 14px; font-weight: 600; }
+#painel-jogo #estrago.ruim { background: #b3261ee6; color: #fff; }
+#painel-jogo:has(#estrago:not([hidden])) #dica { bottom: 200px; }
+[data-modo=pe]#painel-jogo #dica { bottom: 44px; }
+
+/* O diálogo ocupa o lugar do painel da moto. */
+#interface:has(#dialogo:not([hidden])) :is(#medidor, #estrago, #dica) { visibility: hidden; }
+
+@keyframes chegar { from { opacity: 0; transform: translateY(8px); } }
+@keyframes saltar { 0% { transform: scale(2); opacity: 0; } 60% { transform: scale(.9); } }
+@keyframes piscar { from { opacity: 1; } to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { #painel-jogo * { animation: none !important; transition: none !important; } }

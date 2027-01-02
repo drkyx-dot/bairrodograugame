@@ -1,7 +1,8 @@
-import { GOLPE as G, HISTORIAS, REACOES, type Fala, type Historia } from '../config/golpes';
+import { GOLPE as G, IMPREVISTOS, type Fala, type Historia, type TipoReacao } from '../config/golpes';
 
 export type ResultadoGolpe =
-  | { tipo: 'sucesso'; valor: number }
+  /** `valor` já inclui o bônus do golpe perfeito. */
+  | { tipo: 'sucesso'; valor: number; perfeito: boolean }
   | { tipo: 'desligou' }
   | { tipo: 'denuncia'; nome: string };
 
@@ -62,8 +63,13 @@ export function prepararFala(fala: Fala, valores: Valores, sorteio: Sorteio): Fa
   return { texto: preencher(fala.texto, valores), opcoes: embaralhar(sorteio, opcoes) };
 }
 
-export function escolherHistoria(anterior: string | null, sorteio: Sorteio): Historia {
-  return pegar(sorteio, HISTORIAS.filter((h) => h.id !== anterior));
+/** As perguntas da ligação, com os imprevistos entre a segunda e a penúltima. */
+function roteiro(h: Historia, sorteio: Sorteio): Fala[] {
+  const falas = h.etapas.map((variacoes) => pegar(sorteio, variacoes));
+  for (const extra of embaralhar(sorteio, IMPREVISTOS).slice(0, G.imprevistos[h.dificuldade])) {
+    falas.splice(1 + Math.floor(sorteio() * (falas.length - 1)), 0, extra);
+  }
+  return falas;
 }
 
 /** Uma ligação do começo ao fim, sem interface. */
@@ -73,9 +79,12 @@ export class Ligacao {
   desconfianca = 0;
   etapa = 0;
   fase: 'fala' | 'reacao' | 'fim' = 'fala';
+  /** Respostas erradas ou que passaram do tempo. */
+  tropecos = 0;
   /** O que você disse por último e a reação da pessoa. */
   minhaFala: string;
   reacao = '';
+  reagindoA: TipoReacao = 'boa';
   resultado: ResultadoGolpe | null = null;
   /** Tempo que resta para responder (s). */
   restante: number;
@@ -88,11 +97,9 @@ export class Ligacao {
   constructor(
     readonly historia: Historia,
     private readonly sorteio: Sorteio,
-    /** Menor e maior valor (R$), conforme a maestria. */
-    readonly premio: readonly [number, number],
   ) {
     const valores = sortearValores(historia, sorteio);
-    this.falas = historia.etapas.map((variacoes) => prepararFala(pegar(sorteio, variacoes), valores, sorteio));
+    this.falas = roteiro(historia, sorteio).map((fala) => prepararFala(fala, valores, sorteio));
     this.minhaFala = preencher(historia.abertura, valores);
     this.tempo = this.restante = G.tempo[historia.dificuldade];
   }
@@ -118,6 +125,7 @@ export class Ligacao {
       this.confianca = Math.min(100, this.confianca);
       this.desconfianca = Math.max(0, this.desconfianca - G.acalma);
     } else {
+      this.tropecos++;
       this.desconfianca += G.errada[this.historia.dificuldade];
     }
     this.reagir(opcao.certa ? 'boa' : 'ruim');
@@ -128,6 +136,7 @@ export class Ligacao {
     if (this.fase === 'fala') {
       this.restante = Math.max(0, this.restante - dt);
       if (this.restante > 0) return;
+      this.tropecos++;
       this.desconfianca += G.demora;
       this.repetir = true;
       this.reagir('demora');
@@ -140,9 +149,10 @@ export class Ligacao {
     if (this.fase !== 'fim') this.encerrar({ tipo: 'desligou' });
   }
 
-  private reagir(tipo: keyof typeof REACOES): void {
+  private reagir(tipo: TipoReacao): void {
     this.desconfianca = Math.min(100, this.desconfianca);
-    this.reacao = pegar(this.sorteio, REACOES[tipo]);
+    this.reacao = pegar(this.sorteio, this.historia.reacoes[tipo]);
+    this.reagindoA = tipo;
     this.fase = 'reacao';
     this.pausa = G.reacao;
   }
@@ -156,8 +166,10 @@ export class Ligacao {
     if (!this.repetir) this.etapa++;
     this.repetir = false;
     if (this.etapa >= this.total) {
-      const [minimo, maximo] = this.premio;
-      this.encerrar({ tipo: 'sucesso', valor: Math.round(minimo + ((maximo - minimo) * this.confianca) / 100) });
+      const [minimo, maximo] = this.historia.premio;
+      const perfeito = this.tropecos === 0;
+      const valor = Math.round((minimo + ((maximo - minimo) * this.confianca) / 100) / G.arredonda) * G.arredonda;
+      this.encerrar({ tipo: 'sucesso', valor: valor + (perfeito ? G.bonusPerfeito : 0), perfeito });
       return;
     }
     this.restante = this.tempo;

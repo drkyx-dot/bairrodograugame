@@ -25,6 +25,8 @@ export const JUNTAS = {
 export const MALHA_CORPO = {
   completo: { tronco: 20, braco: 9, perna: 10, passo: 0.034, cabecaLados: 30, cabecaAneis: 24, cabeloLados: 24, cabeloAneis: 16, sapato: 12, miudos: 8, dedos: 6, cadarco: 3 },
   leve: { tronco: 14, braco: 6, perna: 8, passo: 0.05, cabecaLados: 22, cabecaAneis: 17, cabeloLados: 16, cabeloAneis: 11, sapato: 8, miudos: 6, dedos: 4, cadarco: 0 },
+  /** Pilotos do trânsito: sem rosto (o capacete cobre) e com a mão fechada em uma peça só. */
+  longe: { tronco: 10, braco: 5, perna: 6, passo: 0.085, cabecaLados: 0, cabecaAneis: 0, cabeloLados: 0, cabeloAneis: 0, sapato: 6, miudos: 4, dedos: 0, cadarco: 0 },
 } as const;
 
 /** Tamanho das dobras do pano (m). */

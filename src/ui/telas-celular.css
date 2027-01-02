@@ -104,68 +104,71 @@
 .movel #telefone kbd { display: none; }
 .movel #telefone button { min-height: 44px; }
 .movel #telefone .tel-opcoes button { grid-template-columns: 1fr; }
-.movel .tel-corpo ul { font-size: 16px; }
+.movel #telefone .tel-grade button { padding-right: 24px; }
+.movel .tel-painel { overscroll-behavior: contain; }
 @media (max-height: 500px) and (orientation: landscape) {
-  .movel #telefone h2 { font-size: 24px; }
-  .movel .tel-mesa { grid-template-columns: clamp(150px, 25vw, 230px) minmax(0, 1fr); gap: 10px; }
-  .movel .tel-aba { display: none; }
-  .movel .tel-ficha { gap: 5px; margin: 0; padding: 10px 12px; border-radius: 12px; font-size: 14px; line-height: 1.3; }
-  .movel #telefone .tel-ficha h2 { font-size: 18px; }
-  .movel .tel-nome { font-size: 15px; }
-  .movel .tel-ficha small { font-size: 12px; line-height: 1.25; }
-  .movel .tel-barra { gap: 2px; font-size: 13px; }
-  .movel .tel-barra i { height: 9px; }
-  .movel .tel-corpo { padding: 10px 14px; border-radius: 12px; }
-  .movel .tel-corpo ul { gap: 4px; margin: 6px 0 8px; font-size: 15px; line-height: 1.35; }
-  .movel .tel-fala { min-height: 58px; margin: 0; padding: 4px 12px 6px; }
-  .movel .tel-fala p { font-size: 16px; line-height: 1.3; }
-  .movel .tel-tempo { height: 7px; }
-  .movel .tel-corpo:has([data-tela=ligacao]:not([hidden])) { padding-block: 8px; }
-  .movel .tel-opcoes { grid-template-columns: 1fr 1fr; gap: 6px; margin: 0; }
-  .movel #telefone .tel-opcoes button { padding: 5px 10px; font-size: 14px; line-height: 1.25; }
-  .movel .tel-valor { margin: 2px 0 !important; font-size: 40px; }
-  .movel [data-tela=resultado] button { margin-top: 12px; }
+  .movel #telefone h2 { font-size: 22px; }
+  .movel .tel-painel { width: 68%; padding: 9px 13px; border-radius: 14px; font-size: 14px; line-height: 1.3; }
+  .movel [data-na=grade] .tel-painel { width: 72%; }
+  .movel .tel-painel ul { gap: 5px; margin: 8px 0 10px; font-size: 15px; line-height: 1.35; }
+  .movel .tel-grade { gap: 5px; margin: 5px 0; }
+  .movel #telefone [data-acao=sair] { min-height: 40px; }
+  .movel .tel-grade .tel-rosto { width: 38px; height: 38px; }
+  .movel #telefone .tel-grade button { grid-template-columns: 38px minmax(0, 1fr); gap: 7px; padding: 4px 22px 4px 7px; }
+  .movel .tel-carta b { font-size: 15px; }
+  .movel .tel-carta em { font-size: 13px; }
+  .movel .tel-carta small, .movel #telefone footer small { font-size: 12px; line-height: 1.2; }
+  .movel .tel-topo { grid-template-columns: 40px minmax(0, 1fr) 42%; gap: 10px; }
+  .movel .tel-topo .tel-rosto { width: 40px; height: 40px; box-shadow: 0 0 0 3px #14936a; }
+  .movel [data-humor=ruim] .tel-topo .tel-rosto { box-shadow: 0 0 0 3px var(--sol); }
+  .movel .tel-quem b { font-size: 15px; }
+  .movel .tel-quem small { display: none; }
+  .movel .tel-quem span { font-size: 12px; }
+  .movel .tel-medidas { gap: 3px; }
+  .movel .tel-barra { grid-template-columns: 82px 1fr; align-items: center; font-size: 12px; }
+  .movel .tel-barra i { height: 8px; }
+  .movel .tel-dica { margin-top: 8px !important; }
+  .movel .tel-abertura { margin: 5px 0 9px !important; padding: 8px 13px; font-size: 16px; line-height: 1.35; }
+  .movel .tel-fala { min-height: 52px; margin: 7px 0 5px; padding: 5px 12px; }
+  .movel .tel-fala p { font-size: 15px; line-height: 1.3; }
+  .movel .tel-tempo { height: 6px; }
+  .movel .tel-opcoes { grid-template-columns: 1fr 1fr; gap: 5px; margin: 5px 0; }
+  .movel #telefone .tel-opcoes button { padding: 3px 9px; font-size: 13px; line-height: 1.2; }
+  .movel .tel-pe { font-size: 12px; }
+  .movel #telefone button.tel-desligar { padding: 4px 14px; font-size: 16px; }
+  .movel .tel-valor { margin: 2px 0 !important; font-size: 36px; }
+  .movel [data-tela=resultado] button { margin-top: 10px; }
+  .movel .tel-legenda { right: var(--md); max-width: 27%; padding: 5px 9px; font-size: 13px; line-height: 1.25; }
+  .movel .tel-legenda.festa { padding: 7px 10px; font-size: 18px; }
 }
-/* Celular bem baixo: textos de três linhas também precisam caber sem rolar. */
+/* Celular bem baixo: a pergunta e as quatro respostas precisam caber sem rolar, com o relógio correndo. */
 @media (max-height: 340px) and (orientation: landscape) {
-  .movel .tel-fala { min-height: 50px; padding-block: 2px 4px; }
-  .movel .tel-fala p { font-size: 15px; line-height: 1.25; }
-  .movel .tel-opcoes { gap: 5px; }
-  .movel #telefone .tel-opcoes button { padding-block: 2px; font-size: 13px; line-height: 1.2; }
-}
-@media (max-height: 500px) and (orientation: landscape), (max-width: 600px) and (orientation: portrait) {
-  /* Na ligação há um relógio correndo: tudo precisa caber sem rolar, então a ficha vira uma faixa em cima. */
-  .movel .tel-mesa:has([data-tela=ligacao]:not([hidden])) { grid-template-columns: minmax(0, 1fr); gap: 6px; max-width: 860px; }
-  .movel .tel-mesa:has([data-tela=ligacao]:not([hidden])) .tel-ficha { grid-template-columns: 1fr 1fr auto; align-items: center; gap: 14px; padding: 5px 12px; }
-  .movel .tel-mesa:has([data-tela=ligacao]:not([hidden])) .tel-ficha > :not(.tel-barra, .tel-etapa) { display: none; }
-  .movel .tel-mesa:has([data-tela=ligacao]:not([hidden])) .tel-barra { grid-template-columns: auto 1fr; gap: 8px; align-items: center; }
-  .movel [data-tela=ligacao] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; }
-  .movel [data-tela=ligacao][hidden] { display: none; }
-  .movel [data-tela=ligacao] > * { grid-column: 1 / -1; }
-  .movel .tel-eu { grid-area: 1 / 1; margin: 0 !important; padding: 4px 10px; font-size: 13px; line-height: 1.25; }
-  .movel .tel-eu span { display: none; }
-  .movel #telefone button.tel-desligar { grid-area: 1 / 2; padding: 6px 12px; font-size: 16px; }
+  .movel .tel-painel { padding: 4px 10px; }
+  .movel [data-na=grade] .tel-painel { width: 80%; }
+  .movel #telefone .tel-grade button { grid-template-columns: 32px minmax(0, 1fr); padding-right: 18px; }
+  .movel .tel-grade .tel-rosto, .movel .tel-topo .tel-rosto { width: 30px; height: 30px; }
+  .movel .tel-carta b { font-size: 14px; }
+  .movel .tel-topo { grid-template-columns: 30px minmax(0, 1fr) 42%; }
+  .movel .tel-opcoes { gap: 4px; margin: 4px 0 3px; }
+  .movel #telefone .tel-opcoes button { padding-block: 1px; line-height: 1.15; }
+  .movel .tel-legenda.festa { font-size: 15px; }
+  .movel .tel-fala { min-height: 45px; margin-top: 5px; padding-block: 3px; }
+  .movel .tel-fala p { font-size: 14px; line-height: 1.25; }
 }
 @media (max-width: 600px) and (orientation: portrait) {
-  .movel .tel-mesa { gap: 10px; }
-  .movel .tel-aba { display: none; }
-  .movel .tel-ficha { gap: 5px; margin: 0; padding: 12px 14px; border-radius: 12px; font-size: 15px; }
+  .movel .tel-painel { padding: 12px; }
   .movel #telefone h2 { font-size: 24px; }
-  .movel .tel-corpo { padding: 14px; }
-  .movel .tel-fala { min-height: 88px; margin: 0; padding: 8px 14px; }
-  .movel .tel-fala p { font-size: 17px; line-height: 1.3; }
-  .movel .tel-opcoes { margin: 4px 0 0; }
-  .movel .tel-mesa:has([data-tela=ligacao]:not([hidden])) .tel-ficha { grid-template-columns: 1fr; gap: 5px; }
-  .movel .tel-barra { grid-template-columns: 100px 1fr !important; }
-  .movel #telefone .tel-opcoes button { min-height: 46px; font-size: 15px; }
-}
-@media (max-width: 600px) and (max-height: 620px) and (orientation: portrait) {
-  .movel .tel-corpo:has([data-tela=ligacao]:not([hidden])) { padding: 8px 12px; }
-  .movel .tel-etapa { display: none; }
-  .movel .tel-fala { min-height: 74px; padding: 5px 12px; }
-  .movel .tel-fala p { font-size: 16px; }
-  .movel .tel-opcoes { gap: 6px; margin: 0; }
-  .movel #telefone .tel-opcoes button { min-height: 44px; padding: 3px 10px; font-size: 14px; line-height: 1.25; }
+  .movel .tel-grade { grid-template-columns: 1fr; gap: 7px; }
+  .movel .tel-topo { grid-template-columns: 52px minmax(0, 1fr) 36%; gap: 9px; }
+  .movel .tel-topo .tel-rosto { width: 52px; height: 52px; }
+  .movel .tel-quem b { font-size: 17px; }
+  .movel .tel-quem small { display: none; }
+  .movel .tel-abertura { font-size: 17px; }
+  .movel .tel-fala { min-height: 70px; margin: 10px 0 8px; padding: 8px 12px; }
+  .movel .tel-fala p { font-size: 16px; line-height: 1.3; }
+  .movel .tel-opcoes { gap: 6px; margin: 7px 0; }
+  .movel #telefone .tel-opcoes button { min-height: 44px; padding: 3px 11px; font-size: 14px; line-height: 1.25; }
+  .movel .tel-valor { font-size: 40px; }
 }
 
 /* Mapa grande: a folha ocupa a tela, e a lista vira uma gaveta à direita. */

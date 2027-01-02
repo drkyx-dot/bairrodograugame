@@ -71,6 +71,16 @@ export class EfeitosSonoros {
     this.tom('sine', 520, 430, 0.05, S.clique);
   }
 
+  /** Telefone chamando do outro lado. */
+  chamando(): void {
+    this.tom('sine', 425, 425, 0.9, S.aviso * 0.6);
+  }
+
+  /** Risada de desenho animado: HA HA HA. */
+  risada(): void {
+    for (let i = 0; i < 6; i++) this.tom('sawtooth', 330 - i * 14, 210 - i * 10, 0.11, S.aviso * 0.5, 0.15 + i * 0.16);
+  }
+
   capacete(): void {
     this.sopro(900, 1.2, 0.06, S.capacete);
     this.sopro(2100, 3, 0.03, S.capacete * 0.7, 0.09);

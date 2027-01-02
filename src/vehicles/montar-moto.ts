@@ -2,7 +2,9 @@ import {
   BoxGeometry, BufferGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, Matrix4, Quaternion, Shape,
   SphereGeometry, TorusGeometry, TubeGeometry, Vector3,
 } from 'three';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { IdPecaMoto } from '../config/dano';
+import { DESENHO, MOTO_VISUAL } from '../config/motos-visual';
 import { raioPneu, type Corte, type FormaMoto, type PecaMoto, type TintaMoto, type V3 } from '../config/motos';
 import { direcaoDaForma, MANOPLA } from './garfo';
 
@@ -39,6 +41,26 @@ class Bancada {
     // Para juntar tudo em uma malha, todas precisam de índice.
     if (!geometria.index) geometria.setIndex(Array.from({ length: geometria.getAttribute('position').count }, (_, i) => i));
     this.pecas.push({ tinta, geometria: geometria.translate(x, y, z), ...(this.solta && { peca: this.solta }) });
+    return this;
+  }
+
+  /**
+   * Diz que desenho a última peça posta leva. `onde` devolve o lugar no desenho a partir da textura (u, v) ou do ponto
+   * dentro da peça (x e y de -1 a 1). No trânsito, as peças são lisas.
+   */
+  desenhar(qual: keyof typeof DESENHO, onde: (u: number, v: number, x: number, y: number) => readonly [number, number]): this {
+    if (this.leve) return this;
+    const { geometria: g } = this.pecas.at(-1)!;
+    const [pos, uv] = [g.getAttribute('position'), g.getAttribute('uv')];
+    g.computeBoundingBox();
+    const { min, max } = g.boundingBox!;
+    const dentro = (v: number, a: number, b: number): number => ((v - a) / (b - a || 1)) * 2 - 1;
+    const dados = new Float32Array(pos.count * 4);
+    for (let i = 0; i < pos.count; i++) {
+      const [a, b] = onde(uv?.getX(i) ?? 0, uv?.getY(i) ?? 0, dentro(pos.getX(i), min.x, max.x), dentro(pos.getY(i), min.y, max.y));
+      dados.set([a, b, DESENHO[qual], 1], i * 4);
+    }
+    g.setAttribute('desenho', new Float32BufferAttribute(dados, 4));
     return this;
   }
 
@@ -131,12 +153,28 @@ class Bancada {
   /** Chapa recortada, vista de lado. Pontos [z, y]. */
   placa(tinta: TintaPeca, perfil: readonly (readonly [number, number])[], x: number, grossura = 0.02, abre = 0, tomba = 0): this {
     const forma = new Shape();
-    perfil.forEach(([z, y], i) => (i ? forma.lineTo(z, y) : forma.moveTo(z, y)));
+    if (this.leve) perfil.forEach(([z, y], i) => (i ? forma.lineTo(z, y) : forma.moveTo(z, y)));
+    else {
+      // De perto, as pontas da chapa são curvas, como plástico moldado.
+      perfil.forEach(([z, y], i) => {
+        const vizinho = (k: number): readonly [number, number] => {
+          const [vz, vy] = perfil[(i + k + perfil.length) % perfil.length]!;
+          const d = Math.hypot(vz - z, vy - y) || 1;
+          const t = Math.min(MOTO_VISUAL.cantoDaChapa, d * 0.4) / d;
+          return [z + (vz - z) * t, y + (vy - y) * t];
+        };
+        const [de, ate] = [vizinho(-1), vizinho(1)];
+        if (i) forma.lineTo(...de);
+        else forma.moveTo(...de);
+        forma.quadraticCurveTo(z, y, ...ate);
+      });
+    }
     forma.closePath();
-    const quina = Math.min(0.008, grossura * 0.35);
-    const g = new ExtrudeGeometry(forma, {
-      depth: grossura - (this.leve ? 0 : quina * 2), bevelEnabled: !this.leve, bevelThickness: quina, bevelSize: quina, bevelSegments: 1,
+    const quina = Math.min(0.01, grossura * 0.45);
+    let g: BufferGeometry = new ExtrudeGeometry(forma, {
+      depth: grossura - (this.leve ? 0 : quina * 2), bevelEnabled: !this.leve, bevelThickness: quina, bevelSize: quina, bevelSegments: 3, curveSegments: 4,
     });
+    if (!this.leve) g = toCreasedNormals(g, 0.7);
     g.translate(0, 0, -(grossura - (this.leve ? 0 : quina * 2)) / 2).rotateY(-Math.PI / 2);
     const cz = perfil.reduce((s, p) => s + p[0], 0) / perfil.length;
     const cy = perfil.reduce((s, p) => s + p[1], 0) / perfil.length;
@@ -168,6 +206,8 @@ class Bancada {
       else if ('cano' in p) this.cano(p.t, p.cano.map(e), p.raio);
       else if ('bola' in p) this.bola(p.t, e(p.bola), p.tam);
       else this.bloco(p.t, e(p.bloco), p.tam, p.giro);
+      if (p.t === 'farol') this.desenhar('farol', (_u, _v, x, y) => [x, y]);
+      if (p.t === 'lanterna') this.desenhar('lanterna', (_u, _v, x, y) => [x, y]);
       this.solta = undefined;
     }
     return this;
@@ -184,7 +224,9 @@ export function montarRoda(f: FormaMoto, qual: 0 | 1, leve = false): PecaPronta[
   const aro = raio - alto;
   const toro = (r: number, tubo: number, largura: number, lados: number): BufferGeometry =>
     new TorusGeometry(r, tubo, leve ? 5 : lados, leve ? 16 : 36).rotateY(Math.PI / 2).scale(largura / (tubo * 2), 1, 1);
-  b.por('pneu', toro(raio - alto / 2, alto / 2, larg, 12)).por('aro', toro(aro - 0.004, 0.012, larg * 0.8, 8));
+  // Aro alto de trilha leva pneu de tacos.
+  b.por('pneu', toro(raio - alto / 2, alto / 2, larg, 14)).desenhar(f.pneus[0][2] >= 21 ? 'trilha' : 'pneu', (u, v) => [u, v]);
+  b.por('aro', toro(aro - 0.004, 0.012, larg * 0.8, 8));
   const tambor = qual === 0 ? f.discos === 0 : f.discos === 0 || f.motor.tipo === 'deitado';
   b.disco('aro', [0, 0, 0], tambor ? 0.068 : 0.036, larg * 0.7 + 0.04, 16);
   if (f.roda === 'raios') {
@@ -213,7 +255,7 @@ export function montarRoda(f: FormaMoto, qual: 0 | 1, leve = false): PecaPronta[
   for (const s of qual === 0 && f.discos === 2 ? [1, -1] : [1]) {
     // Na frente, à esquerda; atrás, do lado contrário ao da corrente.
     const x = (qual === 0 ? s : -1) * (larg * 0.35 + 0.025);
-    b.por('disco', new TorusGeometry(r - 0.02, 0.02, 4, leve ? 14 : 32).rotateY(Math.PI / 2).scale(0.12, 1, 1), [x, 0, 0]);
+    b.por('disco', new TorusGeometry(r - 0.02, 0.02, leve ? 4 : 8, leve ? 14 : 32).rotateY(Math.PI / 2).scale(0.12, 1, 1), [x, 0, 0]).desenhar('disco', (u, v) => [u, v]);
     if (!leve) b.disco('motor', [x, 0, 0], r * 0.5, 0.006, 10);
   }
   return b.pecas;
@@ -288,7 +330,8 @@ export function montarMoto(f: FormaMoto, escape: string, leve = false): MotoMont
   } else {
     // Corrente do lado esquerdo.
     const x = meiaTras - 0.012;
-    if (!leve) for (const y of [0.045, -0.045]) o.tubo('motor', [x, m.y + y * 0.7, -0.14], [x, rT + y * 1.6, -meio], 0.007, undefined, 6);
+    const comprida = meio - 0.14;
+    if (!leve) for (const y of [0.045, -0.045]) o.tubo('motor', [x, m.y + y * 0.7, -0.14], [x, rT + y * 1.6, -meio], 0.007, undefined, 6).desenhar('corrente', (_u, v) => [v * comprida, 0]);
     else o.tubo('motor', [x, m.y, -0.14], [x, rT, -meio], 0.014);
     o.disco('motor', [x, rT, -meio], 0.08, 0.008);
     if (f.motor.tipo === 'deitado' || f.discos === 0) o.placa('preto', [[-0.16, m.y + 0.07], [-meio, rT + 0.1], [-meio - 0.05, rT + 0.05], [-0.16, m.y - 0.01]], x + 0.012, 0.012);
@@ -301,17 +344,51 @@ export function montarMoto(f: FormaMoto, escape: string, leve = false): MotoMont
   // Painel, com os mostradores virados para o piloto.
   const guia = g.tipo === 'semi' || f.espelho.carenagem ? o : v;
   const [, , pz] = noGarfo(g.alto);
-  guia.bloco('preto', [0, g.alto + 0.035, pz + 0.05], [0.15, 0.025, 0.09], 0.6);
-  if (!leve) guia.bloco('farol', [0, g.alto + 0.049, pz + 0.04], [0.09, 0.003, 0.05], 0.6);
+  guia.bloco('preto', [0, g.alto + 0.035, pz + 0.05], [0.15, 0.025, 0.09], -0.6);
+  if (!leve) guia.bloco('farol', [0, g.alto + 0.0465, pz + 0.042], [0.128, 0.003, 0.071], -0.6).desenhar('painel', (u, v) => [1 - 2 * u, 1 - 2 * v]);
 
   for (const p of f.pecas) (p.frente ? v : o).peca(p);
 
   const [ty, tz, larg] = f.lanterna;
-  o.bloco('lanterna', [0, ty, tz], [larg * 2, 0.045, 0.03]);
+  o.bloco('lanterna', [0, ty, tz], [larg * 2, 0.045, 0.03]).desenhar('lanterna', (_u, _v, x, y) => [x, y]);
   const [ly, lz] = f.placa;
   o.tubo('preto', [0, ty - 0.02, tz + 0.06], [0, ly + 0.05, lz + 0.02], 0.016, undefined, 6)
-    .soltavel('placa', () => o.bloco('placa', [0, ly, lz], [0.187, 0.136, 0.008], 0.25));
+    .soltavel('placa', () => o.bloco('placa', [0, ly, lz], [0.187, 0.136, 0.008], 0.25).desenhar('placa', (_u, _v, x, y) => [-x, y]));
+  if (!leve) montarMiudezas(o, v, f, noGarfo, rF);
   return { fixa: o.pecas, frente: v.pecas };
+}
+
+/** Cabos, parafusos, descanso e pinça de trás: o que se vê de perto. */
+function montarMiudezas(o: Bancada, v: Bancada, f: FormaMoto, noGarfo: (y: number, x?: number) => V3, rF: number): void {
+  const { guidao: g, motor: m } = f;
+  const meio = f.entreEixos / 2;
+  const punho = (s: number): V3 => [s * (g.larg - MANOPLA.comprimento - 0.015), g.alto, g.z + MANOPLA.avanco + 0.02];
+  const lado = Math.max(f.tubo[1], f.pneus[0][0] / 2000 + 0.035);
+  const naFrente = noGarfo(g.alto - 0.16);
+  // Mangueira do freio da frente (mão direita) até a pinça, e cabo da embreagem, que entra pelo quadro.
+  const [dx, dy, dz] = punho(-1);
+  v.cano('preto', [[dx, dy, dz], [-lado * 0.9, dy + 0.02, dz + 0.1], [0, naFrente[1], naFrente[2] + 0.07], noGarfo(rF + 0.24, lado + 0.03), [lado * 0.85, rF + 0.13, meio - 0.12]], 0.0045);
+  const [ex, ey, ez] = punho(1);
+  v.cano('preto', [[ex, ey, ez], [lado * 0.8, ey + 0.015, ez + 0.09], [0.03, naFrente[1] - 0.02, naFrente[2] + 0.04], [0.02, naFrente[1] - 0.1, naFrente[2] - 0.06]], 0.0045);
+  // Parafusos em volta das tampas do motor.
+  const meia = m.larg / 2;
+  for (const s of [1, -1]) {
+    const [raio, z] = s > 0 ? [0.071, m.z + 0.05] : [0.083, m.z - 0.03];
+    const x = s * meia * (0.82 + 0.18) + s * 0.002;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.3;
+      o.disco('metal', [x, m.y + Math.sin(a) * raio, z + Math.cos(a) * raio], 0.0065, 0.008, 6);
+    }
+    o.disco(s > 0 ? 'motor' : 'metal', [x, m.y, z], 0.03, 0.006, 20);
+  }
+  // Descanso lateral recolhido, do lado esquerdo.
+  const [, py, pz] = f.pedaleira;
+  o.tubo('preto', [0.1, py - 0.05, pz + 0.06], [0.13, py - 0.07, pz - 0.2], 0.009).bloco('preto', [0.135, py - 0.07, pz - 0.215], [0.03, 0.012, 0.045]);
+  if (f.discos > 0 && f.motor.tipo !== 'deitado') {
+    const larg = f.pneus[1][0] / 1000;
+    const rT = raioPneu(f.pneus[1]);
+    o.bloco('motor', [-(larg * 0.35 + 0.03), rT + 0.075, -meio + 0.07], [0.04, 0.045, 0.085], 0.5);
+  }
 }
 
 /** Amortecedor: haste por dentro e mola em volta. */

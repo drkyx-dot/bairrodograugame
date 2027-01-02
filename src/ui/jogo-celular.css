@@ -11,27 +11,34 @@
   --ganho: 128px;
   --col: min(300px, calc(100vw - var(--e) - var(--d) - var(--mini) - var(--ganho) - 16px));
   --pol: 52px;
-  --medidor: clamp(122px, 34vh, 230px);
+  --medidor: clamp(150px, 42vh, 216px);
   --alto-medidor: calc(var(--medidor) * .54);
   /* Onde começa o meio da tela: abaixo dos quadros de cima. */
   --meio: calc(var(--t) + 115px);
 }
 .movel #minimapa { left: var(--e); top: var(--t); bottom: auto; width: var(--mini) !important; height: var(--mini) !important; }
 
-.movel #total { left: calc(var(--e) + var(--mini) + 8px); top: var(--t); max-width: var(--ganho); padding: 6px 10px 7px; border-radius: 10px; font-size: 17px; }
-.movel #dinheiro { white-space: nowrap; }
-.movel #total small { margin-top: 2px; font-size: 12px; line-height: 1.3; }
-.movel #recorde, .movel #desafio, .movel #entrega { display: none; }
+.movel #total { left: calc(var(--e) + var(--mini) + 8px); top: var(--t); gap: 5px; max-width: var(--ganho); padding: 6px 10px 8px; border-radius: 10px; }
+.movel #total .n { font-size: 18px; white-space: nowrap; }
+/* O que entrou ou saiu aparece logo abaixo do quadro, que é estreito. */
+.movel #ganho { position: absolute; left: 10px; top: calc(100% + 4px); font-size: 16px; text-shadow: 0 1px 3px #0d2f33; }
+.movel #fichas { flex-wrap: nowrap; gap: 9px; }
+.movel #fichas small { font-size: 13px; }
+.movel #fichas small svg { width: 17px; height: 17px; }
+.movel :is(#capacete-texto, #cnh-texto, #desafio, #entrega) { display: none; }
 
 .movel #policia, .movel #missao { left: auto; right: var(--d); top: var(--t); width: var(--col); margin: 0; border-radius: 10px; }
 .movel #policia { height: calc(var(--pol) - 4px); padding: 4px 8px 5px; overflow: hidden; font-size: 12px; line-height: 1.3; }
 .movel #policia b { gap: 4px; margin: 0; font-size: 18px; }
 .movel #policia span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.movel #fuga { height: 4px; margin-top: 2px; }
+.movel #policia[data-situacao=ligacao] { display: grid; align-content: center; }
+.movel #policia .barra { height: 4px; margin-top: 2px; }
 .movel #missao { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 6px 10px 7px; }
 .movel #missao b { font-size: 15px; }
-.movel #missao span { grid-column: 1 / -1; grid-row: 2; margin-top: 1px; font-size: 12px; line-height: 1.25; }
-.movel #missao small { font-size: 14px; line-height: 1.25; }
+.movel #missao > span { grid-column: 1 / -1; grid-row: 2; margin-top: 1px; font-size: 12px; line-height: 1.25; }
+.movel #missao-conta { gap: 8px; margin: 0; }
+.movel #missao #missao-conta small { gap: 2px; font-size: 14px; line-height: 1.25; }
+.movel #missao-conta small svg { width: 14px; height: 14px; }
 .movel #painel-jogo:has(#policia:not([hidden])) #missao { top: calc(var(--t) + var(--pol)); }
 
 .movel #gps {
@@ -52,8 +59,8 @@
   .movel #interface:has(#toque[data-canhoto]) #gps { left: calc(var(--e) + var(--mini) + 8px); top: calc(var(--t) + 36px); gap: 6px; width: var(--ganho); max-width: none; padding: 5px 6px; }
   .movel #interface:has(#toque[data-canhoto]) #gps svg { width: 20px; height: 20px; }
   .movel #interface:has(#toque[data-canhoto]) #gps b { font-size: 13px; }
-  .movel #interface:has(#toque[data-canhoto]):has(#gps:not([hidden])) #total small { display: none; }
-  .movel #interface:has(#toque[data-canhoto]) #grau { left: 0; right: 0; width: auto; }
+  .movel #interface:has(#toque[data-canhoto]):has(#gps:not([hidden])) :is(#fichas, #ganho) { display: none; }
+  .movel #interface:has(#toque[data-canhoto]) #grau { left: 50%; width: 136px; margin-left: -68px; }
 }
 
 /* O tutorial usa o lugar da missão; com trabalho aceito, a missão tem a vez. */
@@ -70,19 +77,25 @@
 .movel #tutorial p { margin: 1px 0 5px; font-size: 13px; line-height: 1.25; }
 .movel #tutorial .barra { height: 5px; margin: 0; }
 
-.movel #grau { top: var(--meio); line-height: 1; }
+.movel #grau { top: var(--meio); gap: 2px; width: 136px; margin-left: -68px; line-height: 1; white-space: nowrap; }
 .movel #grau-tempo { font-size: 28px; }
-.movel #grau-pontos { font-size: 15px; }
-.movel #grau-manobras { min-height: 0; font-size: 14px; }
-/* Aviso e dica crescem para cima, a partir da velocidade: assim nunca a cobrem. */
-.movel #aviso { left: 50%; right: auto; top: auto; bottom: calc(var(--b) + var(--alto-medidor) + 46px); width: max-content; max-width: calc(100vw - 376px); transform: translateX(-50%); font-size: 17px; }
-.movel #medidor { bottom: var(--b); width: var(--medidor); margin: 0; transform: translateX(-50%); }
-.movel #velocidade { left: 50%; right: auto; bottom: calc(var(--b) + var(--alto-medidor) + 2px); transform: translateX(-50%); font-size: 26px; line-height: 1; text-align: center; white-space: nowrap; }
-.movel #velocidade small { font-size: 13px; }
-.movel #velocidade #estrago { margin: 0; font-size: 12px; text-align: center; }
-.movel #dica { left: 50%; right: auto; bottom: calc(var(--b) + var(--alto-medidor) + 70px); width: max-content; max-width: min(360px, calc(100vw - 340px)); transform: translateX(-50%); font-size: 14px; line-height: 1.25; }
-/* A pé não há velocidade nem medidor: a dica desce para o lugar deles. */
-.movel #painel-jogo:has(#velocidade[style*="none"]) #dica { bottom: calc(var(--b) + 26px); }
+.movel #grau-conta { gap: 6px; font-size: 16px; }
+.movel #grau-vezes { padding: 1px 6px 2px; border-radius: 6px; font-size: 14px; }
+.movel #grau-recorde { width: 104px; margin-top: 2px; }
+.movel #grau-recorde .barra { height: 4px; }
+.movel #grau-recorde:not(.passou) #recorde { display: none; }
+.movel #painel-jogo #recorde { margin-top: 1px; font-size: 12px; }
+.movel #grau-manobras { font-size: 14px; }
+/* De baixo para cima: painel da moto, estrago, aviso e dica. Cada um cresce para cima e nunca cobre o de baixo. */
+.movel #medidor { bottom: var(--b); width: var(--medidor); }
+.movel #painel-jogo #estrago { bottom: calc(var(--b) + var(--alto-medidor) + 3px); padding: 2px 8px 2px 6px; font-size: 12px; white-space: nowrap; }
+.movel #estrago svg { width: 14px; height: 14px; }
+.movel #aviso { top: auto; bottom: calc(var(--b) + var(--alto-medidor) + 27px); max-width: calc(100vw - 376px); }
+.movel #aviso span { padding: 5px 12px 6px; border-radius: 9px; font-size: 16px; }
+.movel #painel-jogo #dica { bottom: calc(var(--b) + var(--alto-medidor) + 64px); max-width: min(360px, calc(100vw - 340px)); padding: 5px 12px; border-radius: 9px; font-size: 14px; line-height: 1.25; text-align: center; }
+/* A pé não há painel da moto: os dois descem para o lugar dele. */
+.movel [data-modo=pe]#painel-jogo #dica { bottom: calc(var(--b) + 14px); }
+.movel [data-modo=pe] #aviso { bottom: calc(var(--b) + 64px); }
 .movel #fps { top: auto; bottom: 45%; left: var(--e); right: auto; padding: 4px 8px; font-size: 11px; }
 
 .movel #dialogo {
@@ -93,15 +106,16 @@
 
 /* O tutorial desce até o meio da tela: o tempo do grau vai para a esquerda, no lugar do GPS. */
 @media (min-width: 481px) {
-  .movel #interface:has(#tutorial:not([hidden])) #grau { left: var(--e); right: auto; top: calc(var(--t) + var(--mini) + 8px); width: calc(var(--mini) + var(--ganho)); }
+  .movel #interface:has(#tutorial:not([hidden])) #grau { left: var(--e); top: calc(var(--t) + var(--mini) + 8px); width: calc(var(--mini) + var(--ganho)); margin: 0; }
 }
 /* Durante o grau, o aviso comprido não pode cobrir o tempo nem os pontos: letra menor, linha mais larga, e as manobras esperam. */
 @media (max-height: 500px) and (orientation: landscape) {
-  .movel #painel-jogo:has(#grau-pontos:not(:empty)) #aviso { max-width: 300px; font-size: 14px; }
-  .movel #painel-jogo:has(#aviso.visivel) #grau-manobras { visibility: hidden; }
+  .movel #painel-jogo:has(#grau:not([hidden])) #aviso { max-width: 300px; }
+  .movel #painel-jogo:has(#grau:not([hidden])) #aviso span { font-size: 14px; }
+  .movel #painel-jogo:has(#aviso.visivel) :is(#grau-manobras, #grau-recorde) { display: none; }
 }
 @media (max-height: 400px) and (orientation: landscape) {
-  .movel #interface:has(#tutorial:not([hidden])) #aviso { font-size: 15px; }
+  .movel #interface:has(#tutorial:not([hidden])) #aviso span { font-size: 14px; }
   .movel #tutorial { padding: 4px 11px 6px; }
   .movel #tutorial p { margin: 0 0 3px; font-size: 12px; line-height: 1.2; }
   /* Com a polícia atrás, fugir vem primeiro: do tutorial fica só o título. */
@@ -109,19 +123,20 @@
 }
 /* Celular mais alto que 320 pixels: dá para respirar. */
 @media (min-height: 375px) {
-  .movel { --meio: calc(var(--t) + 27vh); }
+  .movel { --meio: calc(var(--t) + 30vh); }
   .movel #grau-tempo { font-size: 40px; }
-  .movel #aviso { max-width: calc(100vw - 424px - 2 * max(env(safe-area-inset-left), env(safe-area-inset-right))); font-size: 20px; }
+  .movel #aviso { max-width: calc(100vw - 424px - 2 * max(env(safe-area-inset-left), env(safe-area-inset-right))); }
+  .movel #aviso span { font-size: 18px; }
 }
 /* Tablet e dobrável aberto: o mesmo arranjo, com letras maiores. */
 @media (min-width: 850px) and (min-height: 600px) {
   .movel { --ganho: 210px; --pol: 70px; --meio: calc(var(--t) + 190px); --col: min(330px, calc(100vw - var(--e) - var(--d) - var(--mini) - var(--ganho) - 16px)); }
-  .movel #total { padding: 10px 14px; font-size: 26px; }
-  .movel #total small, .movel #missao span, .movel #tutorial small, .movel #tutorial em, .movel #policia { font-size: 15px; }
-  .movel #recorde { display: block; }
+  .movel #total { padding: 10px 14px 12px; }
+  .movel #total .n { font-size: 26px; }
+  .movel #fichas small, .movel #missao > span, .movel #tutorial small, .movel #tutorial em, .movel #policia { font-size: 15px; }
   .movel #policia b { font-size: 25px; }
   .movel #missao b, .movel #tutorial b { font-size: 21px; }
-  .movel #missao small { font-size: 18px; }
+  .movel #missao #missao-conta small { font-size: 18px; }
   .movel #tutorial p { font-size: 16px; }
   .movel #gps { padding: 9px 14px; }
   .movel #gps svg { width: 36px; height: 36px; }
@@ -129,12 +144,13 @@
   .movel #gps span { display: block; }
   .movel #gps small { font-size: 14px; }
   .movel #grau-tempo { font-size: 56px; }
-  .movel #grau-pontos, .movel #grau-manobras { font-size: 20px; }
-  .movel #aviso { max-width: calc(100vw - 540px); bottom: calc(var(--b) + var(--alto-medidor) + 72px); font-size: 28px; }
-  .movel #velocidade { font-size: 40px; }
-  .movel #velocidade small { font-size: 17px; }
-  .movel #velocidade #estrago { font-size: 15px; }
-  .movel #dica { bottom: calc(var(--b) + var(--alto-medidor) + 112px); font-size: 18px; }
+  .movel #grau-conta, .movel #grau-vezes, .movel #grau-manobras { font-size: 20px; }
+  .movel #grau { width: 250px; margin-left: -125px; }
+  .movel #grau-recorde { width: 150px; }
+  .movel #painel-jogo #estrago { font-size: 15px; }
+  .movel #aviso { max-width: calc(100vw - 540px); bottom: calc(var(--b) + var(--alto-medidor) + 36px); }
+  .movel #aviso span { font-size: 23px; }
+  .movel #painel-jogo #dica { bottom: calc(var(--b) + var(--alto-medidor) + 100px); font-size: 18px; }
   .movel #dialogo { bottom: 40px; }
   .movel #dialogo p { font-size: 21px; }
 }

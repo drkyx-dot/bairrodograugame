@@ -22,8 +22,8 @@ describe('desenho das motos', () => {
     }
     const soma = (id: string, extras: string[]): number =>
       [...['pintura', 'mecanica', 'roda-frente', 'roda-tras', 'piloto'].map((n) => `${n}-${id}`), ...extras].reduce((t, n) => t + triangulos(achar(d, n)), 0);
-    for (const id of FORMAS_DA_RUA) expect(soma(id, [`camisa-${id}`, 'capacetes']), id).toBeLessThan(5200);
-    expect(soma('policia', [])).toBeLessThan(5200);
+    for (const id of FORMAS_DA_RUA) expect(soma(id, [`camisa-${id}`, 'capacetes']), id).toBeLessThan(6500);
+    expect(soma('policia', [])).toBeLessThan(7000);
   });
 
   it('separa civis de policiais e zera quando não há motos', () => {

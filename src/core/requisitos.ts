@@ -20,8 +20,8 @@ export function explicarFalha(erro: unknown, webgl2: boolean): Explicacao {
     return {
       titulo: 'Falta o 3D do navegador',
       texto:
-        'O jogo precisa do WebGL 2, que está desligado ou não existe neste navegador. Ligue a aceleração de hardware ' +
-        '(ou gráfica) nas configurações do navegador, atualize-o e abra o jogo de novo. Se não resolver, tente o Chrome, o Edge ou o Firefox.',
+        'O navegador não liberou a placa de vídeo (WebGL 2). Feche outros aplicativos e abas e tente de novo. Se continuar, ' +
+        'atualize o navegador e ligue a aceleração de hardware (ou gráfica) nas configurações dele, ou tente o Chrome, o Edge ou o Firefox.',
     };
   }
   const detalhe = erro instanceof Error ? erro.message : String(erro);

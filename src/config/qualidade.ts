@@ -128,8 +128,14 @@ export const AUTOMATICO = {
   quadroIgnorado: 0.25,
 } as const;
 
-/** Placa de vídeo perdida (comum no celular, ao trocar de aplicativo). */
+/** Placa de vídeo recusada ou perdida (comum no celular, com pouca memória ou ao trocar de aplicativo). */
 export const VIDEO = {
+  /** Esperas antes de cada pedido da placa ao abrir o jogo (ms). O primeiro é na hora. */
+  tentativas: [0, 250, 700, 1500, 2500] as readonly number[],
+  /** Quantas vezes a página se recarrega sozinha antes de mostrar o erro. */
+  recargas: 2,
+  /** Jogo aberto por este tempo sem cair = vídeo firme (ms). */
+  firme: 15000,
   /** Tempo, com o jogo na tela, à espera de o navegador devolvê-la; depois disso, só recarregando (ms). */
   espera: 6000,
 } as const;

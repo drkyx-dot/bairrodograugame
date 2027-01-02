@@ -46,9 +46,11 @@ const RECORTES = {
   tv: [576, 1536, 320, 180],
   numero: [576, 1716, 128, 76],
   relogio: [896, 1536, 128, 128],
+  tropa: [0, 1792, 704, 256],
+  ranking: [704, 1792, 320, 256],
 } as const;
 /** Altura do desenho dos cartazes, em pixels (a largura é 1024). */
-const ALTURA_ATLAS = 1792;
+const ALTURA_ATLAS = 2048;
 type Recorte = keyof typeof RECORTES;
 
 function circulo(c: CanvasRenderingContext2D, x: number, y: number, raio: number, cor: string): void {
@@ -200,6 +202,29 @@ function desenharAtlas(c: CanvasRenderingContext2D): void {
     for (let i = 0; i < 12; i++) circulo(c, l / 2 + Math.sin((i * Math.PI) / 6) * 44, a / 2 - Math.cos((i * Math.PI) / 6) * 44, i % 3 ? 2.5 : 4.5, '#22262a');
     linha('#22262a', 7, l / 2, a / 2, l / 2 + 20, a / 2 + 14);
     linha('#22262a', 4, l / 2, a / 2, l / 2, a / 2 - 38);
+  });
+  em('tropa', '#17181c', (l, a) => {
+    // Faixa pintada à mão, com o sete no meio de um raio de sol.
+    c.fillStyle = '#f2b705';
+    c.beginPath();
+    for (let i = 0; i < 32; i++) c.lineTo(568 + Math.cos((i / 16) * PI) * (i % 2 ? 84 : 116), a / 2 + Math.sin((i / 16) * PI) * (i % 2 ? 84 : 116));
+    c.fill();
+    circulo(c, 568, a / 2, 74, '#c92f2a');
+    texto('7', 568, a / 2 + 8, 138, '#fff8ec', 120);
+    texto('TROPA DO', 232, 104, 104, '#f2b705', 420);
+    texto('liga, enrola e dá risada', 232, 186, 34, '#fff8ec', 420, 'Rubik');
+    linha('#f2b705', 8, 12, 12, l - 12, 12, l - 12, a - 12, 12, a - 12, 12, 8);
+  });
+  em('ranking', '#fffaf0', (l) => {
+    c.fillStyle = '#c92f2a';
+    c.fillRect(0, 0, l, 56);
+    texto('QUADRO DA TROPA', l / 2, 31, 32, '#fffaf0', l - 20);
+    ['1º  Você (no grito)', '2º  Tonhão do Dominó', '3º  Dona Risadinha', '4º  O telefone vermelho'].forEach((t, i) => {
+      c.fillStyle = i % 2 ? '#fffaf0' : '#ffe9b8';
+      c.fillRect(0, 60 + i * 38, l, 38);
+      texto(t, l / 2, 80 + i * 38, 24, '#22262a', l - 24, 'Rubik');
+    });
+    texto('meta: rir até sexta', l / 2, 234, 24, '#c92f2a', l - 20);
   });
   em('letreiroOficina', '#12305c', (l, a) => {
     c.fillStyle = '#ffb21a';
@@ -595,6 +620,8 @@ function montarQg(o: Obra): void {
   // Parede do fundo.
   const fundo = -DZ + 0.02;
   o.cartaz('cortica', 3.2, 0, 2.15, fundo);
+  o.cartaz('tropa', 2.35, 0, 3.52, fundo);
+  o.cartaz('ranking', 1.5, 2.55, 3.45, fundo);
   o.cartaz('funcionario', 0.9, 2.55, 2.1, fundo);
   o.cartaz('calendario', 0.75, 3.6, 2.15, fundo);
   o.cartaz('silencio', 0.9, -2.55, 2.1, fundo);

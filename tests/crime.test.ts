@@ -234,7 +234,7 @@ describe('roubo, polícia e desmanche', () => {
     j.vida.encerrarPerseguicao();
     j.rodar(DT, {}, { entrar: true });
     expect(ligou).toBe(1);
-    j.sessao.receberGolpe({ tipo: 'sucesso', valor: 300 });
+    j.sessao.receberGolpe({ tipo: 'sucesso', valor: 300, perfeito: false });
     expect(j.sessao.dinheiro).toBe(300);
     j.sessao.receberGolpe({ tipo: 'denuncia', nome: 'Fulana' });
     expect(j.vida.procurado.nivel).toBe(2);

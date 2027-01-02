@@ -1,13 +1,15 @@
-import { BufferGeometry, Group, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Object3D } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Object3D } from 'three';
 import { MOTO as M } from '../config/ajustes';
 import { formaDaRua, FORMAS, raioPneu, type FormaMoto } from '../config/motos';
 import { PECAS_MOTO } from '../config/dano';
+import { DESENHO, MOTO_VISUAL } from '../config/motos-visual';
 import { semDano, temDano, type Dano } from '../gameplay/dano';
 import type { VisualMoto } from '../gameplay/garagem';
 import { compartilhar, descartar } from '../world/nivel';
-import { juntarComTinta, MaterialPaleta, type Tinta } from '../world/paleta';
+import { juntarComTinta, type Tinta } from '../world/paleta';
 import { recortar, type Trecho } from './amassar';
 import { APOIOS_PADRAO, apoiosDaForma, direcaoDaForma, type Apoios } from './garfo';
+import { MaterialMoto, type VidaDaMoto } from './material-moto';
 import { montarMoto, montarRoda, type MotoMontada, type PecaPronta } from './montar-moto';
 import type { PoseMoto } from './moto';
 import { PecasAmassadas, tortoDe, type TintasDoRisco, type Torto } from './moto-amassada';
@@ -19,7 +21,7 @@ const TINTAS = ['tinta', 'preto', 'metal', 'motor', 'farol', 'lanterna', 'detalh
 
 function tintasDe({ cor, roda, estilo }: VisualMoto): Tinta[] {
   const todas: Record<(typeof TINTAS)[number], Tinta> = {
-    tinta: { cor, aspereza: 0.3, metal: 0.15 },
+    tinta: { cor, aspereza: 0.26, metal: 0.15 },
     preto: { cor: '#24282c', aspereza: 0.75 },
     metal: { cor: '#b4bcc0', aspereza: 0.3, metal: 0.85 },
     motor: { cor: '#5a6167', aspereza: 0.5, metal: 0.6 },
@@ -58,13 +60,39 @@ const recortes = new Map<string, ReturnType<typeof recortar>>();
 
 /** Geometrias prontas de cada modelo: montar demora, então motos iguais dividem as mesmas, em qualquer cor. */
 const moldesProntos = new Map<string, Molde>();
-function pegarMolde(chave: string, criar: () => readonly PecaPronta[]): Molde {
+function pegarMolde(chave: string, criar: () => readonly PecaPronta[], topo: number | null = null): Molde {
   let pronto = moldesProntos.get(chave);
-  if (!pronto) moldesProntos.set(chave, (pronto = moldar(criar())));
+  if (!pronto) moldesProntos.set(chave, (pronto = moldar(criar(), topo)));
   return pronto;
 }
 
-function moldar(pecas: readonly PecaPronta[]): Molde {
+/**
+ * Completa o atributo `desenho` de cada peça: lugar no desenho, qual desenho e quanto de luz chega ali.
+ * `topo`: altura do banco; entre ele e o chão do motor, o miolo fica na sombra. Nas rodas, não há miolo.
+ */
+function acabar({ tinta, geometria: g }: PecaPronta, topo: number | null): void {
+  const pos = g.getAttribute('position');
+  let d = g.getAttribute('desenho') as BufferAttribute | undefined;
+  if (!d) {
+    const qual = tinta === 'tinta' || tinta === 'detalhe' ? DESENHO.pintura : DESENHO.liso;
+    const dados = new Float32Array(pos.count * 4);
+    for (let i = 0; i < pos.count; i++) dados.set([0, 0, qual, 1], i * 4);
+    g.setAttribute('desenho', (d = new BufferAttribute(dados, 4)));
+  }
+  if (topo === null || tinta === 'farol' || tinta === 'lanterna' || tinta === 'pisca') return;
+  const normal = g.getAttribute('normal');
+  const rampa = (a: number, b: number, v: number): number => Math.min(1, Math.max(0, (v - a) / (b - a)));
+  for (let i = 0; i < pos.count; i++) {
+    const [x, y, z] = [Math.abs(pos.getX(i)), pos.getY(i), pos.getZ(i)];
+    const fundo = rampa(0.15, 0.03, x) * rampa(0.22, 0.34, y) * rampa(topo - 0.02, topo - 0.12, y) * rampa(0.42, 0.25, z) * rampa(-0.75, -0.5, z);
+    // Embaixo do tanque e do banco, a face que olha para baixo quase não vê o céu.
+    const baixo = Math.max(0, -normal.getY(i)) * rampa(topo + 0.25, topo - 0.05, y) * 0.35;
+    d.setW(i, 1 - MOTO_VISUAL.miolo * Math.max(fundo * (1 - 0.6 * Math.abs(normal.getX(i))), baixo));
+  }
+}
+
+function moldar(pecas: readonly PecaPronta[], topo: number | null): Molde {
+  for (const p of pecas) if (p.tinta !== 'vidro') acabar(p, topo);
   const vidros = pecas.filter((p) => p.tinta === 'vidro').map(({ geometria }) => ({ geometria, tinta: 0 }));
   const trechos: Trecho[] = [];
   let [vertices, indices] = [0, 0];
@@ -109,6 +137,8 @@ export class ModeloMoto {
   private readonly forma: FormaMoto;
   private readonly rodaReta = new Vector3();
   private torto: Torto = RETO;
+  /** O modelo próprio (.glb) usa os materiais dele. */
+  private readonly material: MaterialMoto | null = null;
   /** Dano que ainda falta mostrar, uma parte por quadro. */
   private pendente: { dano: Dano; faltam: number } | null = null;
 
@@ -153,7 +183,7 @@ export class ModeloMoto {
       this.eixoDirecao = CIMA.clone().applyQuaternion(this.direcaoReta);
       return;
     }
-    const material = new MaterialPaleta(tintasDe(v));
+    const material = (this.material = new MaterialMoto(tintasDe(v)));
     const vestir = (m: Molde): Group => {
       const grupo = new Group();
       const por = (g: BufferGeometry, doQue: MeshStandardMaterial, nome = 'moto'): void => {
@@ -171,7 +201,7 @@ export class ModeloMoto {
     let pronta: MotoMontada | null = null;
     const montada = (): MotoMontada => (pronta ??= montarMoto(forma, v.escape));
     const amassavel = (qual: 'corpo' | 'frente', criar: () => readonly PecaPronta[]): Group => {
-      const molde = pegarMolde(`${chave} ${qual}`, criar);
+      const molde = pegarMolde(`${chave} ${qual}`, criar, qual === 'corpo' ? forma.banco.alto : null);
       const grupo = vestir(molde);
       this.partes.push({ qual, chave: `${chave} ${qual}`, malha: grupo.children[0] as Mesh, molde, amassada: null });
       return grupo;
@@ -257,6 +287,11 @@ export class ModeloMoto {
       };
     }
     return null;
+  }
+
+  /** Ponteiro do painel, luz de freio e borrão do pneu. */
+  mostrar(vida: VidaDaMoto): void {
+    this.material?.mostrar(vida);
   }
 
   atualizar(p: PoseMoto): void {

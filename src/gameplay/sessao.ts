@@ -402,7 +402,7 @@ export class Sessao {
     if (r.tipo !== 'desligou') this.qg.ligou();
     if (r.tipo === 'sucesso') {
       this.dinheiro += r.valor;
-      this.p.avisar(`Caiu na conversa! +${reais(r.valor)}`);
+      this.p.avisar(`${r.perfeito ? 'Golpe perfeito' : 'Caiu na conversa'}! +${reais(r.valor)}`);
       this.p.carreira.contar('golpes');
     } else if (r.tipo === 'denuncia') {
       this.p.vida?.procurado.denunciar('golpe');
@@ -547,7 +547,7 @@ export class Sessao {
       bonus: m.bonus,
       recorde: this.p.carreira.progresso.estatisticas.grauTempo,
       trabalho: this.dadosTrabalho(),
-      desafio: this.textoDesafio(),
+      desafio: this.proximoDesafio(),
       dica: this.dica(fazer),
       acao: porToque() ? this.acaoDoToque(fazer) : '',
       estrago: this.modo === 'moto' || this.modo === 'carro' ? estadoGeral(this.danoAtual()) : 0,
@@ -583,10 +583,11 @@ export class Sessao {
     while (procurado && procurado.nivel < estrelas) procurado.denunciar('desordem');
   }
 
-  private textoDesafio(): string {
+  private proximoDesafio(): DadosPainel['desafio'] {
     const proximo = this.p.carreira.proximo;
-    if (!proximo) return 'Todos os desafios cumpridos';
-    return `Desafio: ${proximo.desafio.nome} (${reais(proximo.desafio.premio)})`;
+    if (!proximo) return null;
+    const { desafio, feito } = proximo;
+    return { nome: desafio.nome, premio: desafio.premio, parte: feito / desafio.meta };
   }
 
   /** Acelerador atual, para o som do motor. */

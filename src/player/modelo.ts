@@ -40,6 +40,9 @@ export interface Aparencia {
   casco?: 'fechado' | 'aberto' | 'trilha';
 }
 
+/** O que ele faz durante a ligação do QG. */
+export type GestoLigacao = 'espera' | 'ouve' | 'fala' | 'comemora' | 'apavora';
+
 /** Uma parte do corpo que o ragdoll transforma em corpo físico. */
 export interface Parte {
   grupo: Object3D;
@@ -120,6 +123,7 @@ const TINTAS = [
   'friso', 'frisoCasco', 'oculos', 'corrente', 'labio', 'branco',
 ] as const;
 export type NomeTinta = (typeof TINTAS)[number];
+export const numeroDaTinta = (nome: NomeTinta): number => TINTAS.indexOf(nome);
 
 /** A cor da pele, mais escura e avermelhada. */
 const corDoLabio = (pele: string): string => `#${new Color(pele).lerp(new Color('#7a2b2b'), 0.38).getHexString()}`;
@@ -178,7 +182,7 @@ function pegarMolde(parte: NomeParte, forma: Forma): BufferGeometry {
   const chave = [parte, parte === 'corpo' && corpoLeve, ...DEPENDE[parte].map((k) => forma[k])].join(' ');
   let pronto = moldesProntos.get(chave);
   if (!pronto) {
-    pronto = parte === 'corpo' ? montarCorpo(forma, TINTAS, corpoLeve) : costurar(parte, forma);
+    pronto = parte === 'corpo' ? montarCorpo(forma, TINTAS, corpoLeve ? 'leve' : 'completo') : costurar(parte, forma);
     moldesProntos.set(chave, pronto);
   }
   return pronto;
@@ -306,6 +310,9 @@ export class ModeloPersonagem {
   private balanco = 0;
   private noAr = 0;
   private tempo = 0;
+  /** Celular na mão, criado na primeira ligação. */
+  private aparelho: Mesh | null = null;
+  private readonly maosAgora = [new Vector3(), new Vector3()] as const;
   /** Como o corpo estava quando começou a levantar. */
   private caido: { roteiro: readonly Quadro[]; partes: { pos: Vector3; rot: Quaternion }[] } | null = null;
 
@@ -394,6 +401,29 @@ export class ModeloPersonagem {
     this.bone.geometry = pegarMolde('bone', forma);
     this.capacete.geometry = pegarMolde('capacete', forma);
     for (const m of [this.material, this.materialCabeca]) m.pintar(tintasDe(aparencia));
+  }
+
+  /**
+   * O corpo na pose de agora, com poucas faces e sem esqueleto: para quem é desenhado aos montes, como os pilotos do
+   * trânsito. Cada vértice traz `tinta` (ver `numeroDaTinta`) e `sombra`. Quem chama é dono da geometria.
+   */
+  copiarPose(aparencia: Aparencia): BufferGeometry {
+    const molde = montarCorpo(formaDe(aparencia), TINTAS, 'longe');
+    const vestido = this.corpo.geometry;
+    this.corpo.geometry = molde;
+    this.raiz.updateMatrixWorld(true);
+    const g = molde.clone();
+    const pos = g.getAttribute('position');
+    const p = new Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      this.corpo.applyBoneTransform(i, p.fromBufferAttribute(pos, i));
+      pos.setXYZ(i, p.x, p.y, p.z);
+    }
+    this.corpo.geometry = vestido;
+    molde.dispose();
+    for (const nome of ['skinIndex', 'skinWeight']) g.deleteAttribute(nome);
+    g.computeVertexNormals();
+    return g;
   }
 
   /** Luz das lâmpadas em volta dele, de 0 a 1. */
@@ -527,6 +557,73 @@ export class ModeloPersonagem {
   telefonar(): void {
     const direito = this.bracos.find((b) => b.lado < 0);
     if (direito) alcancar(direito.ombro, direito.cotovelo, new Vector3(-0.17, 0.69, 0.06), BRACO, -1);
+  }
+
+  /**
+   * Ligação do QG: celular na orelha e a outra mão gesticulando. `pulo`: altura do pulo agora (m), na comemoração.
+   * Troca os gestos aos poucos. Chame com a raiz já no lugar.
+   */
+  ligacao(gesto: GestoLigacao, t: number, pulo: number, dt: number): void {
+    this.animar(0, true, dt);
+    this.comCelular(true);
+    const [dir, esq] = [this.bracos.find((b) => b.lado < 0), this.bracos.find((b) => b.lado > 0)];
+    if (!dir || !esq) return;
+    const onda = Math.sin;
+    const orelha: P3 = [-0.172, 0.615, 0.05];
+    const poses: Record<GestoLigacao, readonly [P3, P3]> = {
+      espera: [orelha, [0.3, 0.06, 0.12]],
+      ouve: [orelha, [0.27 + onda(t * 1.3) * 0.02, 0.12 + onda(t * 1.7) * 0.03, 0.26]],
+      fala: [orelha, [0.3 + onda(t * 3.1) * 0.12, 0.34 + onda(t * 4.7 + 1) * 0.15, 0.33 + onda(t * 2.3) * 0.08]],
+      comemora: [[-0.3, 0.93 + onda(t * 9) * 0.06, 0.1], [0.32, 0.93 + onda(t * 9 + 1) * 0.06, 0.1]],
+      apavora: [[-0.17, 0.82 + onda(t * 14) * 0.012, 0.06], [0.17, 0.82 + onda(t * 14 + 2) * 0.012, 0.06]],
+    };
+    const k = suavizar(gesto === 'fala' ? 9 : 7, dt);
+    [dir, esq].forEach((braco, i) => {
+      const mao = this.maosAgora[i]!;
+      const alvo = new Vector3(...poses[gesto][i]!);
+      if (mao.lengthSq() === 0) mao.copy(alvo);
+      else mao.lerp(alvo, k);
+      alcancar(braco.ombro, braco.cotovelo, mao, BRACO, -1);
+    });
+    // Palma para cima e solta enquanto explica; punho firme na festa.
+    esq.mao.rotation.set(gesto === 'fala' ? -0.35 + onda(t * 4.7) * 0.3 : -0.08, gesto === 'fala' ? -0.9 : 0, 0);
+    const festa = gesto === 'comemora';
+    this.tronco.rotation.y = onda(t * 1.1) * (gesto === 'fala' ? 0.16 : 0.07);
+    this.tronco.rotation.x = festa ? -0.06 : gesto === 'apavora' ? 0.16 : 0.04 + onda(t * 2.1) * 0.02;
+    this.cabeca.rotation.set(
+      festa ? -0.22 + onda(t * 9) * 0.07 : gesto === 'ouve' ? 0.05 + Math.max(0, onda(t * 2.6)) * 0.1 : onda(t * 3.7) * 0.06,
+      gesto === 'apavora' ? onda(t * 8) * 0.3 : onda(t * 0.9) * 0.12, festa ? onda(t * 4.5) * 0.1 : gesto === 'apavora' ? 0 : 0.09,
+    );
+    // No pulo, o corpo todo sobe e os joelhos dobram.
+    const dobra = Math.min(1, pulo / 0.2);
+    for (const perna of this.pernas) {
+      perna.quadril.rotation.x = -0.75 * dobra;
+      perna.joelho.rotation.x = 1.35 * dobra;
+      this.assentarPe(perna, 0.5 * dobra);
+    }
+    this.raiz.position.y += pulo;
+  }
+
+  /** Mostra ou guarda o celular da mão direita. */
+  comCelular(sim: boolean): void {
+    if (!sim) {
+      if (this.aparelho) this.aparelho.visible = false;
+      for (const mao of this.maosAgora) mao.set(0, 0, 0);
+      return;
+    }
+    if (!this.aparelho) {
+      const geometria = juntarComTinta([
+        { geometria: new BoxGeometry(0.074, 0.152, 0.01), tinta: numeroDaTinta('casco') },
+        { geometria: new BoxGeometry(0.068, 0.144, 0.004).translate(0, 0, 0.006), tinta: numeroDaTinta('visor') },
+      ]);
+      this.aparelho = new Mesh(geometria, this.materialCabeca);
+      this.aparelho.name = 'corpo-celular';
+      this.aparelho.castShadow = true;
+      this.aparelho.position.set(0.028, -0.11, 0.02);
+      this.aparelho.rotation.set(0, 1.2, -0.12);
+      this.bracos.find((b) => b.lado < 0)?.mao.add(this.aparelho);
+    }
+    this.aparelho.visible = true;
   }
 
   /** Braço direito erguido, com a palma para a frente, balançando de leve. Chame depois de `animar`. */

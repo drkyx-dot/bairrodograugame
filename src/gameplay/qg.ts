@@ -1,28 +1,15 @@
-import { QG as K } from '../config/golpes';
+import { QG as K, type Historia } from '../config/golpes';
 
 /** Quanto a pessoa já sabe da "profissão": sobe a cada ligação bem-sucedida. */
-export function maestria(golpes: number): { nivel: number; nome: string; faltam: number | null; premio: [number, number] } {
+export function maestria(golpes: number): { nivel: number; nome: string; faltam: number | null } {
   let nivel = 0;
   while (nivel + 1 < K.maestria.length && golpes >= K.maestria[nivel + 1]!.golpes) nivel++;
-  const t = nivel / (K.maestria.length - 1);
   const proxima = K.maestria[nivel + 1];
-  return {
-    nivel,
-    nome: K.maestria[nivel]!.nome,
-    faltam: proxima ? proxima.golpes - golpes : null,
-    premio: [
-      Math.round(K.pisoInicial + (K.pisoFinal - K.pisoInicial) * t),
-      Math.round(K.tetoInicial + (K.tetoFinal - K.tetoInicial) * t),
-    ],
-  };
+  return { nivel, nome: K.maestria[nivel]!.nome, faltam: proxima ? proxima.golpes - golpes : null };
 }
 
-/** Histórias mais difíceis chegam mais perto do teto. */
-export function premioDaHistoria(dificuldade: 1 | 2 | 3, golpes: number): [number, number] {
-  const [piso, teto] = maestria(golpes).premio;
-  const cem = (v: number): number => Math.round(v / 100) * 100;
-  return [cem(piso), cem(piso + (teto - piso) * (K.partePorDificuldade[dificuldade] ?? 1))];
-}
+/** Quantas ligações faltam dar certo para este golpe aparecer liberado na grade. Zero = já pode. */
+export const faltamPara = (h: Historia, golpes: number): number => Math.max(0, (K.maestria[h.nivel]?.golpes ?? 0) - golpes);
 
 export type RespostaQg = 'ligar' | 'avisar' | 'invadido' | 'fechado';
 

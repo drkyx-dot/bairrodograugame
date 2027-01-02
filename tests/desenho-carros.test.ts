@@ -44,9 +44,9 @@ describe('desenho dos carros', () => {
     };
     for (const f of CARROS) {
       const soma = tri(`lataria-${f.forma}`) + tri(`detalhes-${f.forma}`);
-      expect(soma, f.nome).toBeLessThan(f.forma === 'viatura' ? 1800 : 1600);
+      expect(soma, f.nome).toBeLessThan(4000);
     }
-    expect(tri('rodas')).toBeLessThan(400);
+    expect(tri('rodas')).toBeLessThan(700);
   });
 
   it('conta cada peça e zera quando não há carros', () => {

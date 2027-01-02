@@ -18,7 +18,7 @@
 #gps i { overflow: hidden; text-overflow: ellipsis; }
 #gps em { flex: none; }
 /* Em tela estreita, sobe para não encostar no medidor; o diálogo ocupa o lugar dele. */
-@media (max-width: 1380px) { #gps { left: 20px; bottom: 222px; } }
+@media (max-width: 1440px) { #gps { left: 20px; bottom: 222px; } }
 #interface:has(#dialogo:not([hidden])) #gps { display: none; }
 
 #mapa-grande { position: fixed; inset: 0; display: flex; background: #0d2f33; color: var(--cal); }

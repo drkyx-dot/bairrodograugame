@@ -3,7 +3,7 @@
 Uma fase por vez. Cada fase só termina com `npm run build` e `npm test` sem erros.
 A próxima começa quando você escrever "próxima fase".
 
-**Situação atual:** fases 1 a 10, rodada "mundo vivo" e etapas 1, 2, 3 e 5 do visual prontas; aguardam seu teste. Jogo no celular pronto para testar no aparelho. Próxima: etapa 4 do visual (motos).
+**Situação atual:** fases 1 a 10, rodada "mundo vivo", golpes do QG refeitos e etapas 1 a 6 do visual prontas; aguardam seu teste. Próxima: etapa 7 do visual (natureza).
 
 ## Fase 1: Base (pronta)
 - [x] Projeto com Vite, TypeScript strict, Three.js, Rapier e Vitest
@@ -56,7 +56,7 @@ A próxima começa quando você escrever "próxima fase".
 - [x] Motoqueiros caem, levantam e voltam para a moto; a moto caída pode ser roubada
 - [x] Bloqueios a partir de 3 estrelas, com viaturas, cones e cavaletes que voam
 - [x] Delegacia: boletim, multas por crime, R$ 800 sem CNH, e balcão para tirar a CNH
-- [x] Golpes de R$ 1 mil a R$ 20 mil pela maestria, com espera e invasão da PF
+- [x] Golpes do QG: grade com 8, de R$ 1 mil a R$ 5 milhões, liberados pela maestria; ligação com o personagem gesticulando, comemoração da Tropa do 7 e mais R$ 1.000 no golpe perfeito; espera e invasão da PF continuam
 - [x] 15 motos (10 novas) e som próprio por cilindrada, cilindros e marcha
 
 ## Fase 7: Missões (pronta)
@@ -102,6 +102,8 @@ A próxima começa quando você escrever "próxima fase".
 - [x] Controles de toque para andar, moto, grau e carro, com tamanho, transparência, canhoto e vibração nas opções
 - [x] Telas ajustadas de 320x568 a 1366x1024, com convite para tela cheia e para girar o aparelho
 - [x] Qualidade "Muito baixa" e escolha automática da qualidade no celular
+- [x] Erro de WebGL ao abrir em alguns celulares: o jogo insiste e, se preciso, recarrega sozinho (falta confirmar nos aparelhos que davam erro)
+- [x] HUD novo: painel da moto com equilíbrio, giro, velocidade e marcha juntos; ícones, avisos em placa e recorde do grau
 - [ ] Conferir em celular de verdade: velocidade, sensação do grau no dedo, iPhone
 
 ## Depois da fase 10: visual mais realista, em etapas
@@ -109,13 +111,18 @@ Uma etapa por vez, com fotos de antes e depois e a mesma meta de FPS. A ordem po
 - [x] Etapa 1, luz e céu: nuvens, reflexo do céu nos materiais, sombra de contato, cores e exposição por hora do dia
 - [x] Etapa 2, chão: asfalto gasto com remendos e rachaduras, calçada, meio-fio, poças e sujeira
 - [x] Etapa 3, casas: reboco, tijolo aparente, telhas, portões, janelas com fundo, fios e caixas-d'água
-- [ ] Etapa 4, motos: reflexo na pintura e no metal, desenho do pneu, painel e luzes com mais detalhe
-- [x] Etapa 5, pessoas: esqueleto com punho e tornozelo, corpo em uma malha só que dobra nas juntas, roupa com dobras, rosto e mãos (falta levar ao piloto das motos do trânsito, que ainda é o simples)
-- [ ] Etapa 6, carros e viaturas: carroceria, vidro, rodas e interior
+- [x] Etapa 4, motos: verniz que espelha o céu, sulcos do pneu, disco furado, corrente, farol com refletor, luz de freio, painel que funciona, tampas arredondadas, cabos e parafusos; pilotos do trânsito com o corpo novo
+- [x] Etapa 5, pessoas: esqueleto com punho e tornozelo, corpo em uma malha só que dobra nas juntas, roupa com dobras, rosto e mãos
+- [x] Etapa 6, carros e viaturas: lataria curva com verniz e poeira, vidro que reflete, para-choque e faróis com desenho, placa, rodas de liga, viatura com quebra-mato, antena e farol de busca
 - [ ] Etapa 7, natureza: árvores, grama, serra, mar e areia
 - [ ] Etapa 8, clima e efeitos: chuva, neblina, fumaça, poeira e luzes da noite
 
 ## Decisões
+- Golpes: valor, dificuldade, maestria exigida, rosto e reações de cada um ficam em `config/golpes.ts`. Os imprevistos entram no meio de qualquer ligação. A cena usa o QG de verdade: `TelefoneUI.encenar` põe o personagem atrás da mesa e a câmera de frente.
+- Carros: tudo que é preso na carroceria passa por `moldar` (`vehicles/molde-carro.ts`), que curva a chapa sem mudar as medidas da ficha. O alfa da cor diz do que a peça é feita (`FEITIO`, em `config/carros-visual.ts`).
+- Vídeo: `core/video.ts` pede o WebGL até 5 vezes, com pedidos mais leves, antes de montar o jogo; o Three.js recebe o mesmo contexto. Se cair antes de jogar, a página se recarrega até 2 vezes (contadas só na aba) e na última abre na qualidade muito baixa.
+- HUD: `ui/painel.ts` e `ui/painel.css`; no toque, `jogo-celular.css` muda lugar e tamanho. Os estados são atributos `data-` no painel (modo, zona, situação).
+- Motos: cada vértice diz que desenho leva (`desenho`, em `config/motos-visual.ts`) e `vehicles/material-moto.ts` desenha na placa de vídeo, sem imagens. No trânsito, o alfa da cor guarda a aspereza da peça.
 - Chão e paredes: o desgaste é calculado no shader pelo lugar no mundo (`chao-material.ts`, `fachada-material.ts`), sem imagem que se repita. O tipo de cada face vai no atributo `superficie`, e a quadra continua em poucos desenhos.
 - Pessoas: `player/corpo.ts` monta o corpo a partir das medidas de `config/corpo.ts`. Os ossos seguem a ordem de `OSSOS`; a queda usa só os nove maiores.
 - Troca de qualidade: `qualidadeDoChao`, `qualidadeDasFachadas` e `qualidadeDasPessoas` são chamadas juntas em `main.ts`. Pessoas que já estão na rua mudam de detalhe só quando renascem ou trocam de roupa.

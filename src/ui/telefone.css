@@ -1,55 +1,84 @@
 #telefone {
-  position: fixed; inset: 0; display: flex; padding: 20px; overflow: auto;
-  background: #0d2f33b8; color: var(--tinta);
+  position: fixed; inset: 0; display: flex; align-items: center; padding: 20px; overflow: hidden;
+  background: linear-gradient(90deg, #0d2f33cc, #0d2f3399 48%, #0d2f3300 72%); color: var(--tinta);
 }
 #telefone h2 { margin: 0; font: 400 32px/1.08 "Lilita One", Rubik, sans-serif; }
 #telefone p { margin: 0; }
-.tel-mesa { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 18px; width: 100%; max-width: 1060px; margin: auto; align-items: start; }
+.tel-painel { position: relative; width: 58%; max-width: 760px; max-height: 100%; padding: 22px 24px; overflow: auto; border-radius: 18px; background: var(--cal); }
+#telefone button { font: 400 21px "Lilita One", Rubik, sans-serif; padding: 11px 24px; border: 0; border-radius: 10px; background: var(--tinta); color: #fff; cursor: pointer; }
+#telefone button:hover { background: #17474d; }
+#telefone button:focus-visible { outline: 3px solid var(--sol); outline-offset: 2px; }
+#telefone button.tel-desligar { padding: 8px 18px; background: #c43a20; font-size: 18px; }
+#telefone button.tel-desligar:hover { background: #a52f18; }
+#telefone kbd {
+  display: inline-block; min-width: 26px; padding: 1px 7px; border-radius: 6px; background: #ffffff2e; color: inherit;
+  font: 600 14px/1.5 Rubik, sans-serif; text-align: center;
+}
+#telefone [data-acao] kbd { margin-left: 8px; }
+.tel-rosto { display: block; overflow: hidden; border-radius: 50%; }
+.tel-rosto svg { display: block; width: 100%; height: 100%; }
+.tel-rosto .humor-bom, .tel-rosto .humor-ruim, [data-humor=bom] .tel-topo .humor-neutro, [data-humor=ruim] .tel-topo .humor-neutro { display: none; }
+[data-humor=bom] .tel-topo .humor-bom, [data-humor=ruim] .tel-topo .humor-ruim { display: inline; }
 
-/* Ficha de papel presa na mesa. */
-.tel-ficha {
-  position: relative; display: grid; gap: 10px; margin-top: 30px; padding: 22px 20px 18px; border-radius: 0 12px 12px 12px;
-  background: #ffe9b8;
+/* Grade de golpes. */
+#telefone header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px; }
+.tel-saldo { font: 400 22px "Lilita One", Rubik, sans-serif; color: #0f7a57; }
+.tel-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+#telefone .tel-grade button {
+  position: relative; display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px 30px 8px 9px;
+  border: 2px solid #0d2f3330; border-radius: 14px; background: #fff; color: var(--tinta); font: 400 14px/1.25 Rubik, sans-serif; text-align: left;
 }
-.tel-aba {
-  position: absolute; left: 0; bottom: 100%; padding: 6px 18px 4px; border-radius: 10px 10px 0 0;
-  background: #ffe9b8; font: 400 16px "Lilita One", Rubik, sans-serif;
-}
-.tel-ficha h2 { font-size: 27px; }
-.tel-nome { font-weight: 600; font-size: 18px; }
-.tel-premio { font-weight: 600; }
-.tel-ficha small { font-size: 13px; line-height: 1.35; }
-.tel-barra { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
-.tel-barra i { display: block; height: 14px; overflow: hidden; border-radius: 7px; background: #0d2f3330; }
+#telefone .tel-grade button:hover:enabled { border-color: var(--tinta); background: #fff6df; }
+#telefone .tel-grade button:disabled { background: #0d2f3310; cursor: default; }
+.tel-grade button:disabled .tel-rosto { filter: grayscale(1) brightness(.45); }
+.tel-grade .tel-rosto { width: 54px; height: 54px; }
+.tel-carta { display: grid; gap: 1px; }
+.tel-carta b { font: 400 18px/1.1 "Lilita One", Rubik, sans-serif; }
+.tel-carta em { font-style: normal; font-weight: 600; font-size: 15px; color: #0f7a57; }
+.tel-grade button:disabled em { color: inherit; }
+.tel-carta small { font-size: 13px; }
+.tel-carta em, .tel-carta small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#telefone .tel-grade kbd { position: absolute; top: 7px; right: 7px; background: #0d2f3318; }
+.tel-nivel { position: absolute; right: 11px; bottom: 10px; display: grid; gap: 2px; }
+.tel-nivel i { width: 12px; height: 4px; border-radius: 2px; background: #0d2f3326; }
+.tel-nivel i.sim { background: var(--sol); }
+.tel-nivel i:nth-child(1) { order: 4; } .tel-nivel i:nth-child(2) { order: 3; } .tel-nivel i:nth-child(3) { order: 2; }
+#telefone footer { display: flex; align-items: center; gap: 16px; }
+#telefone footer button { flex: none; }
+#telefone footer small { font-size: 13px; line-height: 1.35; }
+
+.tel-painel ul { display: grid; gap: 10px; margin: 16px 0 22px; padding-left: 20px; font-size: 17px; }
+.tel-painel mark { padding: 0 4px; border-radius: 4px; background: #ffd34d; color: inherit; font-weight: 600; }
+
+/* Quem está do outro lado da linha. */
+.tel-topo { display: grid; grid-template-columns: 84px minmax(0, 1fr) minmax(130px, 34%); gap: 14px; align-items: center; }
+.tel-topo .tel-rosto { width: 84px; height: 84px; box-shadow: 0 0 0 4px #14936a; }
+[data-humor=ruim] .tel-topo .tel-rosto { box-shadow: 0 0 0 4px var(--sol); }
+[data-na=chamando] .tel-topo .tel-rosto { animation: tel-toca .65s ease-in-out infinite alternate; }
+@keyframes tel-toca { to { box-shadow: 0 0 0 13px #14936a00, 0 0 0 4px #14936a; rotate: 3deg; } }
+.tel-quem { display: grid; }
+.tel-quem b { font: 400 22px/1.1 "Lilita One", Rubik, sans-serif; }
+.tel-quem small { font-size: 14px; line-height: 1.3; }
+.tel-quem span { font-size: 14px; font-weight: 600; color: #0f7a57; font-variant-numeric: tabular-nums; }
+.tel-medidas { display: grid; gap: 7px; }
+.tel-barra { display: grid; gap: 3px; font-size: 13px; font-weight: 600; }
+.tel-barra i { display: block; height: 11px; overflow: hidden; border-radius: 6px; background: #0d2f3330; }
 .tel-barra b { display: block; width: 0; height: 100%; background: #14936a; transition: width .25s; }
 .tel-barra.ruim b { background: var(--sol); }
-.tel-etapa { font-size: 14px; }
 
-.tel-corpo { padding: 26px 28px; border-radius: 18px; background: var(--cal); }
-.tel-corpo ul { display: grid; gap: 10px; margin: 16px 0 22px; padding-left: 20px; font-size: 17px; }
-.tel-corpo mark { padding: 0 4px; border-radius: 4px; background: #ffd34d; color: inherit; font-weight: 600; }
-
-.tel-eu { display: grid; gap: 3px; margin-left: 12% !important; padding: 10px 16px; border-radius: 14px 14px 2px 14px; background: #17a7a026; font-size: 15px; }
-.tel-eu q { quotes: none; }
-.tel-eu span, .tel-fala > span { font-size: 13px; font-weight: 600; }
-.tel-fala {
-  min-height: 112px; margin: 12px 8% 14px 0; padding: 12px 18px 14px; border-radius: 14px 14px 14px 2px;
-  background: var(--tinta); color: #fff;
-}
+.tel-dica { margin-top: 18px !important; font-weight: 600; }
+.tel-abertura { margin: 8px 0 20px !important; padding: 16px 20px; border-radius: 14px 14px 14px 2px; background: #17a7a026; font-size: 21px; line-height: 1.4; }
+.tel-pe { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
+.tel-fala { min-height: 92px; margin: 16px 0 12px; padding: 13px 18px; border-radius: 2px 14px 14px 14px; background: var(--tinta); color: #fff; }
 .tel-fala p { font-size: 21px; line-height: 1.4; }
 .tel-fala mark { color: var(--tinta); }
 .tel-fala p i { font-style: normal; opacity: 0; }
 .tel-fala p i.dita { opacity: 1; }
 .tel-fala .tel-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-
 .tel-tempo { height: 10px; overflow: hidden; border-radius: 5px; background: #0d2f3322; }
 .tel-tempo b { display: block; height: 100%; background: #14936a; transform-origin: left; }
 .tel-tempo b.pouco { background: var(--sol); }
-
-.tel-opcoes { display: grid; gap: 8px; margin: 14px 0; }
-#telefone button { font: 400 21px "Lilita One", Rubik, sans-serif; padding: 11px 24px; border: 0; border-radius: 10px; background: var(--tinta); color: #fff; cursor: pointer; }
-#telefone button:hover { background: #17474d; }
-#telefone button:focus-visible { outline: 3px solid var(--sol); outline-offset: 2px; }
+.tel-opcoes { display: grid; gap: 8px; margin: 12px 0; }
 #telefone .tel-opcoes button {
   display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; min-height: 48px; padding: 9px 14px;
   border: 2px solid #0d2f3340; background: #fff; color: var(--tinta); font: 400 16px/1.35 Rubik, sans-serif; text-align: left;
@@ -58,23 +87,56 @@
 #telefone .tel-opcoes button[aria-disabled=true] { cursor: default; opacity: .55; }
 #telefone .tel-opcoes button.certa { opacity: 1; border-color: #14936a; background: #d3f2e3; }
 #telefone .tel-opcoes button.errada { opacity: 1; border-color: var(--sol); background: #ffdcd4; }
-#telefone kbd {
-  display: inline-block; min-width: 26px; padding: 1px 7px; border-radius: 6px; background: #ffffff2e; color: inherit;
-  font: 600 14px/1.5 Rubik, sans-serif; text-align: center;
-}
-#telefone [data-acao] kbd { margin-left: 8px; }
 #telefone .tel-opcoes kbd { background: var(--tinta); color: #fff; }
-#telefone button.tel-desligar { padding: 8px 18px; background: #c43a20; font-size: 18px; }
-#telefone button.tel-desligar:hover { background: #a52f18; }
 
-.tel-valor { margin: 8px 0 !important; font: 400 54px "Lilita One", Rubik, sans-serif; }
+.tel-valor { margin: 8px 0 !important; font: 400 54px/1.1 "Lilita One", Rubik, sans-serif; }
+.tel-bonus { margin-bottom: 8px !important; font-weight: 600; color: #0f7a57; }
+.tel-bonus:empty { display: none; }
 [data-tela=resultado] button { margin-top: 22px; }
+
+/* O que ele diz, embaixo dele. */
+.tel-legenda {
+  position: absolute; right: 2.5%; bottom: 7%; width: fit-content; max-width: 36%; padding: 8px 16px; border-radius: 10px;
+  background: #0d1f22d9; color: #fff; font-size: 18px; line-height: 1.35; text-align: center; text-wrap: balance;
+}
+.tel-legenda:empty { display: none; }
+.tel-legenda.festa { padding: 12px 20px; background: #f2b705; color: var(--tinta); font: 400 28px/1.15 "Lilita One", Rubik, sans-serif; animation: tel-festa .5s ease-in-out infinite alternate; }
+@keyframes tel-festa { from { rotate: -1.5deg; } to { rotate: 1.5deg; scale: 1.04; } }
+.tel-notas { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.tel-notas i {
+  position: absolute; top: -40px; padding: 3px 12px; border: 2px solid #0f7a57; border-radius: 4px; background: #bfe8c9; color: #0f5a41;
+  font: 600 14px Rubik, sans-serif; animation: tel-nota linear infinite;
+}
+@keyframes tel-nota { from { transform: translateY(0) rotate(-20deg) rotateX(0); } to { transform: translateY(110vh) rotate(200deg) rotateX(720deg); } }
 
 /* Telas grandes: aumenta tudo junto. */
 @media (min-width: 1600px) and (min-height: 900px) {
-  .tel-mesa { zoom: 1.35; }
+  .tel-painel { width: 43%; zoom: 1.25; }
+  [data-na=grade] .tel-painel { width: 46%; }
+  .tel-legenda { font-size: 24px; }
+  .tel-legenda.festa { font-size: 38px; }
 }
-@media (max-width: 860px) {
-  .tel-mesa { grid-template-columns: 1fr; }
+/* Janela baixa ou estreita: cabe tudo sem rolar durante a ligação. */
+@media (max-height: 640px) {
+  .tel-painel { padding: 14px 18px; }
+  .tel-grade { gap: 7px; margin: 9px 0; }
+  .tel-grade .tel-rosto { width: 46px; height: 46px; }
+  #telefone .tel-grade button { grid-template-columns: 46px minmax(0, 1fr); padding-block: 6px; }
+  .tel-topo { grid-template-columns: 60px minmax(0, 1fr) minmax(120px, 32%); }
+  .tel-topo .tel-rosto { width: 60px; height: 60px; }
+  .tel-fala { min-height: 68px; margin: 10px 0 8px; padding: 8px 14px; }
+  .tel-fala p, .tel-abertura { font-size: 18px; line-height: 1.35; }
+  .tel-opcoes { gap: 6px; margin: 8px 0; }
+  #telefone .tel-opcoes button { min-height: 42px; padding-block: 5px; font-size: 15px; line-height: 1.25; }
 }
-@media (prefers-reduced-motion: reduce) { .tel-barra b { transition: none; } }
+/* Em pé: ele aparece em cima e o painel fica embaixo. */
+@media (orientation: portrait) {
+  #telefone { align-items: flex-end; background: linear-gradient(0deg, #0d2f33cc, #0d2f3300 75%); }
+  .tel-painel { width: 100%; max-width: none; max-height: 66%; }
+  .tel-legenda { top: 4%; right: 5%; bottom: auto; left: 5%; max-width: none; margin: 0 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tel-barra b { transition: none; }
+  .tel-legenda.festa, .tel-notas i, [data-na=chamando] .tel-topo .tel-rosto { animation: none; }
+  .tel-notas { display: none; }
+}

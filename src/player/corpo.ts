@@ -172,8 +172,9 @@ export function cabeloRente(folga: number): BufferGeometry {
 }
 
 /** Tudo o que se vê do corpo, em uma peça só presa ao esqueleto. */
-export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], leve = false): BufferGeometry {
-  M = leve ? MALHA_CORPO.leve : MALHA_CORPO.completo;
+export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], detalhe: keyof typeof MALHA_CORPO = 'completo'): BufferGeometry {
+  M = MALHA_CORPO[detalhe];
+  const longe = detalhe === 'longe';
   const prontas: BufferGeometry[] = [];
   const p = new Vector3();
   const por = (g: BufferGeometry, tinta: NomeTinta, pesos: Pesos | ((v: Vector3) => Pesos), sombra?: (v: Vector3) => number): void => {
@@ -245,7 +246,7 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], leve = false
     por(tubo(perfil, { lados: M.tronco, dobras, semente: 1.3, quina: 2.25, comeco: 'barra' }), 'camisa', pesoCamisa, sombraTronco);
   }
   if (molde === 'faixa') faixa(1.1, 1.29, 'faixa');
-  if (molde === 'camiseta') faixa(1.17, 1.225, 'faixa');
+  if (molde === 'camiseta' && !longe) faixa(1.17, 1.225, 'faixa');
   if (molde === 'time') faixa(1.09, 1.29, 'faixa');
   if (molde === 'listrada') for (const y of [0.98, 1.06, 1.14, 1.22, 1.3]) faixa(y, y + 0.034, 'faixa');
   const gola = (tinta: NomeTinta, grossura: number): void =>
@@ -275,7 +276,7 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], leve = false
     }
     dura(new CylinderGeometry(0.08, 0.096, 0.07, 20, 2, true, Math.PI * 0.17, Math.PI * 1.66), 'camisa', OSSOS.tronco, 0, 1.49, -0.006);
     dura(new TorusGeometry(0.08, 0.009, 6, 22, Math.PI * 1.66).rotateX(Math.PI / 2).rotateY(Math.PI * 1.33), 'camisa', OSSOS.tronco, 0, 1.525, -0.006);
-  } else if (molde !== 'regata') gola('faixa', 0.0115);
+  } else if (molde !== 'regata' && !longe) gola('faixa', 0.0115);
   if (f.corrente) {
     const solta = grosso ? 0.014 : 0;
     dura(new TorusGeometry(0.088, 0.0055, 6, 30), 'corrente', OSSOS.tronco, 0, 1.4, 0.046 + solta, [Math.PI / 2 + 0.68, 0, 0], [1, 1.12, 1]);
@@ -320,7 +321,7 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], leve = false
       por(noOmbro(tubo(manga, { lados: M.braco + 1, comeco: 'fechado', fim: 'barra', dobras, semente: 2 + i * 1.7 })), 'camisa', pesoBraco, sombraBraco);
       // Barra da manga, de outra cor.
       const [y, l, q] = manga.at(-1)!;
-      if (molde !== 'jaqueta') {
+      if (molde !== 'jaqueta' && !longe) {
         const alta = curto ? 0.022 : 0.03;
         const [, l2, q2] = afinar(manga, 0.005).find(([v]) => v <= y + alta)!;
         por(noOmbro(tubo([[y + alta, l2 + 0.003, q2 + 0.003], [y - 0.002, l + 0.003, q + 0.003]], { lados: M.braco + 1, fim: 'barra' })), 'faixa', pesoBraco);
@@ -344,7 +345,7 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], leve = false
     por(naPerna(tubo(bermuda ? P.pele : P.pele.slice(6), { lados: M.perna })), bermuda ? 'perna' : 'pele', pesoPerna, (v) => 1 - (bermuda ? 0.45 * subida(0.47, 0.54, v.y) : 0.2));
     // Na calça comprida, o pano de baixo é da mesma cor.
     por(naPerna(tubo(calca, { lados: M.perna + 2, fim: 'barra', dobras: f.barra === 'jeans' ? D.jeans : D.calca, semente: 3 + i * 2.1 })), bermuda ? 'bermuda' : 'perna', pesoPerna, sombraPerna);
-    if (f.barra === 'jeans') {
+    if (f.barra === 'jeans' && !longe) {
       // Barra dobrada e bolso de trás.
       por(naPerna(tubo([[-0.772, 0.0615, 0.0675], [-0.802, 0.0625, 0.0695]], { lados: M.perna + 2, comeco: 'barra', fim: 'barra' })), 'perna', pesoPerna, () => 1.12);
       por(new BoxGeometry(0.085, 0.09, 0.008, 2, 2, 1).rotateX(0.08).translate(lado * 0.088, 0.9, -0.124), 'bermuda', [[OSSOS.tronco, 0.6], [OSSOS.quadril[i], 0.4]], () => 0.86);
@@ -357,6 +358,7 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], leve = false
   }
 
   // --- Cabeça ---
+  if (longe) return unir();
   const naCabeca: Pesos = [[OSSOS.cabeca, 1]];
   const yc = J.cintura + H.y;
   por(cascaDaCabeca(0, M.cabecaLados, M.cabecaAneis, true), 'pele', naCabeca, (v) => 1 - 0.3 * monte(Math.abs(v.x), 0.036, 0.018) * monte(v.y - yc, 0.008, 0.013) - 0.3 * subida(-0.11, -0.136, v.y - yc));
@@ -409,9 +411,13 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], leve = false
     dura(new CapsuleGeometry(0.003, 0.016, 2, 6), 'oculos', OSSOS.cabeca, 0, yc + 0.01, noRosto(0, 0.01) + 0.006, [0, 0, Math.PI / 2]);
   }
 
-  const unida = mergeGeometries(prontas);
-  for (const g of prontas) g.dispose();
-  return compartilhar(unida);
+  return unir();
+
+  function unir(): BufferGeometry {
+    const unida = mergeGeometries(prontas);
+    for (const g of prontas) g.dispose();
+    return compartilhar(unida);
+  }
 
   /** Palma, quatro dedos meio fechados e polegar. A palma olha para o corpo. */
   function mao(lado: -1 | 1, i: 0 | 1): void {
@@ -419,6 +425,11 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], leve = false
     const y0 = altoOmbro - J.braco - J.punho;
     const x0 = lado * meioOmbro;
     por(tubo([[0.012, 0.018, 0.027], [-0.012, 0.0175, 0.031], [-0.045, 0.0155, 0.04], [-0.075, 0.0125, 0.0405], [-0.088, 0.008, 0.036]], { lados: M.miudos + 2, passo: 0.022, quina: 2.5, fim: 'fechado' }).translate(x0, y0, 0), 'pele', [[osso, 1]]);
+    if (longe) {
+      // Mão fechada em volta da manopla.
+      por(new SphereGeometry(1, 6, 5).scale(0.026, 0.036, 0.042).translate(x0 - lado * 0.014, y0 - 0.088, 0), 'pele', [[osso, 1]]);
+      return;
+    }
     /** Dedo de três partes que vai se fechando para dentro. */
     const dedo = (x: number, y: number, z: number, grossura: number, partes: readonly number[], fecha: number, abre: number, rumo: number): void => {
       let angulo = fecha * 0.5;
@@ -462,7 +473,8 @@ export function montarCorpo(f: Forma, tintas: readonly NomeTinta[], leve = false
     por(deitado(SAPATO.sola, { lados: M.sapato + 2, quina: 4 }), 'sola', firme);
     const alto = f.calcado === 'cano-alto';
     const topo = alto ? 0.19 : 0.112;
-    por(tubo([[0.07, 0.039, 0.052, -0.012], [0.1, 0.038, 0.046, -0.014], [topo, 0.04, 0.046, -0.012]], { lados: 14, fim: 'barra' }).translate(x0, 0, 0), 'tenis', firme);
+    por(tubo([[0.07, 0.039, 0.052, -0.012], [0.1, 0.038, 0.046, -0.014], [topo, 0.04, 0.046, -0.012]], { lados: longe ? 6 : 14, fim: 'barra' }).translate(x0, 0, 0), 'tenis', firme);
+    if (longe) return;
     if (!alto) por(tubo([[0.09, 0.033, 0.039, -0.006], [0.15, 0.034, 0.039, -0.005], [0.175, 0.036, 0.041, -0.004]], { lados: 12, fim: 'barra' }).translate(x0, 0, 0), 'faixa', firme);
     // Cadarço e biqueira.
     for (let k = 0; k < M.cadarco; k++) dura(new CapsuleGeometry(0.0032, 0.036 - k * 0.002, 1, 5), 'sola', osso, x0 + lado * (0.004 + k * 0.0015), 0.098 - k * 0.0115, 0.034 + k * 0.022, [0, k % 2 ? 0.22 : -0.22, Math.PI / 2]);

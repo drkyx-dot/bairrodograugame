@@ -21,6 +21,7 @@ import {
 import { explicarFalha, temWebGL2, VIDEO_PERDIDO } from './core/requisitos';
 import { gravarProgresso, lerProgresso, progressoInicial, type Progresso } from './core/save';
 import { conviteAntesDeJogar, TelaCheia } from './core/tela-cheia';
+import { abrirVideo, podeRecarregar, recargasDoVideo, SemVideo, videoFirme } from './core/video';
 import { usarNomesDoToque, usarTeclas } from './core/teclas';
 import { vibraDaBatida, vibrar } from './core/toque';
 import { OPCOES_CLIMA, OPCOES_HORA } from './config/clima';
@@ -81,6 +82,16 @@ import { Soltos } from './world/soltos';
 type Estado = 'menu' | 'jogando' | 'pausado';
 
 async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanvasElement): Promise<void> {
+  // Placa de vídeo perdida: durante o carregamento, a página se recarrega; com o jogo aberto, ele espera por ela (mais abaixo).
+  let semVideo = false;
+  let aoPerderVideo = (): void => recomecarPeloVideo(ui);
+  tela.addEventListener('webglcontextlost', () => {
+    semVideo = true;
+    aoPerderVideo();
+  });
+  // Antes de tudo, com a memória do aparelho ainda livre.
+  const video = abrirVideo(tela);
+  video.catch(() => undefined); // a falha é tratada no await, mais abaixo
   const painel = new PainelJogo(raizInterface);
   const audio = new Audio();
   ui.carregar(0.1, 'Carregando as letras');
@@ -96,15 +107,10 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   const modeloExterno = await moto3D;
 
   ui.carregar(0.25, 'Montando o bairro');
-  // Placa de vídeo perdida: durante o carregamento, só recarregando; com o jogo aberto, ele espera por ela (mais abaixo).
-  let semVideo = false;
-  const videoPerdido = (): void => ui.erro(VIDEO_PERDIDO, () => location.reload());
-  let aoPerderVideo = videoPerdido;
-  tela.addEventListener('webglcontextlost', () => {
-    semVideo = true;
-    aoPerderVideo();
-  });
-  const cenario = new Cenario(tela, lerQualidade());
+  await video;
+  // Já caiu mais de uma vez ao abrir: desta vez, com os gráficos mais leves, seja qual for a escolha guardada.
+  const aliviado = recargasDoVideo() > 1;
+  const cenario = new Cenario(tela, aliviado ? 'celular' : lerQualidade());
   await respirar();
   qualidadeDoChao(cenario.qualidade);
   qualidadeDasFachadas(cenario.qualidade);
@@ -174,6 +180,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   carreira.aoContar = (o, valor) => missoes?.receber(o, valor);
   const locais = lugar.planta?.quadras.flatMap((q) => q.locais) ?? [];
   const casa = locais.find((l) => l.tipo === 'casa');
+  const qg = locais.find((l) => l.tipo === 'qg');
   // Em casa, os marcadores ficam na cama e no guarda-roupa.
   const marcadores = locais.flatMap((local) => (local.usos ?? [local.ponto]).map((ponto) => {
     const marcador = new MarcadorLocal(CORES_MAPA[local.tipo]);
@@ -182,6 +189,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     return { marcador, ponto: { x: ponto.x, z: ponto.z, y: CIDADE.calcada } };
   }));
   const telefone = new TelefoneUI(raizInterface);
+  telefone.aoSoar = (som) => audio.efeitos?.[som]();
   await respirar();
   const sessao = new Sessao({
     mundo, casasDePerto, cena: cenario.cena, personagem, moto, modeloPersonagem: modelo, modeloMoto, camera, audio,
@@ -245,7 +253,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   };
   /** Só em celular e tablet, e só enquanto ninguém escolheu a qualidade nas opções. */
   const automatica = lerQualidadeAutomatica();
-  let automatico = ehToque() && !escolheuQualidade() ? new NivelAutomatico(automatica.nivel, automatica.decidido) : null;
+  let automatico = !aliviado && ehToque() && !escolheuQualidade() ? new NivelAutomatico(automatica.nivel, automatica.decidido) : null;
   /** Nível pedido pela medição, à espera de um momento em que a troca não atrapalhe. */
   let nivelPedido: NivelQualidade | null = null;
   const trocarSozinho = (nivel: NivelQualidade): void => {
@@ -549,7 +557,9 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     );
   };
   sessao.aoTelefonar = () => {
-    telefone.abrir(carreira.progresso.estatisticas.golpes, (resultado) => {
+    telefone.abrir({ golpes: carreira.progresso.estatisticas.golpes, dinheiro: carreira.dinheiro }, (resultado) => {
+      modelo.comCelular(false);
+      modelo.reiniciarPose();
       sessao.receberGolpe(resultado);
       entrada.limpar();
       if (estado === 'jogando') entrada.travarMouse();
@@ -637,6 +647,10 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   if (semVideo) return;
   ui.carregar(1, 'Pronto');
   ui.mostrar('menu');
+  if (aliviado) avisar('Gráficos no mais leve: o vídeo do aparelho falhou ao abrir');
+  setTimeout(() => {
+    if (!semVideo) videoFirme();
+  }, VIDEO.firme);
   void guardarParaOffline((atualizar) => ui.versaoNova(atualizar));
 
   const pararLoop = iniciarLoop((dt) => {
@@ -648,6 +662,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     if (entrada.consumir('pausa') && !telaCheia.acabouDeSair) {
       if (estado === 'jogando' && celular?.aberto) celular.fechar();
       else if (estado === 'jogando' && armario.aberto) armario.fechar();
+      else if (estado === 'jogando' && telefone.escolhendo) telefone.fechar();
       else if (estado === 'jogando' && mapa?.aberto) mapa.fechar();
       else if (estado === 'jogando') pausar();
       else if (!ui.voltar() && estado === 'pausado') jogar();
@@ -667,6 +682,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
         celular?.fechar();
         mapa?.fechar();
         armario.fechar();
+        if (telefone.escolhendo) telefone.fechar();
       }
       if (entrada.botaoNovo(B.apertar)) {
         if (estado === 'jogando' && dialogo.aberto) dialogo.avancar();
@@ -713,7 +729,9 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     const { foco, alvoMoto } = sessao.desenhar(passoFixo.alfa, dt, !parado);
     camera.atualizar(foco, parado ? 0 : dt, alvoMoto);
     // Na oficina, a câmera dá a volta na moto, que fica à direita do painel.
-    painel.visivel(estado !== 'menu' && !oficina.aberta && !armario.aberto);
+    painel.visivel(estado !== 'menu' && !oficina.aberta && !armario.aberto && !telefone.aberto);
+    mapa?.visivel(estado !== 'menu' && !telefone.aberto);
+    if (qg && telefone.aberto) telefone.encenar(cenario.camera, modelo, qg, CIDADE.calcada, estado === 'jogando' ? dt : 0);
     if (casa && armario.aberto) {
       modelo.raiz.rotation.y = armario.enquadrar(cenario.camera, casa, CIDADE.calcada, estado === 'jogando' ? dt : 0);
     }
@@ -757,7 +775,7 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     soltos.desenhar(passoFixo.alfa, parado ? 0 : dt);
     vida?.desenhar(passoFixo.alfa, foco, sessao.carro, !parado, dt);
     for (const { marcador, ponto } of marcadores) {
-      const some = oficina.aberta || armario.aberto || Math.hypot(ponto.x - foco.x, ponto.z - foco.z) > cenario.alcance;
+      const some = oficina.aberta || armario.aberto || telefone.aberto || Math.hypot(ponto.x - foco.x, ponto.z - foco.z) > cenario.alcance;
       marcador.atualizar(some ? null : ponto, parado ? 0 : dt);
     }
     // Um só destino por vez: o da missão ou o da entrega. Sem trabalho aceito, nenhum.
@@ -770,11 +788,12 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     elenco.levarNaGarupa(corridas?.levando && sessao.modo === 'moto' ? corridas.passageiro.roupa : null, sessao.ativa.modelo.assento);
     elenco.atualizar(esperando, foco, estado === 'jogando' && !mouseSolto() ? dt : 0);
     // Na oficina, quem está a pé sai da frente da câmera.
-    modelo.raiz.visible = armario.aberto || sessao.modo !== 'carro' && !(oficina.aberta && sessao.modo === 'pe') && !camera.primeiraPessoa(alvoMoto) && camera.distancia > CAMERA.distanciaEsconder;
+    modelo.raiz.visible = armario.aberto || telefone.aberto || sessao.modo !== 'carro' && !(oficina.aberta && sessao.modo === 'pe') && !camera.primeiraPessoa(alvoMoto) && camera.distancia > CAMERA.distanciaEsconder;
     if (estado === 'jogando') {
       const jogador = sessao.jogador();
       const dados = sessao.dadosPainel();
-      painel.atualizar({ ...dados, marcha: cambio.marcha, relogio: clima.relogio }, dt);
+      const ceu = clima.chuva > 0.2 ? 'chuva' : quantoNoite(clima.hora) > 0.5 ? 'lua' : 'sol';
+      painel.atualizar({ ...dados, marcha: cambio.marcha, giro: cambio.giro, relogio: clima.relogio, ceu }, dt);
       // Os botões das manobras aparecem quando o grau já vale e ficam até pousar.
       noGrau = sessao.modo === 'moto' && dados.th > (noGrau ? 0 : GRAU.anguloPontua);
       toqueUI.atualizar(entrada.peloToque && !janelaAberta(), sessao.modo, noGrau, dados.acao);
@@ -810,6 +829,11 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
         if (cambio.marcha !== marcha) audio.efeitos?.marcha();
         if (sessao.modo === 'moto') efeitos.escapamento(cambio.giro, sessao.gas);
       }
+      const cena = sessao.cena();
+      const pilotando = sessao.modo === 'moto';
+      sessao.ativa.modelo.mostrar({
+        velocidade: pilotando ? velocidade : 0, giro: pilotando ? cambio.giro : 0, freando: pilotando && (cena.freio > 0 || cena.freioTraseiro > 0),
+      });
       audio.atualizarMotor(ligado, motor, cambio, sessao.gas, sessao.modo === 'moto' && !sessao.ativa.roubada ? ronco() : undefined);
       audio.atualizarOutro(parado ? null : (vida?.motoMaisPerto(jogador) ?? null));
     }
@@ -833,6 +857,11 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
     ui.medir(dt, calls, triangles);
   }, () => (aparelhoDeToque ? FPS_DO_RITMO[ritmo] : Infinity));
 
+  /** No menu não há nada a perder: recarrega sozinho. No meio do jogo, quem decide é a pessoa. */
+  const videoPerdido = (): void => {
+    if (estado === 'menu') recomecarPeloVideo(ui);
+    else ui.erro(VIDEO_PERDIDO, () => location.reload());
+  };
   /** Desiste só depois de um tempo com o jogo na tela: escondido, o navegador não devolve a placa. */
   const esperarVideo = (): void => {
     setTimeout(() => {
@@ -869,6 +898,23 @@ async function iniciar(ui: Interface, raizInterface: HTMLElement, tela: HTMLCanv
   if (import.meta.env.DEV) Object.assign(window, { jogo: { automatico: () => automatico, armario, sono, modeloPersonagem: modelo, soltos, passaros, personagem, moto, sessao, camera, cenario, lugar, vida, telefone, oficina, carreira, entregas, corridas, missoes, elenco, celular, clima, mapa, gps, dialogo, tutorial, particulas, marcas, audio, estado: () => estado, ui, painel, telaCheia, girar, boletim, pausar, jogar, abrirMapa, abrirCelular } });
 }
 
+let recomecando = false;
+/** O vídeo falhou antes de a pessoa jogar: recarrega sozinho algumas vezes e só então mostra o erro. */
+function recomecarPeloVideo(ui: Interface, explicacao = VIDEO_PERDIDO): void {
+  if (recomecando) return;
+  recomecando = true;
+  const tentar = (): void => {
+    if (podeRecarregar()) location.reload();
+    else ui.erro(explicacao, () => {
+      videoFirme();
+      location.reload();
+    });
+  };
+  // Com a página escondida, o navegador recusaria de novo: espera a pessoa voltar.
+  if (document.hidden) document.addEventListener('visibilitychange', tentar, { once: true });
+  else tentar();
+}
+
 const tela = document.querySelector<HTMLCanvasElement>('#tela');
 const raiz = document.querySelector<HTMLElement>('#interface');
 if (!tela || !raiz) throw new Error('index.html está sem #tela ou #interface.');
@@ -876,5 +922,8 @@ const ui = new Interface(raiz);
 void usarVersaoPendente(() => ui.carregando);
 iniciar(ui, raiz, tela).catch((erro: unknown) => {
   console.error(erro);
-  ui.erro(explicarFalha(erro, temWebGL2()), () => void repararERecarregar());
+  // A recarga já está a caminho: o erro é só consequência do vídeo que caiu.
+  if (recomecando) return;
+  if (erro instanceof SemVideo) recomecarPeloVideo(ui, explicarFalha(erro, false));
+  else ui.erro(explicarFalha(erro, temWebGL2()), () => void repararERecarregar());
 });

@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CARROS, type FichaCarro } from '../config/carros';
+import { CARRO_VISUAL, FEITIO, type NomeFeitio } from '../config/carros-visual';
 import { AMASSADO_CARRO, type IdPecaCarro } from '../config/dano';
 import { FOLGA_DA_VISTA } from '../config/qualidade';
 import type { PoseCarro } from '../world/vida-tipos';
@@ -12,6 +13,8 @@ import { comModeloLeve } from '../world/leveza';
 import { podeAparecer } from '../world/visao';
 import { semTrechos, type Trecho } from './amassar';
 import { CarrosAmassados, chapasDe, TRINCA, type Carroceria } from './carros-amassados';
+import { MaterialLataria, MaterialPecasCarro } from './material-carro';
+import { aro, barra, chaparia, cubo, moldar, moldarGeometria, pneu, raioDaRoda, superficie, type Curvas } from './molde-carro';
 
 type V = readonly [number, number, number];
 type Forma = FichaCarro['forma'];
@@ -91,9 +94,13 @@ const PIVO = 0.38;
 const COR = {
   plastico: '#23272b', escuro: '#15181b', cromado: '#c3c9cc', vidro: '#2f4a56', farol: '#fff3cf', pisca: '#f08a24',
   lanterna: '#a3201b', banco: '#6f5f50', placa: '#dfe3e4', madeira: '#9a6236', emenda: '#2b2f33',
-  azul: '#1b2f66', amarelo: '#f2c230',
+  liga: '#c9cfd2', azul: '#1b2f66', amarelo: '#f2c230',
 } as const;
-const ALFA_VIDRO = 0.5;
+const ALFA_VIDRO = FEITIO.vidro;
+/** Cores que já dizem do que a peça é feita. */
+const FEITIO_DA_COR: Readonly<Record<string, NomeFeitio>> = {
+  [COR.cromado]: 'cromado', [COR.farol]: 'farol', [COR.pisca]: 'lente', [COR.lanterna]: 'lente', [COR.placa]: 'placa', [COR.azul]: 'pintado', [COR.liga]: 'pintado', [COR.amarelo]: 'pintado',
+};
 
 type Traco = readonly [number, number, number, number];
 /** Largura e traços [x0, y0, x1, y1] de cada letra de POLÍCIA, para altura 1. */
@@ -121,6 +128,9 @@ export class Pecas {
   private solta: string | undefined;
   private readonly marcadas: { peca: string; lugar: number }[] = [];
 
+  /** Com `feitios`, o alfa de cada peça opaca diz o acabamento dela (ver `FEITIO`). */
+  constructor(private readonly feitios = false) {}
+
   /** O que `montar` puser faz parte da peça `id`, que pode cair. Só peças opacas. */
   soltavel(id: IdPecaCarro | typeof TRINCA, montar: () => void): this {
     this.solta = id;
@@ -143,20 +153,24 @@ export class Pecas {
   }
 
   por(geometria: BufferGeometry, cor: string, x = 0, y = 0, z = 0, alfa = 1): this {
+    const vidro = alfa < 1;
     const g = geometria.index ? geometria.toNonIndexed() : geometria;
     g.deleteAttribute('uv');
     const c = new Color(cor);
+    if (this.feitios && alfa === 1) alfa = FEITIO[FEITIO_DA_COR[cor] ?? 'fosco'];
     const n = g.getAttribute('position').count;
     const cores = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) cores.set([c.r, c.g, c.b, alfa], i * 4);
     g.setAttribute('color', new BufferAttribute(cores, 4));
     if (this.solta) this.marcadas.push({ peca: this.solta, lugar: this.opacas.length });
-    (alfa < 1 ? this.vidros : this.opacas).push(g.translate(x, y, z));
+    (vidro ? this.vidros : this.opacas).push(g.translate(x, y, z));
     return this;
   }
 
   caixa(cor: string, larg: number, alt: number, prof: number, x: number, y: number, z: number): this {
-    return this.por(new BoxGeometry(larg, alt, prof), cor, x, y, z);
+    // No carro as peças compridas precisam de dobras para acompanhar a curva da chapa.
+    const partes = (v: number): number => (this.feitios ? Math.max(1, Math.round(v / 0.45)) : 1);
+    return this.por(new BoxGeometry(larg, alt, prof, partes(larg), partes(alt * 2), partes(prof)), cor, x, y, z);
   }
 
   cano(cor: string, a: V, b: V, raio: number, lados = 5): this {
@@ -224,35 +238,29 @@ function parteBaixa(f: FichaCarro, t: Tracado): BufferGeometry {
   const raio = f.raioRoda + FOLGA_RODA;
   const inicio = Math.asin((FUNDO - f.raioRoda) / raio);
   for (const eixo of [f.eixo, -f.eixo]) {
-    const passos = 9;
+    const passos = 8;
     for (let k = 0; k <= passos; k++) {
       const a = inicio + (k / passos) * (Math.PI - 2 * inicio);
       forma.lineTo(eixo + Math.cos(a) * raio, f.raioRoda + Math.sin(a) * raio);
     }
   }
   forma.closePath();
-  const canto = 0.05;
+  const canto = 0.07;
   const g = new ExtrudeGeometry(forma, {
     depth: f.larg - 2 * canto, bevelEnabled: true, bevelThickness: canto, bevelSize: canto * 0.8,
     bevelOffset: -canto * 0.8, bevelSegments: 2, steps: 1,
   });
   g.deleteAttribute('uv');
   g.rotateY(-Math.PI / 2).translate(f.larg / 2 - canto, 0, 0);
-  // Bico e traseira um pouco mais estreitos que o meio.
-  const pos = g.getAttribute('position');
-  for (let i = 0; i < pos.count; i++) {
-    const ponta = Math.max(0, Math.abs(pos.getZ(i)) / (f.comp / 2) - 0.8) / 0.2;
-    pos.setX(i, pos.getX(i) * (1 - 0.06 * ponta * ponta));
-  }
-  g.computeVertexNormals();
   return g;
 }
 
 /** Constrói um tipo de carro. A lataria recebe a cor de cada carro; os detalhes têm cor própria. */
-function construir(f: FichaCarro): Carroceria {
+function construir(f: FichaCarro, malha: number = CARRO_VISUAL.malha): Carroceria {
   const t = TRACADOS[f.forma];
   const chapas: BufferGeometry[] = [parteBaixa(f, t)];
-  const d = new Pecas();
+  const d = new Pecas(true);
+  const curvas: Curvas = { cintura: t.cintura, capoDe: (t.perfil.at(-4) ?? [0])[0] };
   const meia = f.larg / 2;
   const base = meia - 0.06;
   const topo = meia - t.afinaTeto;
@@ -289,25 +297,33 @@ function construir(f: FichaCarro): Carroceria {
   }
   // Vidros da frente e de trás.
   for (const [coluna, s] of [[ultima, 1], [primeira, -1]] as const) {
-    const anel = (a: number): V[] => [
-      ponto(-1, coluna, a, 0, 0.03), ponto(1, coluna, a, 0, 0.03), ponto(1, coluna, a, -0.02 * s, 0.03), ponto(-1, coluna, a, -0.02 * s, 0.03),
-    ];
-    d.por(bloco(anel(0.06), anel(1)), COR.vidro, 0, 0, 0, ALFA_VIDRO);
+    const curvo = CARRO_VISUAL.vidroCurvo * (s > 0 ? 1 : 0.3);
+    d.por(superficie(6, 2, (u, v) => {
+      const a = 0.05 + 0.95 * v;
+      const [x, y, z] = ponto(1, coluna, a, 0, 0.03);
+      const k = (u * 2 - 1) * s;
+      return [x * k, y, z + s * curvo * (1 - k * k) * (1 - a * 0.5)];
+    }), COR.vidro, 0, 0, 0, ALFA_VIDRO);
     // Moldura de borracha embaixo do vidro.
     const [x, y, z] = ponto(1, coluna, 0.05);
-    d.caixa(COR.plastico, x * 2 - 0.08, 0.035, 0.05, 0, y, z);
+    d.por(superficie(6, 1, (u, v) => {
+      const k = (u * 2 - 1) * s;
+      return [(x - 0.02) * k, y - 0.03 + v * 0.05, z + s * (0.012 + (1 - v) * 0.03 + curvo * (1 - k * k))];
+    }), COR.plastico);
   }
-  // Teto: beirada reta e centro abaulado.
-  const beira = (folga: number, y: number): V[] => {
-    const l = topo + 0.012 - folga;
-    const zt = primeira[1] - 0.05 + folga;
-    const zf = ultima[1] + 0.05 - folga;
-    return [[-l, y, zt], [l, y, zt], [l, y, zf], [-l, y, zf]];
-  };
-  const meioTeto = yTeto + 0.04;
-  chapas.push(bloco(beira(0, yTeto - 0.015), beira(0, meioTeto)));
-  chapas.push(bloco(beira(0.004, meioTeto - 0.002), beira(t.abaulado * 1.6, meioTeto + t.abaulado * 0.72)));
-  chapas.push(bloco(beira(t.abaulado * 1.6, meioTeto + t.abaulado * 0.7), beira(t.abaulado * 3.2, f.alt)));
+  // Teto: uma casca abaulada que desce até a calha, em cima das colunas.
+  const [zt, zf] = [primeira[1] - 0.07, ultima[1] + 0.07];
+  chapas.push(superficie(8, 7, (u, v) => {
+    const [a, b] = [u * 2 - 1, 1 - v * 2];
+    const x = Math.sign(a) * Math.abs(a) ** 0.8;
+    const z = Math.sign(b) * Math.abs(b) ** 0.75;
+    const alto = (1 - Math.abs(x) ** 3.2) * (1 - Math.abs(z) ** 4);
+    // Em planta, os cantos também são redondos, e o meio avança junto com os vidros.
+    const avanco = CARRO_VISUAL.vidroCurvo * (z > 0 ? 0.5 : 0.15) * (1 - x * x) * z;
+    return [x * (topo + 0.02), yTeto - 0.03 + alto ** 0.5 * (f.alt - yTeto + 0.03), (zt + zf) / 2 + (z * (zf - zt)) / 2 + avanco];
+  }));
+  // O forro fecha a casca por baixo; sem ele o teto não faria sombra.
+  chapas.push(superficie(1, 1, (u, v) => [(u * 2 - 1) * (topo + 0.02), yTeto - 0.03, zt + v * (zf - zt)]));
 
   // Miolo escuro: tampa o vão das caixas de roda e o fundo.
   d.caixa(COR.escuro, f.larg - 0.46, 0.42, f.comp - 0.5, 0, FUNDO + 0.21 - 0.03, 0);
@@ -334,10 +350,12 @@ function construir(f: FichaCarro): Carroceria {
     // Alma do para-choque: aparece quando a capa cai.
     d.por(new PlaneGeometry(larguraPonta - 0.3, 0.07).rotateY(s > 0 ? 0 : Math.PI), COR.escuro, 0, 0.42, s * (f.comp / 2 - profundidade + 0.03));
     d.soltavel(s > 0 ? 'parachoqueF' : 'parachoqueT', () => {
-      d.caixa(metal, larguraPonta, 0.13, profundidade, 0, 0.42, s * (f.comp / 2 - profundidade / 2));
+      const [fora, dentro] = [f.comp / 2, f.comp / 2 - profundidade];
+      const corte = [[dentro, 0.34], [fora - 0.03, 0.345], [fora, 0.385], [fora, 0.445], [fora - 0.025, 0.485], [dentro, 0.49]] as const;
+      d.por(barra(corte.map(([z, y]) => [s * z, y] as const), larguraPonta, 8), metal);
       for (const lado of [-1, 1]) d.caixa(metal, 0.05, 0.12, 0.26, lado * (meia - 0.05), 0.42, s * (f.comp / 2 - 0.17));
     });
-    d.caixa(COR.placa, 0.38, 0.12, 0.012, 0, s > 0 ? 0.42 : 0.6, s * (f.comp / 2 + (s > 0 ? -0.004 : -0.035)));
+    d.caixa(COR.placa, 0.38, 0.12, 0.012, 0, s > 0 ? 0.42 : 0.6, s * (f.comp / 2 + (s > 0 ? 0.008 : -0.035)));
   }
 
   // Frente: grade, faróis e piscas.
@@ -375,7 +393,7 @@ function construir(f: FichaCarro): Carroceria {
       // Junto à roda a emenda para em cima da caixa de roda.
       const naRoda = Math.abs(Math.abs(z) - f.eixo) < f.raioRoda + FOLGA_RODA + 0.02;
       const embaixo = naRoda ? f.raioRoda * 2 + 0.09 : 0.36;
-      d.caixa(COR.emenda, 0.008, t.cintura - 0.05 - embaixo, 0.012, lado * (meia + 0.001), (t.cintura - 0.05 + embaixo) / 2, z);
+      d.caixa(COR.emenda, 0.022, t.cintura - 0.05 - embaixo, 0.012, lado * (meia + 0.001), (t.cintura - 0.05 + embaixo) / 2, z);
     }
     t.portas.slice(0, -1).forEach((z) => {
       d.caixa(COR.cromado, 0.03, 0.026, 0.13, lado * (meia + 0.01), t.cintura - 0.13, z + 0.15);
@@ -443,12 +461,14 @@ function construir(f: FichaCarro): Carroceria {
     new PlaneGeometry(2 * (meia - 0.2), Math.hypot(descida, avanco)).rotateX(-Math.PI / 2 + Math.atan2(descida, avanco)),
     COR.escuro, 0, (fundoDe[1] + fundoAte[1]) / 2, (fundoDe[2] + fundoAte[2]) / 2,
   );
+  chapas.splice(0, chapas.length, ...chapas.map((g) => chaparia(g, f, curvas, malha)));
   const nosDetalhes = d.trechos();
   const antes = chapas.reduce((n, g) => n + g.getAttribute('position').count, 0);
-  const capo = tampa(0.06, 0.99, -0.006, 0.014);
+  const capo = chaparia(tampa(0.06, 0.99, -0.006, 0.014), f, curvas, malha);
   chapas.push(capo);
   const naLataria: Trecho[] = [{ peca: 'capo', de: antes, quantos: capo.getAttribute('position').count, indiceDe: 0, indices: 0 }];
-  return { lataria: mergeGeometries(chapas), detalhes: d.montar(), naLataria, nosDetalhes, capo: { y: dobra[1], z: dobra[0] } };
+  const detalhes = moldarGeometria(d.montar(), f, curvas);
+  return { lataria: mergeGeometries(chapas), detalhes, naLataria, nosDetalhes, capo: { y: dobra[1], z: dobra[0] } };
 }
 
 function montarCacamba(f: FichaCarro, t: Tracado, chapas: BufferGeometry[], d: Pecas): void {
@@ -498,6 +518,14 @@ function pintarViatura(f: FichaCarro, t: Tracado, d: Pecas): void {
     const z = (z0 + z1) / 2 + 0.02 - y;
     return [x, y0 + (z - z0) * queda + 0.02, z];
   }));
+  // Quebra-mato, antena e farol de busca.
+  for (const lado of [-1, 1]) {
+    d.cano(COR.escuro, [lado * 0.34, 0.34, f.comp / 2 + 0.005], [lado * 0.3, 0.74, f.comp / 2 + 0.005], 0.022, 6);
+  }
+  for (const y of [0.5, 0.72]) d.cano(COR.escuro, [-0.33, y, f.comp / 2 + 0.005], [0.33, y, f.comp / 2 + 0.005], 0.018, 6);
+  d.cano(COR.escuro, [-0.45, f.alt - 0.02, -0.62], [-0.45, f.alt + 0.5, -0.78], 0.007, 3);
+  d.por(new CylinderGeometry(0.06, 0.05, 0.08, 9).rotateX(Math.PI / 2), COR.cromado, meia - 0.02, t.cintura + 0.16, 0.9);
+  d.por(new CylinderGeometry(0.05, 0.05, 0.01, 9).rotateX(Math.PI / 2), COR.farol, meia - 0.02, t.cintura + 0.16, 0.944);
   // Base e lentes apagadas; acesas, outra malha aparece por cima delas.
   d.caixa(COR.escuro, 1.12, 0.035, 0.24, 0, f.alt + 0.012, GIROFLEX.z);
   d.caixa(COR.cromado, 0.16, 0.09, 0.2, 0, f.alt + 0.07, GIROFLEX.z);
@@ -522,13 +550,21 @@ function carroceriaDe(f: FichaCarro): Carroceria {
   return c;
 }
 
+/** Lataria com menos dobras, para a qualidade de celular. Só é montada se alguém usar. */
+const latariasLeves = new Map<FichaCarro, BufferGeometry>();
+function latariaLeve(f: FichaCarro): BufferGeometry {
+  let g = latariasLeves.get(f);
+  if (!g) latariasLeves.set(f, (g = construir(f, CARRO_VISUAL.malhaLeve).lataria));
+  return g;
+}
+
 /** Passos curtos que adiantam os modelos no carregamento, para a tela não travar quando o trânsito for criado. */
 export const passosDosCarros = (): (() => unknown)[] =>
   CARROS.flatMap((f) => [() => carroceriaDe(f), () => chapasDe(carroceriaDe(f))]);
 
 /** Roda de raio 1: a largura é real, o raio vem da escala. `simples`: menos faces, para celular. */
 function geometriaRoda(simples: boolean): BufferGeometry {
-  const p = new Pecas();
+  const p = new Pecas(true);
   const deitar = (g: BufferGeometry): BufferGeometry => g.rotateZ(Math.PI / 2);
   if (simples) {
     p.por(deitar(new CylinderGeometry(0.97, 0.97, LARGURA_PNEU, 12)), '#1e2124');
@@ -542,16 +578,13 @@ function geometriaRoda(simples: boolean): BufferGeometry {
     }
     return p.montar();
   }
-  p.por(deitar(new CylinderGeometry(1, 1, LARGURA_PNEU * 0.72, 18)), '#1b1d1f');
-  p.por(deitar(new CylinderGeometry(0.93, 0.93, LARGURA_PNEU, 18)), '#202326');
-  p.por(deitar(new CylinderGeometry(0.64, 0.64, LARGURA_PNEU + 0.012, 14)), '#b9c0c4');
-  // Furos da calota: mostram a roda girando.
+  p.por(pneu(LARGURA_PNEU, 18), '#1b1d1f');
   for (const s of [-1, 1]) {
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * Math.PI * 2;
-      const furo = new BoxGeometry(0.006, 0.2, 0.15).rotateX(-a);
-      p.por(furo, '#3a4046', s * (LARGURA_PNEU / 2 + 0.007), Math.cos(a) * 0.42, Math.sin(a) * 0.42);
-    }
+    p.por(aro(LARGURA_PNEU, 14, s), COR.liga);
+    // Disco escuro lá no fundo, e os raios por cima.
+    p.por(deitar(new CylinderGeometry(0.57, 0.57, 0.004, 12)), '#22262a', s * LARGURA_PNEU * 0.18);
+    for (let k = 0; k < 5; k++) p.por(raioDaRoda(LARGURA_PNEU, s, (k / 5) * Math.PI * 2), COR.liga);
+    p.por(cubo(LARGURA_PNEU, s), COR.liga);
   }
   return p.montar();
 }
@@ -597,9 +630,9 @@ export class DesenhoCarros {
 
   constructor(private readonly maximo: number) {
     this.grupo.name = 'carros';
-    const pintura = new MeshStandardMaterial({ roughness: 0.58, metalness: 0 });
-    const pecas = new MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.5, metalness: 0.05 });
-    const opaco = new MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
+    const pintura = new MaterialLataria();
+    const pecas = new MaterialPecasCarro(true);
+    const opaco = new MaterialPecasCarro(false);
     const luz = new MeshStandardMaterial({ color: '#8a0c06', emissive: '#ff0a04', emissiveIntensity: 1.1 });
     const criar = (nome: string, g: BufferGeometry, material: MeshStandardMaterial, n: number, sombra: boolean): InstancedMesh => {
       const malha = new InstancedMesh(g, material, n);
@@ -621,7 +654,7 @@ export class DesenhoCarros {
     this.grupo.add(this.amassados.grupo);
     for (const [i, f] of CARROS.entries()) {
       const g = tipos[i]!;
-      const lataria = criar(`lataria-${f.forma}`, g.lataria, pintura, maximo, true);
+      const lataria = comModeloLeve(criar(`lataria-${f.forma}`, g.lataria, pintura, maximo, true), (simples) => (simples ? latariaLeve(f) : g.lataria));
       for (let i = 0; i < maximo; i++) lataria.setColorAt(i, branco);
       lataria.instanceColor?.setUsage(DynamicDrawUsage);
       this.latarias.push(lataria);
@@ -738,4 +771,11 @@ export class DesenhoCarros {
 }
 
 /** Lanternas de cada tipo, calculadas uma vez. */
-const LANTERNAS = CARROS.map((f) => [lanterna(f, -1), lanterna(f, 1)]);
+const LANTERNAS = CARROS.map((f) => {
+  const t = TRACADOS[f.forma];
+  return [-1, 1].map((lado) => {
+    const l = lanterna(f, lado);
+    const [x, y, z] = moldar([l.x, l.y, l.z], f, { cintura: t.cintura, capoDe: (t.perfil.at(-4) ?? [0])[0] });
+    return { ...l, x, y, z };
+  });
+});
